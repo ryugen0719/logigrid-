@@ -8,7 +8,6 @@ import {
   Play,
   Plus,
   RotateCcw,
-  Sparkles,
   SquareDashedMousePointer,
   StepForward,
   X,
@@ -28,10 +27,16 @@ import type {
 import { GATE_DEFINITIONS, getNodeDefinition, GRID_SIZE } from '../utils/gates';
 import {
   buildWirePath,
+  clampGroupRect,
+  clampNodePosition,
+  clampViewport,
   evaluateWirePoint,
   getNodesInsideGroup,
   getPortWorldPosition,
   snapValue,
+  WORLD_BOUNDS,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
 } from '../utils/circuitOps';
 import { CircuitMinimap } from './CircuitMinimap';
 import { CircuitNodeView } from './CircuitNodeView';
@@ -55,32 +60,32 @@ const GROUP_COLOR_TOKENS: Record<
   { fill: string; headerFill: string; stroke: string; activeStroke: string; text: string }
 > = {
   sky: {
-    fill: 'rgba(56, 189, 248, 0.05)',
-    headerFill: 'rgba(56, 189, 248, 0.12)',
-    stroke: 'rgba(56, 189, 248, 0.35)',
-    activeStroke: '#38BDF8',
-    text: '#BAE6FD',
+    fill: 'rgba(96, 165, 250, 0.04)',
+    headerFill: 'rgba(96, 165, 250, 0.10)',
+    stroke: 'rgba(96, 165, 250, 0.28)',
+    activeStroke: '#60A5FA',
+    text: '#BFDBFE',
   },
   emerald: {
-    fill: 'rgba(16, 185, 129, 0.05)',
-    headerFill: 'rgba(16, 185, 129, 0.12)',
-    stroke: 'rgba(16, 185, 129, 0.35)',
-    activeStroke: '#34D399',
-    text: '#A7F3D0',
+    fill: 'rgba(134, 239, 172, 0.035)',
+    headerFill: 'rgba(134, 239, 172, 0.09)',
+    stroke: 'rgba(134, 239, 172, 0.26)',
+    activeStroke: '#86EFAC',
+    text: '#BBF7D0',
   },
   amber: {
-    fill: 'rgba(245, 158, 11, 0.05)',
-    headerFill: 'rgba(245, 158, 11, 0.12)',
-    stroke: 'rgba(245, 158, 11, 0.35)',
-    activeStroke: '#FBBF24',
+    fill: 'rgba(245, 158, 11, 0.045)',
+    headerFill: 'rgba(245, 158, 11, 0.11)',
+    stroke: 'rgba(245, 158, 11, 0.30)',
+    activeStroke: '#F59E0B',
     text: '#FDE68A',
   },
   violet: {
-    fill: 'rgba(167, 139, 250, 0.06)',
-    headerFill: 'rgba(167, 139, 250, 0.13)',
-    stroke: 'rgba(167, 139, 250, 0.35)',
-    activeStroke: '#A78BFA',
-    text: '#DDD6FE',
+    fill: 'rgba(244, 244, 245, 0.035)',
+    headerFill: 'rgba(244, 244, 245, 0.08)',
+    stroke: 'rgba(244, 244, 245, 0.24)',
+    activeStroke: '#D4D4D8',
+    text: '#E4E4E7',
   },
 };
 
@@ -144,6 +149,7 @@ interface CircuitCanvasProps {
   onOpenContextMenu: (target: ContextMenuTarget) => void;
   onFitView: () => void;
   onDeleteWire: (wireId: string) => void;
+  onPeelWire: (wireId: string) => void;
   onCreateStarterAndCircuit: () => void;
   onOpenHelp: () => void;
 }
@@ -187,6 +193,8 @@ type DragSession =
       kind: 'port';
       sourcePort: PortRef;
       replacingWireId?: string;
+      detachedFromPort?: PortRef;
+      tappedPort?: PortRef;
       startScreenX: number;
       startScreenY: number;
       curWorldX: number;
@@ -265,6 +273,7 @@ export function CircuitCanvas({
   onOpenContextMenu,
   onFitView,
   onDeleteWire,
+  onPeelWire,
   onCreateStarterAndCircuit,
   onOpenHelp,
 }: CircuitCanvasProps) {
@@ -578,6 +587,33 @@ export function CircuitCanvas({
       svgRef.current?.setPointerCapture?.(e.pointerId);
 
       const { x: worldX, y: worldY } = screenToWorld(e.clientX, e.clientY);
+
+      // Direct wire peel/rewire: dragging off an already-connected input port detaches that wire
+      if (port.direction === 'in') {
+        const existingWire = wires.find(
+          (w) => w.toNodeId === port.nodeId && w.toPortId === port.portId,
+        );
+        if (existingWire) {
+          dragRef.current = {
+            kind: 'port',
+            sourcePort: {
+              nodeId: existingWire.fromNodeId,
+              portId: existingWire.fromPortId,
+              direction: 'out',
+            },
+            replacingWireId: existingWire.id,
+            detachedFromPort: port,
+            tappedPort: port,
+            startScreenX: e.clientX,
+            startScreenY: e.clientY,
+            curWorldX: worldX,
+            curWorldY: worldY,
+            moved: false,
+          };
+          return;
+        }
+      }
+
       dragRef.current = {
         kind: 'port',
         sourcePort: port,
@@ -595,6 +631,7 @@ export function CircuitCanvas({
       onRewirePorts,
       pendingConnection,
       screenToWorld,
+      wires,
     ],
   );
 
@@ -603,6 +640,7 @@ export function CircuitCanvas({
       e: React.PointerEvent,
       wireId: string,
       anchorPort: PortRef,
+      detachedFromPort: PortRef,
       handleWorldPos: { x: number; y: number },
     ) => {
       if (e.button === 2) return;
@@ -616,6 +654,7 @@ export function CircuitCanvas({
         kind: 'port',
         sourcePort: anchorPort,
         replacingWireId: wireId,
+        detachedFromPort,
         startScreenX: e.clientX,
         startScreenY: e.clientY,
         curWorldX: handleWorldPos.x,
@@ -643,15 +682,20 @@ export function CircuitCanvas({
       if (!rect) return;
 
       const scale = dist / drag.startDist;
-      const nextZoom = Math.min(2.5, Math.max(0.15, drag.startVp.zoom * scale));
+      const nextZoom = Math.min(2.2, Math.max(0.25, drag.startVp.zoom * scale));
       const worldMidX = (drag.startMidX - rect.left - drag.startVp.x) / drag.startVp.zoom;
       const worldMidY = (drag.startMidY - rect.top - drag.startVp.y) / drag.startVp.zoom;
 
-      onViewportChange({
-        zoom: nextZoom,
-        x: midX - rect.left - worldMidX * nextZoom,
-        y: midY - rect.top - worldMidY * nextZoom,
-      });
+      onViewportChange(
+        clampViewport(
+          {
+            zoom: nextZoom,
+            x: midX - rect.left - worldMidX * nextZoom,
+            y: midY - rect.top - worldMidY * nextZoom,
+          },
+          canvasSize,
+        ),
+      );
       return;
     }
 
@@ -663,11 +707,16 @@ export function CircuitCanvas({
         clearLongPress();
       }
       if (drag.moved) {
-        onViewportChange({
-          ...viewport,
-          x: drag.startVpX + dx,
-          y: drag.startVpY + dy,
-        });
+        onViewportChange(
+          clampViewport(
+            {
+              ...viewport,
+              x: drag.startVpX + dx,
+              y: drag.startVpY + dy,
+            },
+            canvasSize,
+          ),
+        );
       }
       return;
     }
@@ -703,10 +752,17 @@ export function CircuitCanvas({
         const dy = curWorldY - drag.startWorldY;
         const updates = new Map<string, { x: number; y: number }>();
         for (const [id, initPos] of drag.initialPositions.entries()) {
-          updates.set(id, {
-            x: snapValue(initPos.x + dx, snapToGrid),
-            y: snapValue(initPos.y + dy, snapToGrid),
-          });
+          const targetNode = nodes.find((n) => n.id === id);
+          const def = targetNode ? getNodeDefinition(targetNode) : { width: 120, height: 80 };
+          updates.set(
+            id,
+            clampNodePosition(
+              snapValue(initPos.x + dx, snapToGrid),
+              snapValue(initPos.y + dy, snapToGrid),
+              def.width,
+              def.height,
+            ),
+          );
         }
         onMoveNodesPreview(updates);
       }
@@ -727,18 +783,29 @@ export function CircuitCanvas({
         const { x: curWorldX, y: curWorldY } = screenToWorld(e.clientX, e.clientY);
         const dx = curWorldX - drag.startWorldX;
         const dy = curWorldY - drag.startWorldY;
-        const nextPos = {
+        const grp = groups.find((g) => g.id === drag.groupId);
+        const clampedGroup = clampGroupRect({
           x: snapValue(drag.initialGroupPos.x + dx, snapToGrid),
           y: snapValue(drag.initialGroupPos.y + dy, snapToGrid),
-        };
+          width: grp?.width ?? 320,
+          height: grp?.height ?? 220,
+        });
+        const nextPos = { x: clampedGroup.x, y: clampedGroup.y };
         const snappedDx = nextPos.x - drag.initialGroupPos.x;
         const snappedDy = nextPos.y - drag.initialGroupPos.y;
         const nodeUpdates = new Map<string, { x: number; y: number }>();
         for (const [id, initPos] of drag.initialNodePositions.entries()) {
-          nodeUpdates.set(id, {
-            x: initPos.x + snappedDx,
-            y: initPos.y + snappedDy,
-          });
+          const targetNode = nodes.find((n) => n.id === id);
+          const def = targetNode ? getNodeDefinition(targetNode) : { width: 120, height: 80 };
+          nodeUpdates.set(
+            id,
+            clampNodePosition(
+              initPos.x + snappedDx,
+              initPos.y + snappedDy,
+              def.width,
+              def.height,
+            ),
+          );
         }
         onMoveGroupPreview(drag.groupId, nextPos, nodeUpdates);
       }
@@ -757,9 +824,12 @@ export function CircuitCanvas({
         const { x: curWorldX, y: curWorldY } = screenToWorld(e.clientX, e.clientY);
         const dx = curWorldX - drag.startWorldX;
         const dy = curWorldY - drag.startWorldY;
+        const grp = groups.find((g) => g.id === drag.groupId);
+        const maxW = grp ? WORLD_BOUNDS.maxX - grp.x : WORLD_WIDTH;
+        const maxH = grp ? WORLD_BOUNDS.maxY - grp.y : WORLD_HEIGHT;
         const nextSize = {
-          width: Math.max(160, snapValue(drag.initialWidth + dx, snapToGrid)),
-          height: Math.max(110, snapValue(drag.initialHeight + dy, snapToGrid)),
+          width: Math.min(maxW, Math.max(160, snapValue(drag.initialWidth + dx, snapToGrid))),
+          height: Math.min(maxH, Math.max(120, snapValue(drag.initialHeight + dy, snapToGrid))),
         };
         onResizeGroupPreview(drag.groupId, nextSize);
       }
@@ -868,18 +938,29 @@ export function CircuitCanvas({
         const { x: curWorldX, y: curWorldY } = screenToWorld(e.clientX, e.clientY);
         const dx = curWorldX - drag.startWorldX;
         const dy = curWorldY - drag.startWorldY;
-        const nextPos = {
+        const grp = groups.find((g) => g.id === drag.groupId);
+        const clampedGroup = clampGroupRect({
           x: snapValue(drag.initialGroupPos.x + dx, snapToGrid),
           y: snapValue(drag.initialGroupPos.y + dy, snapToGrid),
-        };
+          width: grp?.width ?? 320,
+          height: grp?.height ?? 220,
+        });
+        const nextPos = { x: clampedGroup.x, y: clampedGroup.y };
         const snappedDx = nextPos.x - drag.initialGroupPos.x;
         const snappedDy = nextPos.y - drag.initialGroupPos.y;
         const nodeUpdates = new Map<string, { x: number; y: number }>();
         for (const [id, initPos] of drag.initialNodePositions.entries()) {
-          nodeUpdates.set(id, {
-            x: initPos.x + snappedDx,
-            y: initPos.y + snappedDy,
-          });
+          const targetNode = nodes.find((n) => n.id === id);
+          const def = targetNode ? getNodeDefinition(targetNode) : { width: 120, height: 80 };
+          nodeUpdates.set(
+            id,
+            clampNodePosition(
+              initPos.x + snappedDx,
+              initPos.y + snappedDy,
+              def.width,
+              def.height,
+            ),
+          );
         }
         onMoveGroupCommit(drag.groupId, nextPos, nodeUpdates);
       } else {
@@ -893,9 +974,12 @@ export function CircuitCanvas({
         const { x: curWorldX, y: curWorldY } = screenToWorld(e.clientX, e.clientY);
         const dx = curWorldX - drag.startWorldX;
         const dy = curWorldY - drag.startWorldY;
+        const grp = groups.find((g) => g.id === drag.groupId);
+        const maxW = grp ? WORLD_BOUNDS.maxX - grp.x : WORLD_WIDTH;
+        const maxH = grp ? WORLD_BOUNDS.maxY - grp.y : WORLD_HEIGHT;
         const nextSize = {
-          width: Math.max(160, snapValue(drag.initialWidth + dx, snapToGrid)),
-          height: Math.max(110, snapValue(drag.initialHeight + dy, snapToGrid)),
+          width: Math.min(maxW, Math.max(160, snapValue(drag.initialWidth + dx, snapToGrid))),
+          height: Math.min(maxH, Math.max(120, snapValue(drag.initialHeight + dy, snapToGrid))),
         };
         onResizeGroupCommit(drag.groupId, nextSize);
       } else {
@@ -911,10 +995,17 @@ export function CircuitCanvas({
         const dy = curWorldY - drag.startWorldY;
         const updates = new Map<string, { x: number; y: number }>();
         for (const [id, initPos] of drag.initialPositions.entries()) {
-          updates.set(id, {
-            x: snapValue(initPos.x + dx, snapToGrid),
-            y: snapValue(initPos.y + dy, snapToGrid),
-          });
+          const targetNode = nodes.find((n) => n.id === id);
+          const def = targetNode ? getNodeDefinition(targetNode) : { width: 120, height: 80 };
+          updates.set(
+            id,
+            clampNodePosition(
+              snapValue(initPos.x + dx, snapToGrid),
+              snapValue(initPos.y + dy, snapToGrid),
+              def.width,
+              def.height,
+            ),
+          );
         }
         onMoveNodesCommit(updates);
       } else {
@@ -980,24 +1071,34 @@ export function CircuitCanvas({
       if (drag.moved) {
         const { x: worldX, y: worldY } = screenToWorld(e.clientX, e.clientY);
         const target = findNearestCompatiblePort(worldX, worldY, drag.sourcePort);
-        if (target) {
-          if (drag.replacingWireId) {
+        if (drag.replacingWireId) {
+          const isDroppedBackOnOrigin =
+            target !== null &&
+            drag.detachedFromPort !== undefined &&
+            target.nodeId === drag.detachedFromPort.nodeId &&
+            target.portId === drag.detachedFromPort.portId;
+          if (target && !isDroppedBackOnOrigin) {
             onRewirePorts(drag.replacingWireId, drag.sourcePort, target);
-          } else {
-            onConnectPorts(drag.sourcePort, target);
+          } else if (!target) {
+            // Peeled off into empty space -> detach and remove the wire
+            onPeelWire(drag.replacingWireId);
           }
+        } else if (target) {
+          onConnectPorts(drag.sourcePort, target);
         }
         setWirePreviewEnd(null);
         setHoveredPort(null);
       } else {
         // Short tap on port or reconnect handle -> enter tap-to-wire / tap-to-rewire mode
+        const anchorPort = drag.tappedPort ?? drag.sourcePort;
+        const replacingWireId = drag.tappedPort ? undefined : drag.replacingWireId;
         onPendingConnectionChange({
-          anchorPort: drag.sourcePort,
-          replacingWireId: drag.replacingWireId,
+          anchorPort,
+          replacingWireId,
         });
-        const srcNode = nodes.find((n) => n.id === drag.sourcePort.nodeId);
+        const srcNode = nodes.find((n) => n.id === anchorPort.nodeId);
         const srcPos = srcNode
-          ? getPortWorldPosition(srcNode, drag.sourcePort.portId)
+          ? getPortWorldPosition(srcNode, anchorPort.portId)
           : null;
         if (srcPos) setWirePreviewEnd(srcPos);
       }
@@ -1008,17 +1109,22 @@ export function CircuitCanvas({
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) return;
     const factor = e.deltaY < 0 ? 1.09 : 0.92;
-    const nextZoom = Math.min(2.5, Math.max(0.15, viewport.zoom * factor));
+    const nextZoom = Math.min(2.2, Math.max(0.25, viewport.zoom * factor));
     const localX = e.clientX - rect.left;
     const localY = e.clientY - rect.top;
     const worldX = (localX - viewport.x) / viewport.zoom;
     const worldY = (localY - viewport.y) / viewport.zoom;
 
-    onViewportChange({
-      zoom: nextZoom,
-      x: localX - worldX * nextZoom,
-      y: localY - worldY * nextZoom,
-    });
+    onViewportChange(
+      clampViewport(
+        {
+          zoom: nextZoom,
+          x: localX - worldX * nextZoom,
+          y: localY - worldY * nextZoom,
+        },
+        canvasSize,
+      ),
+    );
   };
 
   const handleDragOver = (e: React.DragEvent<SVGSVGElement>) => {
@@ -1065,20 +1171,18 @@ export function CircuitCanvas({
     const cy = rect.height / 2;
     const worldX = (cx - viewport.x) / viewport.zoom;
     const worldY = (cy - viewport.y) / viewport.zoom;
-    const nextZoom = Math.min(2.5, Math.max(0.15, viewport.zoom * multiplier));
-    onViewportChange({
-      zoom: nextZoom,
-      x: cx - worldX * nextZoom,
-      y: cy - worldY * nextZoom,
-    });
+    const nextZoom = Math.min(2.2, Math.max(0.25, viewport.zoom * multiplier));
+    onViewportChange(
+      clampViewport(
+        {
+          zoom: nextZoom,
+          x: cx - worldX * nextZoom,
+          y: cy - worldY * nextZoom,
+        },
+        canvasSize,
+      ),
+    );
   };
-
-  const gridSpacing = Math.max(8, GRID_SIZE * viewport.zoom);
-  const gridOffsetX = ((viewport.x % gridSpacing) + gridSpacing) % gridSpacing;
-  const gridOffsetY = ((viewport.y % gridSpacing) + gridSpacing) % gridSpacing;
-  const majorSpacing = Math.max(40, GRID_SIZE * 5 * viewport.zoom);
-  const majorOffsetX = ((viewport.x % majorSpacing) + majorSpacing) % majorSpacing;
-  const majorOffsetY = ((viewport.y % majorSpacing) + majorSpacing) % majorSpacing;
 
   const hasSequentialNodes = nodes.some(
     (n) =>
@@ -1088,19 +1192,14 @@ export function CircuitCanvas({
         n.custom?.nodes.some((inner) => inner.type === 'CLOCK' || inner.type === 'DFF')),
   );
 
-  const canvasBgStyle: React.CSSProperties = {
-    backgroundColor: '#080B11',
-    backgroundImage:
-      'radial-gradient(circle, rgba(148, 163, 184, 0.22) 1px, transparent 1px), linear-gradient(to right, rgba(56, 189, 248, 0.055) 1px, transparent 1px), linear-gradient(to bottom, rgba(56, 189, 248, 0.055) 1px, transparent 1px)',
-    backgroundSize: `${gridSpacing}px ${gridSpacing}px, ${majorSpacing}px ${majorSpacing}px, ${majorSpacing}px ${majorSpacing}px`,
-    backgroundPosition: `${gridOffsetX}px ${gridOffsetY}px, ${majorOffsetX}px ${majorOffsetY}px, ${majorOffsetX}px ${majorOffsetY}px`,
-  };
+  const isPeelingToDelete =
+    activeReplacingWireId !== null &&
+    dragRef.current.kind === 'port' &&
+    dragRef.current.moved &&
+    hoveredPort === null;
 
   return (
-    <div
-      className="relative flex-1 w-full h-full overflow-hidden"
-      style={canvasBgStyle}
-    >
+    <div className="relative flex-1 w-full h-full overflow-hidden bg-[#0B0B0D]">
       <svg
         ref={svgRef}
         data-testid="circuit-canvas"
@@ -1124,8 +1223,61 @@ export function CircuitCanvas({
           });
         }}
       >
+        <defs>
+          <pattern
+            id="logigrid-dots"
+            width={GRID_SIZE}
+            height={GRID_SIZE}
+            patternUnits="userSpaceOnUse"
+          >
+            <circle cx={0.75} cy={0.75} r={0.95} fill="rgba(255, 255, 255, 0.13)" />
+          </pattern>
+          <pattern
+            id="logigrid-major"
+            width={GRID_SIZE * 5}
+            height={GRID_SIZE * 5}
+            patternUnits="userSpaceOnUse"
+          >
+            <path
+              d={`M ${GRID_SIZE * 5} 0 L 0 0 0 ${GRID_SIZE * 5}`}
+              fill="none"
+              stroke="rgba(255, 255, 255, 0.032)"
+              strokeWidth={1}
+            />
+          </pattern>
+        </defs>
+
         {/* World Space Transform */}
         <g transform={`translate(${viewport.x}, ${viewport.y}) scale(${viewport.zoom})`}>
+          {/* Finite bounded workspace grid */}
+          <g pointerEvents="none" data-testid="workspace-grid-bounds">
+            <rect
+              x={WORLD_BOUNDS.minX}
+              y={WORLD_BOUNDS.minY}
+              width={WORLD_WIDTH}
+              height={WORLD_HEIGHT}
+              rx={12}
+              fill="#111113"
+            />
+            <rect
+              x={WORLD_BOUNDS.minX}
+              y={WORLD_BOUNDS.minY}
+              width={WORLD_WIDTH}
+              height={WORLD_HEIGHT}
+              rx={12}
+              fill="url(#logigrid-major)"
+            />
+            <rect
+              x={WORLD_BOUNDS.minX}
+              y={WORLD_BOUNDS.minY}
+              width={WORLD_WIDTH}
+              height={WORLD_HEIGHT}
+              rx={12}
+              fill="url(#logigrid-dots)"
+              stroke="#27272A"
+              strokeWidth={1.5}
+            />
+          </g>
           {/* Group Memo Frames layer (behind wires and nodes) */}
           {groups.map((group) => {
             const tokens = GROUP_COLOR_TOKENS[group.color] ?? GROUP_COLOR_TOKENS.sky;
@@ -1204,7 +1356,7 @@ export function CircuitCanvas({
                   <text
                     x={12}
                     y={49}
-                    fill="rgba(203, 213, 225, 0.82)"
+                    fill="rgba(212, 212, 216, 0.78)"
                     fontSize="11"
                     pointerEvents="none"
                   >
@@ -1294,15 +1446,15 @@ export function CircuitCanvas({
                   });
                 }}
               >
-                {/* Selection glow underlay */}
+                {/* Selection underlay */}
                 {isSelected && !isBeingRewired && (
                   <path
                     d={path}
                     fill="none"
-                    stroke="#38BDF8"
+                    stroke="#60A5FA"
                     strokeWidth={7}
                     strokeLinecap="round"
-                    opacity={0.45}
+                    opacity={0.35}
                     pointerEvents="none"
                   />
                 )}
@@ -1311,7 +1463,7 @@ export function CircuitCanvas({
                 <path
                   d={path}
                   fill="none"
-                  stroke={isSelected ? '#38BDF8' : val === 1 ? '#10B981' : '#475569'}
+                  stroke={isSelected ? '#60A5FA' : val === 1 ? '#F59E0B' : '#52525B'}
                   strokeWidth={val === 1 ? 3 : 2.25}
                   strokeLinecap="round"
                   pointerEvents="none"
@@ -1322,8 +1474,8 @@ export function CircuitCanvas({
                   <path
                     d={path}
                     fill="none"
-                    stroke="#A7F3D0"
-                    strokeWidth={2.2}
+                    stroke="#FDE68A"
+                    strokeWidth={2.1}
                     strokeDasharray="6 18"
                     strokeLinecap="round"
                     className="animate-wire-flow"
@@ -1343,7 +1495,7 @@ export function CircuitCanvas({
                 {/* Rewire & Delete handles when this single wire is selected */}
                 {isSelected && selectedWireIds.size === 1 && !isBeingRewired && (
                   <g>
-                    {/* Start-end reconnect handle (moves wire's source port; destination stays anchored) */}
+                    {/* Start-end reconnect handle */}
                     <g
                       transform={`translate(${startHandlePos.x}, ${startHandlePos.y})`}
                       role="button"
@@ -1359,6 +1511,11 @@ export function CircuitCanvas({
                             portId: wire.toPortId,
                             direction: 'in',
                           },
+                          {
+                            nodeId: wire.fromNodeId,
+                            portId: wire.fromPortId,
+                            direction: 'out',
+                          },
                           startHandlePos,
                         )
                       }
@@ -1366,11 +1523,11 @@ export function CircuitCanvas({
                       <circle r={18} fill="transparent" />
                       <circle
                         r={9.5}
-                        fill="#0F172A"
-                        stroke="#38BDF8"
+                        fill="#18181B"
+                        stroke="#60A5FA"
                         strokeWidth={2}
                       />
-                      <circle r={3.5} fill="#38BDF8" />
+                      <circle r={3.5} fill="#60A5FA" />
                     </g>
 
                     {/* Midpoint delete handle */}
@@ -1388,19 +1545,19 @@ export function CircuitCanvas({
                       <circle r={18} fill="transparent" />
                       <circle
                         r={12}
-                        fill="#1E1B2E"
-                        stroke="#FB7185"
+                        fill="#18181B"
+                        stroke="#EF4444"
                         strokeWidth={1.75}
                       />
                       <path
                         d="M -4 -4 L 4 4 M 4 -4 L -4 4"
-                        stroke="#FDA4AF"
+                        stroke="#FCA5A5"
                         strokeWidth={2}
                         strokeLinecap="round"
                       />
                     </g>
 
-                    {/* End-point reconnect handle (moves wire's destination port; source stays anchored) */}
+                    {/* End-point reconnect handle */}
                     <g
                       transform={`translate(${endHandlePos.x}, ${endHandlePos.y})`}
                       role="button"
@@ -1416,6 +1573,11 @@ export function CircuitCanvas({
                             portId: wire.fromPortId,
                             direction: 'out',
                           },
+                          {
+                            nodeId: wire.toNodeId,
+                            portId: wire.toPortId,
+                            direction: 'in',
+                          },
                           endHandlePos,
                         )
                       }
@@ -1423,11 +1585,11 @@ export function CircuitCanvas({
                       <circle r={18} fill="transparent" />
                       <circle
                         r={9.5}
-                        fill="#0F172A"
-                        stroke="#38BDF8"
+                        fill="#18181B"
+                        stroke="#60A5FA"
                         strokeWidth={2}
                       />
-                      <circle r={3.5} fill="#38BDF8" />
+                      <circle r={3.5} fill="#60A5FA" />
                     </g>
                   </g>
                 )}
@@ -1435,33 +1597,50 @@ export function CircuitCanvas({
             );
           })}
 
-          {/* Live wire preview during drag or tap-to-wire */}
+          {/* Live wire preview during drag, peel-off, or tap-to-wire */}
           {pendingStartPos && wirePreviewEnd && (
-            <path
-              d={
-                activePreviewSource?.direction === 'out'
-                  ? buildWirePath(
-                      pendingStartPos.x,
-                      pendingStartPos.y,
-                      wirePreviewEnd.x,
-                      wirePreviewEnd.y,
-                      wireStyle,
-                    )
-                  : buildWirePath(
-                      wirePreviewEnd.x,
-                      wirePreviewEnd.y,
-                      pendingStartPos.x,
-                      pendingStartPos.y,
-                      wireStyle,
-                    )
-              }
-              fill="none"
-              stroke="#38BDF8"
-              strokeWidth={2.5}
-              strokeDasharray="6 5"
-              strokeLinecap="round"
-              pointerEvents="none"
-            />
+            <g pointerEvents="none">
+              <path
+                d={
+                  activePreviewSource?.direction === 'out'
+                    ? buildWirePath(
+                        pendingStartPos.x,
+                        pendingStartPos.y,
+                        wirePreviewEnd.x,
+                        wirePreviewEnd.y,
+                        wireStyle,
+                      )
+                    : buildWirePath(
+                        wirePreviewEnd.x,
+                        wirePreviewEnd.y,
+                        pendingStartPos.x,
+                        pendingStartPos.y,
+                        wireStyle,
+                      )
+                }
+                fill="none"
+                stroke={isPeelingToDelete ? '#EF4444' : '#60A5FA'}
+                strokeWidth={2.5}
+                strokeDasharray="6 5"
+                strokeLinecap="round"
+              />
+              {isPeelingToDelete && (
+                <g transform={`translate(${wirePreviewEnd.x}, ${wirePreviewEnd.y})`}>
+                  <circle
+                    r={9}
+                    fill="#18181B"
+                    stroke="#EF4444"
+                    strokeWidth={1.75}
+                  />
+                  <path
+                    d="M -3.5 -3.5 L 3.5 3.5 M 3.5 -3.5 L -3.5 3.5"
+                    stroke="#FCA5A5"
+                    strokeWidth={1.8}
+                    strokeLinecap="round"
+                  />
+                </g>
+              )}
+            </g>
           )}
 
           {/* Nodes layer */}
@@ -1503,8 +1682,8 @@ export function CircuitCanvas({
               y={marqueeRect.y}
               width={marqueeRect.width}
               height={marqueeRect.height}
-              fill="rgba(56, 189, 248, 0.1)"
-              stroke="#38BDF8"
+              fill="rgba(59, 130, 246, 0.10)"
+              stroke="#60A5FA"
               strokeWidth={1.5 / viewport.zoom}
               strokeDasharray="4 3"
               pointerEvents="none"
@@ -1516,12 +1695,12 @@ export function CircuitCanvas({
       {/* Empty Canvas Beginner Guide */}
       {nodes.length === 0 && groups.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 z-10">
-          <div className="pointer-events-auto max-w-sm w-full bg-[#131822]/90 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-2xl text-center space-y-4">
+          <div className="pointer-events-auto max-w-sm w-full surface-floating border border-[#27272A] rounded-xl p-5 text-center space-y-4">
             <div className="space-y-1.5">
-              <h2 className="text-sm font-bold text-slate-100">
+              <h2 className="text-sm font-semibold text-zinc-100">
                 回路を組み立ててみましょう
               </h2>
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className="text-xs text-zinc-400 leading-relaxed">
                 下のパレットから部品をタップして配置し、端子（○）同士をつなぐとすぐに計算が始まります。
               </p>
             </div>
@@ -1529,17 +1708,17 @@ export function CircuitCanvas({
               <button
                 type="button"
                 onClick={onCreateStarterAndCircuit}
-                className="min-h-[42px] px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-semibold text-slate-950 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                className="h-9 px-4 rounded-md bg-[#F4F4F5] hover:bg-white text-xs font-semibold text-zinc-950 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5" />
                 <span>基本のAND回路を置く</span>
               </button>
               <button
                 type="button"
                 onClick={onOpenHelp}
-                className="min-h-[42px] px-4 rounded-xl bg-white/8 hover:bg-white/12 text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                className="h-9 px-4 rounded-md bg-[#232327] hover:bg-[#2C2C32] border border-[#323238] text-xs font-medium text-zinc-200 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <HelpCircle className="w-3.5 h-3.5 text-sky-400" />
+                <HelpCircle className="w-3.5 h-3.5 text-zinc-400" />
                 <span>使い方を見る</span>
               </button>
             </div>
@@ -1547,10 +1726,10 @@ export function CircuitCanvas({
         </div>
       )}
 
-      {/* Tap-to-Wire / Tap-to-Rewire Guidance Pill */}
+      {/* Tap-to-Wire / Tap-to-Rewire Guidance */}
       {pendingConnection && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-[#19202D]/95 backdrop-blur-md border border-sky-400/40 rounded-xl px-3.5 py-2 shadow-lg max-w-[calc(100vw-24px)]">
-          <span className="text-xs font-medium text-sky-200 truncate">
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 surface-floating border border-[#3B82F6]/50 rounded-lg px-3.5 py-2 max-w-[calc(100vw-24px)]">
+          <span className="text-xs font-medium text-zinc-100 truncate">
             {pendingConnection.replacingWireId
               ? 'つなぎ変え先の部品または端子（○）をタップ'
               : 'つなぎたい部品または端子（○）をタップ'}
@@ -1563,7 +1742,7 @@ export function CircuitCanvas({
               setHoveredPort(null);
             }}
             aria-label="配線をキャンセル"
-            className="min-h-[32px] px-2 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/10 flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+            className="h-7 px-2 rounded-md text-xs font-medium text-zinc-300 hover:text-white hover:bg-[#27272A] flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
             やめる
@@ -1573,7 +1752,7 @@ export function CircuitCanvas({
 
       {/* Cycle / Oscillation subtle notice */}
       {simulation.hasCycle && !pendingConnection && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-[#231B0E]/95 backdrop-blur-md border border-amber-500/40 rounded-xl px-3.5 py-2 text-xs text-amber-200 whitespace-nowrap">
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 surface-floating border border-amber-500/40 rounded-lg px-3.5 py-2 text-xs text-amber-300 whitespace-nowrap">
           <span>循環・発振回路を検出（安定上限で停止中）</span>
         </div>
       )}
@@ -1582,7 +1761,7 @@ export function CircuitCanvas({
       {hasSequentialNodes && (
         <div
           data-testid="clock-controller"
-          className="absolute top-3 left-3 z-20 flex items-center gap-1 panel-glass border border-[#26354C] rounded-xl px-1.5 py-1"
+          className="absolute top-3 left-3 z-20 flex items-center gap-1 surface-floating border border-[#27272A] rounded-lg px-1.5 py-1"
         >
           <button
             type="button"
@@ -1590,10 +1769,10 @@ export function CircuitCanvas({
             onClick={onToggleClockRunning}
             aria-label={clockRunning ? 'クロック一時停止' : 'クロック再生'}
             title={clockRunning ? 'クロック一時停止' : 'クロック自動再生'}
-            className={`min-h-[34px] px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`h-8 px-2.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
               clockRunning
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
-                : 'bg-[#172133] text-slate-200 hover:bg-[#1E2B42] border border-[#27364F]'
+                ? 'bg-amber-500/18 text-amber-300 border border-amber-500/35'
+                : 'bg-[#232327] text-zinc-200 hover:bg-[#2C2C32] border border-[#323238]'
             }`}
           >
             {clockRunning ? (
@@ -1610,9 +1789,9 @@ export function CircuitCanvas({
             onClick={onStepClock}
             aria-label="クロックを1パルス進める"
             title="クロックを1パルス進める (CLK↑)"
-            className="min-h-[34px] px-2.5 rounded-lg bg-[#172133] hover:bg-[#1E2B42] border border-[#27364F] text-xs font-medium text-sky-200 flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+            className="h-8 px-2.5 rounded-md bg-[#232327] hover:bg-[#2C2C32] border border-[#323238] text-xs font-medium text-zinc-200 flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
           >
-            <StepForward className="w-3.5 h-3.5 shrink-0" />
+            <StepForward className="w-3.5 h-3.5 shrink-0 text-zinc-400" />
             <span>1ステップ</span>
           </button>
 
@@ -1621,14 +1800,14 @@ export function CircuitCanvas({
             data-testid="clock-hz-button"
             onClick={onCycleClockHz}
             title="クロック周波数を切替"
-            className="min-h-[34px] px-2 rounded-lg text-xs font-mono-tabular text-slate-300 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap cursor-pointer"
+            className="h-8 px-2 rounded-md text-xs font-mono-tabular text-zinc-300 hover:text-white hover:bg-[#232327] transition-colors whitespace-nowrap cursor-pointer"
           >
             {clockHz}Hz
           </button>
 
           <span
             className={`px-1.5 text-[11px] font-mono-tabular font-semibold ${
-              clockLevel === 1 ? 'text-emerald-400' : 'text-slate-500'
+              clockLevel === 1 ? 'text-amber-400' : 'text-zinc-500'
             }`}
           >
             CLK:{clockLevel}
@@ -1640,7 +1819,7 @@ export function CircuitCanvas({
             onClick={onResetSequential}
             aria-label="順序回路をリセット"
             title="全D-FFを0にリセット"
-            className="min-h-[34px] min-w-[32px] rounded-lg flex items-center justify-center text-slate-400 hover:text-amber-300 hover:bg-amber-500/10 transition-colors cursor-pointer"
+            className="h-8 w-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
@@ -1657,30 +1836,35 @@ export function CircuitCanvas({
           viewport={viewport}
           canvasSize={canvasSize}
           onPanToWorld={(wx, wy) => {
-            onViewportChange({
-              ...viewport,
-              x: canvasSize.width / 2 - wx * viewport.zoom,
-              y: canvasSize.height / 2 - wy * viewport.zoom,
-            });
+            onViewportChange(
+              clampViewport(
+                {
+                  ...viewport,
+                  x: canvasSize.width / 2 - wx * viewport.zoom,
+                  y: canvasSize.height / 2 - wy * viewport.zoom,
+                },
+                canvasSize,
+              ),
+            );
           }}
         />
       )}
 
       {/* Floating Canvas Controls (Mode + Zoom + Help) */}
-      <div className="absolute right-3 bottom-3 z-20 flex items-center gap-1 sm:gap-1.5 panel-glass border border-[#26354C] rounded-2xl p-1">
+      <div className="absolute right-3 bottom-3 z-20 flex items-center gap-0.5 surface-floating border border-[#27272A] rounded-lg p-1">
         <button
           type="button"
           onClick={() => onModeChange('pan')}
           aria-label="移動モード"
           aria-pressed={mode === 'pan'}
           title="キャンバス移動 / 単一操作"
-          className={`min-h-[40px] min-w-[40px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+          className={`h-8 px-2.5 rounded-md flex items-center justify-center gap-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
             mode === 'pan'
-              ? 'bg-sky-500/20 text-sky-300 border border-sky-400/30'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+              ? 'bg-[#2B2B30] text-zinc-100'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-[#232327]'
           }`}
         >
-          <Hand className="w-4 h-4 shrink-0" />
+          <Hand className="w-3.5 h-3.5 shrink-0" />
           <span className="hidden sm:inline">操作</span>
         </button>
         <button
@@ -1689,55 +1873,55 @@ export function CircuitCanvas({
           aria-label="範囲選択モード"
           aria-pressed={mode === 'select'}
           title="複数選択 (囲み選択 / タップ追加)"
-          className={`min-h-[40px] min-w-[40px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+          className={`h-8 px-2.5 rounded-md flex items-center justify-center gap-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
             mode === 'select'
-              ? 'bg-sky-500/20 text-sky-300 border border-sky-400/30'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+              ? 'bg-[#2B2B30] text-zinc-100'
+              : 'text-zinc-400 hover:text-zinc-200 hover:bg-[#232327]'
           }`}
         >
-          <SquareDashedMousePointer className="w-4 h-4 shrink-0" />
+          <SquareDashedMousePointer className="w-3.5 h-3.5 shrink-0" />
           <span className="hidden sm:inline">複数選択</span>
         </button>
 
-        <div className="w-px h-5 bg-white/10 mx-0.5" aria-hidden="true" />
+        <div className="w-px h-4 bg-[#27272A] mx-1" aria-hidden="true" />
 
         <button
           type="button"
           onClick={() => zoomStep(0.85)}
           aria-label="縮小"
-          className="min-h-[40px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
+          className="h-8 w-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] transition-colors cursor-pointer"
         >
-          <Minus className="w-4 h-4" />
+          <Minus className="w-3.5 h-3.5" />
         </button>
         <button
           type="button"
           onClick={onFitView}
           aria-label="全体を表示"
           title="全体表示にリセット"
-          className="min-h-[40px] px-1.5 sm:px-2 rounded-xl flex items-center justify-center gap-1 text-xs font-mono-tabular text-slate-300 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap"
+          className="h-8 px-2 rounded-md flex items-center justify-center gap-1 text-xs font-mono-tabular text-zinc-300 hover:text-zinc-100 hover:bg-[#232327] transition-colors whitespace-nowrap cursor-pointer"
         >
           <span>{Math.round(viewport.zoom * 100)}%</span>
-          <Maximize2 className="w-3.5 h-3.5 text-slate-400 hidden sm:inline" />
+          <Maximize2 className="w-3 h-3 text-zinc-500 hidden sm:inline" />
         </button>
         <button
           type="button"
           onClick={() => zoomStep(1.18)}
           aria-label="拡大"
-          className="min-h-[40px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
+          className="h-8 w-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] transition-colors cursor-pointer"
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-3.5 h-3.5" />
         </button>
 
-        <div className="w-px h-5 bg-white/10 mx-0.5" aria-hidden="true" />
+        <div className="w-px h-4 bg-[#27272A] mx-1" aria-hidden="true" />
 
         <button
           type="button"
           onClick={onOpenHelp}
           aria-label="使い方ガイド"
           title="はじめての使い方ガイド"
-          className="min-h-[40px] min-w-[38px] rounded-xl flex items-center justify-center text-sky-400 hover:text-sky-300 hover:bg-sky-500/10 transition-colors"
+          className="h-8 w-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] transition-colors cursor-pointer"
         >
-          <HelpCircle className="w-4 h-4" />
+          <HelpCircle className="w-3.5 h-3.5" />
         </button>
       </div>
     </div>

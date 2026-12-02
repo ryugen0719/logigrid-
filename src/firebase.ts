@@ -70,11 +70,23 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export async function signInWithGoogleAccount() {
-  return signInWithPopup(auth, googleProvider);
+let activeSignInPromise: ReturnType<typeof signInWithPopup> | null = null;
+
+export function signInWithGoogleAccount() {
+  if (activeSignInPromise) {
+    return activeSignInPromise;
+  }
+  const promise = signInWithPopup(auth, googleProvider).finally(() => {
+    if (activeSignInPromise === promise) {
+      activeSignInPromise = null;
+    }
+  });
+  activeSignInPromise = promise;
+  return promise;
 }
 
 export async function signOutAccount() {
+  activeSignInPromise = null;
   return signOut(auth);
 }
 

@@ -1,13 +1,13 @@
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   Cloud,
-  CloudOff,
-  FolderOpen,
   Redo2,
   Search,
   Settings,
   Undo2,
+  User,
 } from 'lucide-react';
 import type {
   CloudSyncStatus,
@@ -49,55 +49,44 @@ export function TopBar({
   onOpenSettings,
 }: TopBarProps) {
   const isError = saveStatus === 'error';
-  const saveButtonStyle = isError
-    ? 'bg-rose-500/20 text-rose-200 border border-rose-500/40 hover:bg-rose-500/30'
-    : 'bg-[#161E2E] text-slate-200 hover:bg-[#1E293E] border border-[#26344B]';
-
-  const saveLabel = isError ? '保存注意' : '保存';
 
   return (
-    <header className="h-12 shrink-0 z-30 bg-[#0E131E] border-b border-[#1E293B] px-2.5 sm:px-4 flex items-center justify-between gap-2">
-      {/* Left: Brand + Active Circuit Picker */}
-      <div className="flex items-center gap-2 min-w-0">
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span
-            className="w-2.5 h-2.5 rounded-[3px] bg-gradient-to-br from-sky-400 to-emerald-400 shrink-0"
-            aria-hidden="true"
-          />
-          <span className="text-[15px] font-bold tracking-tight text-slate-100 whitespace-nowrap">
-            LogiGrid
-          </span>
-        </div>
-        <span className="text-slate-700 shrink-0" aria-hidden="true">
+    <header className="h-12 shrink-0 z-30 bg-[#18181B] border-b border-[#27272A] px-2 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-2">
+      {/* Left: Quiet Brand + Primary Active Circuit Switcher */}
+      <div className="flex items-center gap-2 min-w-0 flex-1">
+        <span className="hidden sm:inline text-[13px] font-semibold tracking-tight text-zinc-400 whitespace-nowrap shrink-0">
+          LogiGrid
+        </span>
+        <span className="hidden sm:inline text-zinc-700 shrink-0 text-sm" aria-hidden="true">
           /
         </span>
         <button
           type="button"
           onClick={onOpenCircuits}
           data-testid="open-circuits-button"
-          aria-label={`回路ファイルを開く: ${circuitName}`}
-          className="min-h-[36px] px-2 py-1 rounded-lg text-xs sm:text-sm font-medium text-slate-200 hover:text-white hover:bg-[#192233] flex items-center gap-1.5 min-w-0 transition-colors cursor-pointer"
+          aria-label={`回路を切り替え・管理: ${circuitName}`}
+          className="min-h-[34px] px-2 py-1 rounded-md text-[13px] sm:text-sm font-semibold text-zinc-100 hover:bg-[#232327] flex items-center gap-1.5 min-w-0 transition-colors cursor-pointer"
         >
-          <FolderOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-          <span className="truncate max-w-[110px] sm:max-w-[240px]">
+          <span className="truncate max-w-[165px] sm:max-w-[260px]">
             {circuitName}
           </span>
+          <ChevronDown className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
         </button>
       </div>
 
-      {/* Right: Search, Undo/Redo, Save, Cloud Account, Settings */}
-      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+      {/* Right: Search & History | Save | Account | Settings */}
+      <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
         <button
           type="button"
           onClick={onOpenSearch}
           data-testid="open-search-button"
           aria-label="部品を検索"
           title="部品・エリアを検索 (Ctrl+K)"
-          className="hidden md:flex min-h-[34px] px-2.5 rounded-lg bg-[#141B29] hover:bg-[#1C2538] border border-[#243247] text-xs text-slate-400 hover:text-slate-200 items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="hidden md:flex h-8 px-2.5 rounded-md bg-[#121215] hover:bg-[#202024] border border-[#27272A] text-xs text-zinc-400 hover:text-zinc-200 items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <Search className="w-3.5 h-3.5 text-slate-400" />
+          <Search className="w-3.5 h-3.5 text-zinc-500" />
           <span>検索</span>
-          <span className="text-[10px] font-mono-tabular text-slate-500">
+          <span className="text-[10px] font-mono-tabular text-zinc-600">
             Ctrl+K
           </span>
         </button>
@@ -107,31 +96,35 @@ export function TopBar({
           onClick={onOpenSearch}
           aria-label="部品を検索"
           title="部品・エリアを検索"
-          className="md:hidden min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+          className="md:hidden h-8 w-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] transition-colors cursor-pointer"
         >
           <Search className="w-4 h-4" />
         </button>
 
-        <button
-          type="button"
-          onClick={onUndo}
-          disabled={!canUndo}
-          aria-label="元に戻す"
-          title="元に戻す (Ctrl+Z)"
-          className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
-        >
-          <Undo2 className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={onRedo}
-          disabled={!canRedo}
-          aria-label="やり直し"
-          title="やり直し (Ctrl+Shift+Z)"
-          className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5 disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
-        >
-          <Redo2 className="w-4 h-4" />
-        </button>
+        <div className="flex items-center">
+          <button
+            type="button"
+            onClick={onUndo}
+            disabled={!canUndo}
+            aria-label="元に戻す"
+            title="元に戻す (Ctrl+Z)"
+            className="h-8 w-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] disabled:opacity-25 disabled:pointer-events-none transition-colors cursor-pointer"
+          >
+            <Undo2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onRedo}
+            disabled={!canRedo}
+            aria-label="やり直し"
+            title="やり直し (Ctrl+Shift+Z)"
+            className="h-8 w-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] disabled:opacity-25 disabled:pointer-events-none transition-colors cursor-pointer"
+          >
+            <Redo2 className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="hidden sm:block w-px h-4 bg-[#27272A] mx-1" aria-hidden="true" />
 
         <button
           type="button"
@@ -141,23 +134,27 @@ export function TopBar({
           aria-label="保存"
           title={
             saveError ||
-            '自動保存有効・タップで復元ポイントを記録 (Ctrl+S)'
+            '自動保存有効・クリックで復元ポイントを記録 (Ctrl+S)'
           }
-          className={`min-h-[34px] px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${saveButtonStyle}`}
+          className={`h-8 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            isError
+              ? 'bg-red-500/15 text-red-300 border border-red-500/35 hover:bg-red-500/25'
+              : 'text-zinc-300 hover:text-zinc-100 hover:bg-[#232327] border border-transparent hover:border-[#2E2E33]'
+          }`}
         >
           {isError ? (
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-rose-300" />
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-red-400" />
           ) : (
-            <Check className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+            <Check className="w-3.5 h-3.5 shrink-0 text-zinc-400" />
           )}
-          <span className="hidden sm:inline">{saveLabel}</span>
+          <span className="hidden sm:inline">{isError ? '保存注意' : '保存'}</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenAccount}
           data-testid="account-sync-button"
-          aria-label={cloudUser ? 'アカウント同期設定' : 'アカウントにログイン'}
+          aria-label={cloudUser ? 'アカウントと同期設定' : 'ログイン'}
           title={
             cloudUser
               ? `${cloudUser.displayName || cloudUser.email} (${
@@ -165,16 +162,16 @@ export function TopBar({
                     ? '同期済み'
                     : cloudSyncStatus === 'syncing'
                       ? '同期中'
-                      : '同期確認'
+                      : '同期状態を確認'
                 })`
-              : 'Googleアカウントでクラウド同期'
+              : 'Googleアカウントでログインして同期'
           }
-          className={`min-h-[34px] px-2 sm:px-2.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`h-8 px-2.5 rounded-md border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             cloudUser
               ? cloudSyncStatus === 'error'
-                ? 'bg-rose-500/15 border-rose-500/40 text-rose-200 hover:bg-rose-500/25'
-                : 'bg-[#132234] border-sky-500/35 text-sky-200 hover:bg-[#192E46]'
-              : 'bg-[#141B29] border-[#243247] text-slate-300 hover:text-white hover:bg-[#1C2538]'
+                ? 'bg-red-500/12 border-red-500/35 text-red-300 hover:bg-red-500/20'
+                : 'bg-[#202024] border-[#2E2E33] text-zinc-200 hover:bg-[#27272C]'
+              : 'bg-[#202024] border-[#323238] text-zinc-100 hover:bg-[#2A2A30]'
           }`}
         >
           {cloudUser?.photoURL ? (
@@ -187,18 +184,24 @@ export function TopBar({
           ) : cloudUser ? (
             <Cloud
               className={`w-3.5 h-3.5 shrink-0 ${
-                cloudSyncStatus === 'synced' ? 'text-emerald-400' : 'text-sky-400'
+                cloudSyncStatus === 'error'
+                  ? 'text-red-400'
+                  : cloudSyncStatus === 'syncing'
+                    ? 'text-amber-400'
+                    : 'text-zinc-300'
               }`}
             />
           ) : (
-            <CloudOff className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+            <User className="w-3.5 h-3.5 shrink-0 text-zinc-400" />
           )}
           <span className="hidden sm:inline">
             {cloudUser
               ? cloudSyncStatus === 'syncing'
                 ? '同期中'
-                : '同期済み'
-              : '同期'}
+                : cloudSyncStatus === 'error'
+                  ? '同期エラー'
+                  : '同期済み'
+              : 'ログイン'}
           </span>
         </button>
 
@@ -208,7 +211,7 @@ export function TopBar({
           data-testid="open-settings-button"
           aria-label="設定"
           title="設定"
-          className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+          className="h-8 w-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] transition-colors cursor-pointer"
         >
           <Settings className="w-4 h-4" />
         </button>

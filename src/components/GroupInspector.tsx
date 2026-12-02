@@ -15,10 +15,10 @@ interface GroupInspectorProps {
 }
 
 const COLOR_OPTIONS: { id: GroupColor; label: string; dotClass: string }[] = [
-  { id: 'sky', label: 'ブルー', dotClass: 'bg-sky-400' },
-  { id: 'emerald', label: 'グリーン', dotClass: 'bg-emerald-400' },
+  { id: 'sky', label: 'ブルー', dotClass: 'bg-blue-400' },
+  { id: 'emerald', label: 'セージ', dotClass: 'bg-green-300' },
   { id: 'amber', label: 'アンバー', dotClass: 'bg-amber-400' },
-  { id: 'violet', label: 'バイオレット', dotClass: 'bg-violet-400' },
+  { id: 'violet', label: 'モノクロ', dotClass: 'bg-zinc-300' },
 ];
 
 export function GroupInspector({
@@ -34,18 +34,18 @@ export function GroupInspector({
     <aside
       data-testid="group-inspector"
       aria-label="グループ枠とメモの編集"
-      className="fixed left-3 bottom-[142px] sm:bottom-[84px] z-25 w-[calc(100vw-24px)] max-w-[330px] bg-[#131822]/95 backdrop-blur-md border border-white/12 rounded-2xl p-3.5 shadow-2xl space-y-2.5"
+      className="fixed left-3 bottom-[152px] sm:left-auto sm:right-3 sm:top-14 sm:bottom-auto z-25 w-[calc(100vw-24px)] max-w-[320px] surface-floating border border-[#27272A] rounded-xl p-3.5 space-y-3"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-8 h-7 rounded-lg bg-[#1A2130] border border-white/8 flex items-center justify-center shrink-0">
-            <StickyNote className="w-4 h-4 text-sky-400" />
+          <div className="w-8 h-7 rounded-md bg-[#202024] border border-[#2E2E34] flex items-center justify-center shrink-0">
+            <StickyNote className="w-4 h-4 text-zinc-400" />
           </div>
           <div className="min-w-0">
-            <h3 className="text-xs font-bold text-slate-100 truncate">
+            <h3 className="text-xs font-semibold text-zinc-100 truncate">
               メモ枠の設定
             </h3>
-            <p className="text-[11px] text-slate-400 font-mono-tabular">
+            <p className="text-[11px] text-zinc-400 font-mono-tabular">
               枠内の部品: {insideNodeCount}個
             </p>
           </div>
@@ -55,7 +55,7 @@ export function GroupInspector({
           type="button"
           onClick={onDismiss}
           aria-label="メモ枠パネルを閉じる"
-          className="min-h-[32px] min-w-[32px] rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 transition-colors shrink-0"
+          className="h-7 w-7 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] transition-colors shrink-0 cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -70,7 +70,7 @@ export function GroupInspector({
           maxLength={48}
           placeholder="枠のタイトル（例: 加算処理）"
           aria-label="グループタイトル"
-          className="w-full min-h-[36px] px-2.5 rounded-xl bg-[#0B0E14] border border-white/12 text-xs font-semibold text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+          className="w-full h-8 px-2.5 rounded-md bg-[#121215] border border-[#2E2E33] text-xs font-semibold text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400"
         />
 
         <textarea
@@ -81,13 +81,13 @@ export function GroupInspector({
           maxLength={300}
           placeholder="この囲みは何をしているかメモ（例: 2つの入力を足して桁上がりを計算）"
           aria-label="機能メモ"
-          className="w-full px-2.5 py-2 rounded-xl bg-[#0B0E14] border border-white/12 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-sky-400 resize-none"
+          className="w-full px-2.5 py-2 rounded-md bg-[#121215] border border-[#2E2E33] text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400 resize-none"
         />
       </div>
 
       {/* Color selector */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] text-slate-400">枠の色</span>
+        <span className="text-[11px] text-zinc-400">枠の色</span>
         <div className="flex items-center gap-1.5">
           {COLOR_OPTIONS.map((c) => {
             const active = group.color === c.id;
@@ -98,10 +98,10 @@ export function GroupInspector({
                 onClick={() => onUpdateGroup(group.id, { color: c.id })}
                 aria-label={`色を${c.label}に変更`}
                 aria-pressed={active}
-                className={`w-7 h-7 rounded-lg flex items-center justify-center border transition-colors ${
+                className={`w-7 h-7 rounded-md flex items-center justify-center border transition-colors cursor-pointer ${
                   active
-                    ? 'bg-white/12 border-white/50'
-                    : 'bg-[#0B0E14] border-white/10 hover:bg-white/8'
+                    ? 'bg-[#27272C] border-zinc-400'
+                    : 'bg-[#121215] border-[#27272A] hover:bg-[#202024]'
                 }`}
               >
                 <span className={`w-3 h-3 rounded-full ${c.dotClass}`} />
@@ -117,9 +117,9 @@ export function GroupInspector({
           type="button"
           onClick={() => onFitToNodes(group.id)}
           disabled={insideNodeCount === 0}
-          className="min-h-[36px] px-2.5 rounded-xl bg-[#1A2130] hover:bg-[#232C3F] disabled:opacity-40 disabled:pointer-events-none border border-white/10 text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+          className="h-8 px-2.5 rounded-md bg-[#232327] hover:bg-[#2C2C32] disabled:opacity-40 disabled:pointer-events-none border border-[#323238] text-xs font-medium text-zinc-200 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
         >
-          <Maximize2 className="w-3.5 h-3.5 text-slate-400" />
+          <Maximize2 className="w-3.5 h-3.5 text-zinc-400" />
           <span>中身に合わせる</span>
         </button>
 
@@ -128,7 +128,7 @@ export function GroupInspector({
           data-testid="group-bundle-btn"
           onClick={() => onBundleGroup(group.id)}
           disabled={insideNodeCount === 0}
-          className="min-h-[36px] px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-40 disabled:pointer-events-none border border-sky-400/30 text-xs font-semibold text-sky-200 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+          className="h-8 px-2.5 rounded-md bg-[#F4F4F5] hover:bg-white disabled:opacity-40 disabled:pointer-events-none text-xs font-semibold text-zinc-950 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
         >
           <Box className="w-3.5 h-3.5" />
           <span>1ブロック化</span>
@@ -139,7 +139,7 @@ export function GroupInspector({
         type="button"
         data-testid="group-delete-only-btn"
         onClick={() => onDeleteGroupOnly(group.id)}
-        className="w-full min-h-[34px] px-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-xs font-medium text-rose-300 flex items-center justify-center gap-1.5 transition-colors"
+        className="w-full h-8 px-2.5 rounded-md bg-transparent hover:bg-red-500/12 border border-[#2E2E33] hover:border-red-500/35 text-xs font-medium text-zinc-400 hover:text-red-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
       >
         <Trash2 className="w-3.5 h-3.5" />
         <span>枠だけ削除（中の部品は残す）</span>

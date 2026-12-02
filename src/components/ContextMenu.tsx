@@ -79,7 +79,7 @@ export function ContextMenu({
 
   if (!target) return null;
 
-  const menuWidth = 212;
+  const menuWidth = 204;
   const menuHeight = 290;
   const left = Math.min(
     Math.max(12, target.screenX),
@@ -90,12 +90,17 @@ export function ContextMenu({
     Math.max(56, window.innerHeight - menuHeight - 12),
   );
 
+  const itemClass =
+    'h-9 px-2.5 rounded-md text-xs font-medium text-zinc-200 hover:text-white hover:bg-[#27272C] flex items-center gap-2.5 text-left transition-colors cursor-pointer';
+  const dangerClass =
+    'h-9 px-2.5 rounded-md text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-500/12 flex items-center gap-2.5 text-left transition-colors cursor-pointer';
+
   return (
     <div
       ref={menuRef}
       role="menu"
       style={{ left, top }}
-      className="fixed z-50 w-[212px] bg-[#19202D]/98 backdrop-blur-lg border border-white/12 rounded-2xl p-1.5 shadow-2xl flex flex-col gap-0.5"
+      className="fixed z-50 w-[204px] surface-floating border border-[#2E2E34] rounded-lg p-1 flex flex-col gap-0.5"
     >
       {target.type === 'node' && target.nodeId && (
         <>
@@ -108,9 +113,9 @@ export function ContextMenu({
                 onEditNode(target.nodeId!);
                 onClose();
               }}
-              className="min-h-[40px] px-3 rounded-xl text-xs font-medium text-sky-200 hover:text-white hover:bg-sky-500/20 flex items-center gap-2.5 text-left transition-colors"
+              className={itemClass}
             >
-              <Pencil className="w-4 h-4 text-sky-400" />
+              <Pencil className="w-3.5 h-3.5 text-zinc-400" />
               <span>名前・詳細を編集</span>
             </button>
           )}
@@ -121,9 +126,9 @@ export function ContextMenu({
               onGroupFromNode(target.nodeId!);
               onClose();
             }}
-            className="min-h-[40px] px-3 rounded-xl text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 flex items-center gap-2.5 text-left transition-colors"
+            className={itemClass}
           >
-            <StickyNote className="w-4 h-4 text-sky-400" />
+            <StickyNote className="w-3.5 h-3.5 text-zinc-400" />
             <span>メモ枠で囲む</span>
           </button>
           {selectedNodeCount >= 2 && (
@@ -134,9 +139,9 @@ export function ContextMenu({
                 onBundleFromNode(target.nodeId!);
                 onClose();
               }}
-              className="min-h-[40px] px-3 rounded-xl text-xs font-medium text-sky-200 hover:text-white hover:bg-sky-500/20 flex items-center gap-2.5 text-left transition-colors"
+              className={itemClass}
             >
-              <Box className="w-4 h-4 text-sky-400" />
+              <Box className="w-3.5 h-3.5 text-zinc-400" />
               <span>1ブロック化</span>
             </button>
           )}
@@ -148,13 +153,13 @@ export function ContextMenu({
                 onUnpackNode(target.nodeId!);
                 onClose();
               }}
-              className="min-h-[40px] px-3 rounded-xl text-xs font-medium text-sky-200 hover:text-white hover:bg-sky-500/20 flex items-center gap-2.5 text-left transition-colors"
+              className={itemClass}
             >
-              <FolderOutput className="w-4 h-4 text-sky-400" />
+              <FolderOutput className="w-3.5 h-3.5 text-zinc-400" />
               <span>元の部品に展開</span>
             </button>
           )}
-          <div className="h-px bg-white/10 my-1" />
+          <div className="h-px bg-[#27272A] my-1" />
           <button
             type="button"
             role="menuitem"
@@ -162,9 +167,9 @@ export function ContextMenu({
               onCopyNode(target.nodeId!);
               onClose();
             }}
-            className="min-h-[40px] px-3 rounded-xl text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 flex items-center gap-2.5 text-left transition-colors"
+            className={itemClass}
           >
-            <Copy className="w-4 h-4 text-slate-400" />
+            <Copy className="w-3.5 h-3.5 text-zinc-500" />
             <span>コピー</span>
           </button>
           <button
@@ -174,9 +179,9 @@ export function ContextMenu({
               onDuplicateNode(target.nodeId!);
               onClose();
             }}
-            className="min-h-[40px] px-3 rounded-xl text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 flex items-center gap-2.5 text-left transition-colors"
+            className={itemClass}
           >
-            <CopyPlus className="w-4 h-4 text-slate-400" />
+            <CopyPlus className="w-3.5 h-3.5 text-zinc-500" />
             <span>複製</span>
           </button>
           <button
@@ -186,12 +191,12 @@ export function ContextMenu({
               onDisconnectNode(target.nodeId!);
               onClose();
             }}
-            className="min-h-[40px] px-3 rounded-xl text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 flex items-center gap-2.5 text-left transition-colors"
+            className={itemClass}
           >
-            <Unlink className="w-4 h-4 text-slate-400" />
+            <Unlink className="w-3.5 h-3.5 text-zinc-500" />
             <span>配線を解除</span>
           </button>
-          <div className="h-px bg-white/10 my-1" />
+          <div className="h-px bg-[#27272A] my-1" />
           <button
             type="button"
             role="menuitem"
@@ -199,9 +204,9 @@ export function ContextMenu({
               onDeleteNode(target.nodeId!);
               onClose();
             }}
-            className="min-h-[40px] px-3 rounded-xl text-xs font-medium text-rose-300 hover:text-rose-200 hover:bg-rose-500/15 flex items-center gap-2.5 text-left transition-colors"
+            className={dangerClass}
           >
-            <Trash2 className="w-4 h-4" />
+            <Trash2 className="w-3.5 h-3.5" />
             <span>部品を削除</span>
           </button>
         </>
@@ -216,9 +221,9 @@ export function ContextMenu({
               onBundleGroup(target.groupId!);
               onClose();
             }}
-            className="min-h-[42px] px-3 rounded-xl text-xs font-medium text-sky-200 hover:text-white hover:bg-sky-500/20 flex items-center gap-2.5 text-left transition-colors"
+            className={itemClass}
           >
-            <Box className="w-4 h-4 text-sky-400" />
+            <Box className="w-3.5 h-3.5 text-zinc-400" />
             <span>中の部品を1ブロック化</span>
           </button>
           <button
@@ -228,9 +233,9 @@ export function ContextMenu({
               onDeleteGroup(target.groupId!);
               onClose();
             }}
-            className="min-h-[42px] px-3 rounded-xl text-xs font-medium text-rose-300 hover:text-rose-200 hover:bg-rose-500/15 flex items-center gap-2.5 text-left transition-colors"
+            className={dangerClass}
           >
-            <Trash2 className="w-4 h-4" />
+            <Trash2 className="w-3.5 h-3.5" />
             <span>枠だけ削除</span>
           </button>
         </>
@@ -244,9 +249,9 @@ export function ContextMenu({
             onDeleteWire(target.wireId!);
             onClose();
           }}
-          className="min-h-[42px] px-3 rounded-xl text-xs font-medium text-rose-300 hover:text-rose-200 hover:bg-rose-500/15 flex items-center gap-2.5 text-left transition-colors"
+          className={dangerClass}
         >
-          <Trash2 className="w-4 h-4" />
+          <Trash2 className="w-3.5 h-3.5" />
           <span>配線を削除</span>
         </button>
       )}
@@ -261,9 +266,9 @@ export function ContextMenu({
                 onPasteAt(target.worldX, target.worldY);
                 onClose();
               }}
-              className="min-h-[42px] px-3 rounded-xl text-xs font-medium text-emerald-300 hover:text-emerald-200 hover:bg-emerald-500/15 flex items-center gap-2.5 text-left transition-colors"
+              className={itemClass}
             >
-              <ClipboardPaste className="w-4 h-4" />
+              <ClipboardPaste className="w-3.5 h-3.5 text-zinc-400" />
               <span>ここに貼り付け</span>
             </button>
           )}
@@ -274,9 +279,9 @@ export function ContextMenu({
               onAddGroupAt(target.worldX, target.worldY);
               onClose();
             }}
-            className="min-h-[42px] px-3 rounded-xl text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 flex items-center gap-2.5 text-left transition-colors"
+            className={itemClass}
           >
-            <StickyNote className="w-4 h-4 text-sky-400" />
+            <StickyNote className="w-3.5 h-3.5 text-zinc-400" />
             <span>メモ枠を追加</span>
           </button>
           <button
@@ -286,9 +291,9 @@ export function ContextMenu({
               onSelectAll();
               onClose();
             }}
-            className="min-h-[42px] px-3 rounded-xl text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 flex items-center gap-2.5 text-left transition-colors"
+            className={itemClass}
           >
-            <CheckSquare className="w-4 h-4 text-slate-400" />
+            <CheckSquare className="w-3.5 h-3.5 text-zinc-500" />
             <span>すべて選択</span>
           </button>
           <button
@@ -298,9 +303,9 @@ export function ContextMenu({
               onFitView();
               onClose();
             }}
-            className="min-h-[42px] px-3 rounded-xl text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 flex items-center gap-2.5 text-left transition-colors"
+            className={itemClass}
           >
-            <Maximize2 className="w-4 h-4 text-slate-400" />
+            <Maximize2 className="w-3.5 h-3.5 text-zinc-500" />
             <span>全体を表示</span>
           </button>
         </>

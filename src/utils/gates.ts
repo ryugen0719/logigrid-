@@ -35,9 +35,9 @@ export const GATE_DEFINITIONS: Record<
     shortHint: 'タップで0/1',
     category: 'io',
     description: 'タップして信号 0（OFF）と 1（ON）を切り替える入力スイッチです。',
-    width: 104,
-    height: 64,
-    ports: [{ id: 'out0', direction: 'out', label: 'OUT', dx: 104, dy: 32 }],
+    width: 120,
+    height: 80,
+    ports: [{ id: 'out0', direction: 'out', label: 'OUT', dx: 120, dy: 40 }],
   },
   CLOCK: {
     type: 'CLOCK',
@@ -46,9 +46,9 @@ export const GATE_DEFINITIONS: Record<
     shortHint: '周期パルス',
     category: 'io',
     description: '一定周期またはステップ操作で 0 と 1 を交互に出力する同期クロック源です。順序回路の基準信号に使います。',
-    width: 108,
-    height: 64,
-    ports: [{ id: 'out0', direction: 'out', label: 'CLK', dx: 108, dy: 32 }],
+    width: 120,
+    height: 80,
+    ports: [{ id: 'out0', direction: 'out', label: 'CLK', dx: 120, dy: 40 }],
   },
   OUTPUT: {
     type: 'OUTPUT',
@@ -57,9 +57,9 @@ export const GATE_DEFINITIONS: Record<
     shortHint: '結果を表示',
     category: 'io',
     description: '回路の計算結果（0 または 1）を光って表示する出力部品です。',
-    width: 104,
-    height: 64,
-    ports: [{ id: 'in0', direction: 'in', label: 'IN', dx: 0, dy: 32 }],
+    width: 120,
+    height: 80,
+    ports: [{ id: 'in0', direction: 'in', label: 'IN', dx: 0, dy: 40 }],
   },
   HEX7SEG: {
     type: 'HEX7SEG',
@@ -68,13 +68,13 @@ export const GATE_DEFINITIONS: Record<
     shortHint: '0〜F表示',
     category: 'io',
     description: '4つの入力（8・4・2・1）の2進数を 0〜F の7セグメント数字で表示します。',
-    width: 114,
+    width: 120,
     height: 120,
     ports: [
-      { id: 'in3', direction: 'in', label: '8', dx: 0, dy: 24 },
-      { id: 'in2', direction: 'in', label: '4', dx: 0, dy: 48 },
-      { id: 'in1', direction: 'in', label: '2', dx: 0, dy: 72 },
-      { id: 'in0', direction: 'in', label: '1', dx: 0, dy: 96 },
+      { id: 'in3', direction: 'in', label: '8', dx: 0, dy: 40 },
+      { id: 'in2', direction: 'in', label: '4', dx: 0, dy: 60 },
+      { id: 'in1', direction: 'in', label: '2', dx: 0, dy: 80 },
+      { id: 'in0', direction: 'in', label: '1', dx: 0, dy: 100 },
     ],
   },
   AND: {
@@ -84,12 +84,12 @@ export const GATE_DEFINITIONS: Record<
     shortHint: '両方1で1',
     category: 'basic',
     description: '入力 A と B の両方が 1 のときだけ 1 を出力します。',
-    width: 116,
-    height: 70,
+    width: 120,
+    height: 80,
     ports: [
-      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 21 },
-      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 49 },
-      { id: 'out0', direction: 'out', label: 'Y', dx: 116, dy: 35 },
+      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 20 },
+      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 60 },
+      { id: 'out0', direction: 'out', label: 'Y', dx: 120, dy: 40 },
     ],
   },
   OR: {
@@ -99,12 +99,12 @@ export const GATE_DEFINITIONS: Record<
     shortHint: 'どちらかで1',
     category: 'basic',
     description: '入力 A または B のどちらか一方でも 1 なら 1 を出力します。',
-    width: 116,
-    height: 70,
+    width: 120,
+    height: 80,
     ports: [
-      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 21 },
-      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 49 },
-      { id: 'out0', direction: 'out', label: 'Y', dx: 116, dy: 35 },
+      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 20 },
+      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 60 },
+      { id: 'out0', direction: 'out', label: 'Y', dx: 120, dy: 40 },
     ],
   },
   NOT: {
@@ -114,11 +114,11 @@ export const GATE_DEFINITIONS: Record<
     shortHint: '0と1を反転',
     category: 'basic',
     description: '入力信号を逆（0 → 1、1 → 0）に反転して出力します。',
-    width: 112,
-    height: 62,
+    width: 120,
+    height: 80,
     ports: [
-      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 31 },
-      { id: 'out0', direction: 'out', label: 'Y', dx: 112, dy: 31 },
+      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 40 },
+      { id: 'out0', direction: 'out', label: 'Y', dx: 120, dy: 40 },
     ],
   },
   NAND: {
@@ -129,11 +129,11 @@ export const GATE_DEFINITIONS: Record<
     category: 'derived',
     description: 'AND の出力を反転します。両方 1 のときだけ 0 になります。',
     width: 120,
-    height: 70,
+    height: 80,
     ports: [
-      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 21 },
-      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 49 },
-      { id: 'out0', direction: 'out', label: 'Y', dx: 120, dy: 35 },
+      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 20 },
+      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 60 },
+      { id: 'out0', direction: 'out', label: 'Y', dx: 120, dy: 40 },
     ],
   },
   NOR: {
@@ -144,11 +144,11 @@ export const GATE_DEFINITIONS: Record<
     category: 'derived',
     description: 'OR の出力を反転します。両方 0 のときだけ 1 になります。',
     width: 120,
-    height: 70,
+    height: 80,
     ports: [
-      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 21 },
-      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 49 },
-      { id: 'out0', direction: 'out', label: 'Y', dx: 120, dy: 35 },
+      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 20 },
+      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 60 },
+      { id: 'out0', direction: 'out', label: 'Y', dx: 120, dy: 40 },
     ],
   },
   XOR: {
@@ -159,11 +159,11 @@ export const GATE_DEFINITIONS: Record<
     category: 'derived',
     description: '2つの入力が異なる（0と1）ときだけ 1 を出力します。',
     width: 120,
-    height: 70,
+    height: 80,
     ports: [
-      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 21 },
-      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 49 },
-      { id: 'out0', direction: 'out', label: 'Y', dx: 120, dy: 35 },
+      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 20 },
+      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 60 },
+      { id: 'out0', direction: 'out', label: 'Y', dx: 120, dy: 40 },
     ],
   },
   XNOR: {
@@ -174,11 +174,11 @@ export const GATE_DEFINITIONS: Record<
     category: 'derived',
     description: '2つの入力が同じ（両方0または両方1）とき 1 を出力します。',
     width: 120,
-    height: 70,
+    height: 80,
     ports: [
-      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 21 },
-      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 49 },
-      { id: 'out0', direction: 'out', label: 'Y', dx: 120, dy: 35 },
+      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 20 },
+      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 60 },
+      { id: 'out0', direction: 'out', label: 'Y', dx: 120, dy: 40 },
     ],
   },
   DFF: {
@@ -188,14 +188,14 @@ export const GATE_DEFINITIONS: Record<
     shortHint: '1bit記憶レジスタ',
     category: 'advanced',
     description: 'CLK の立ち上がり（0→1）で入力 D の値を記憶し、Q と反転出力 Q̄ を保持します。RST=1 で即座に 0 に初期化します。',
-    width: 132,
-    height: 98,
+    width: 140,
+    height: 100,
     ports: [
-      { id: 'in0', direction: 'in', label: 'D', dx: 0, dy: 26 },
-      { id: 'in1', direction: 'in', label: 'CLK', dx: 0, dy: 52 },
-      { id: 'in2', direction: 'in', label: 'RST', dx: 0, dy: 78 },
-      { id: 'out0', direction: 'out', label: 'Q', dx: 132, dy: 32 },
-      { id: 'out1', direction: 'out', label: 'Q̄', dx: 132, dy: 68 },
+      { id: 'in0', direction: 'in', label: 'D', dx: 0, dy: 40 },
+      { id: 'in1', direction: 'in', label: 'CLK', dx: 0, dy: 60 },
+      { id: 'in2', direction: 'in', label: 'RST', dx: 0, dy: 80 },
+      { id: 'out0', direction: 'out', label: 'Q', dx: 140, dy: 40 },
+      { id: 'out1', direction: 'out', label: 'Q̄', dx: 140, dy: 80 },
     ],
   },
   MUX2: {
@@ -205,13 +205,13 @@ export const GATE_DEFINITIONS: Record<
     shortHint: 'SでA/Bを選択',
     category: 'advanced',
     description: '選択信号 S が 0 のときは入力 A、S が 1 のときは入力 B を出力 Y に切り替えて流します。',
-    width: 128,
-    height: 94,
+    width: 140,
+    height: 100,
     ports: [
-      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 24 },
-      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 48 },
-      { id: 'in2', direction: 'in', label: 'S', dx: 0, dy: 72 },
-      { id: 'out0', direction: 'out', label: 'Y', dx: 128, dy: 48 },
+      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 40 },
+      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 60 },
+      { id: 'in2', direction: 'in', label: 'S', dx: 0, dy: 80 },
+      { id: 'out0', direction: 'out', label: 'Y', dx: 140, dy: 60 },
     ],
   },
   ADDER: {
@@ -221,14 +221,14 @@ export const GATE_DEFINITIONS: Record<
     shortHint: 'A+B+Cin計算',
     category: 'advanced',
     description: 'A・B と下位からの桁上がり Cin を足し算し、和（S）と上位への桁上がり（Cout）を出力します。複数つなぐと多ビット加算器になります。',
-    width: 136,
-    height: 98,
+    width: 140,
+    height: 100,
     ports: [
-      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 26 },
-      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 52 },
-      { id: 'in2', direction: 'in', label: 'Cin', dx: 0, dy: 78 },
-      { id: 'out0', direction: 'out', label: 'S', dx: 136, dy: 34 },
-      { id: 'out1', direction: 'out', label: 'Cout', dx: 136, dy: 68 },
+      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 40 },
+      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 60 },
+      { id: 'in2', direction: 'in', label: 'Cin', dx: 0, dy: 80 },
+      { id: 'out0', direction: 'out', label: 'S', dx: 140, dy: 40 },
+      { id: 'out1', direction: 'out', label: 'Cout', dx: 140, dy: 80 },
     ],
   },
   CUSTOM: {
@@ -238,8 +238,8 @@ export const GATE_DEFINITIONS: Record<
     shortHint: 'カスタムIC',
     category: 'advanced',
     description: '複数の部品を1つにまとめたカスタムICブロックです。ライブラリに保存して他の回路でも再利用できます。',
-    width: 148,
-    height: 86,
+    width: 160,
+    height: 80,
     ports: [],
   },
 };
@@ -255,21 +255,23 @@ export function getNodeDefinition(
   const inCount = node.custom.inputs.length;
   const outCount = node.custom.outputs.length;
   const maxPins = Math.max(inCount, outCount, 1);
-  const pinStep = 24;
-  const topSpace = 36;
-  const bottomSpace = 18;
-  const height = Math.max(84, topSpace + (maxPins - 1) * pinStep + bottomSpace);
+  const pinStep = GRID_SIZE;
+  const topSpace = GRID_SIZE * 2;
+  const bottomSpace = GRID_SIZE;
+  const rawHeight = topSpace + (maxPins - 1) * pinStep + bottomSpace;
+  const height = Math.max(80, Math.ceil(rawHeight / GRID_SIZE) * GRID_SIZE);
   const maxInLabel = node.custom.inputs.reduce((m, p) => Math.max(m, p.label.length), 0);
   const maxOutLabel = node.custom.outputs.reduce((m, p) => Math.max(m, p.label.length), 0);
-  const width = Math.max(152, 102 + (maxInLabel + maxOutLabel) * 7);
+  const rawWidth = 104 + (maxInLabel + maxOutLabel) * 7;
+  const width = Math.max(160, Math.ceil(rawWidth / GRID_SIZE) * GRID_SIZE);
 
   const computePinYs = (count: number): number[] => {
     if (count <= 0) return [];
-    if (count === 1) return [Math.round(topSpace + ((maxPins - 1) * pinStep) / 2)];
-    const totalSpan = (maxPins - 1) * pinStep;
-    const mySpan = (count - 1) * pinStep;
-    const startY = topSpace + (totalSpan - mySpan) / 2;
-    return Array.from({ length: count }, (_, idx) => Math.round(startY + idx * pinStep));
+    const offsetSteps = Math.floor((maxPins - count) / 2);
+    return Array.from(
+      { length: count },
+      (_, idx) => topSpace + (offsetSteps + idx) * pinStep,
+    );
   };
 
   const inYs = computePinYs(inCount);

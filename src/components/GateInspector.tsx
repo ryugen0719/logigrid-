@@ -122,24 +122,24 @@ export function GateInspector({
     <aside
       data-testid="gate-inspector"
       aria-label="選択中の部品ガイド"
-      className="fixed left-3 bottom-[152px] sm:left-auto sm:right-3 sm:top-14 sm:bottom-auto z-25 w-[calc(100vw-24px)] max-w-[330px] max-h-[65vh] overflow-y-auto panel-glass border border-[#28364C] rounded-2xl p-3.5 space-y-2.5"
+      className="fixed left-3 bottom-[152px] sm:left-auto sm:right-3 sm:top-14 sm:bottom-auto z-25 w-[calc(100vw-24px)] max-w-[320px] max-h-[65vh] overflow-y-auto surface-floating border border-[#27272A] rounded-xl p-3.5 space-y-3"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-7 rounded-lg bg-[#161F30] border border-[#26354D] flex items-center justify-center shrink-0">
+          <div className="w-9 h-7 rounded-md bg-[#202024] border border-[#2E2E34] flex items-center justify-center shrink-0">
             <GateSymbol
               type={node.type}
               width={28}
               height={18}
-              strokeColor={value === 1 ? '#34D399' : '#CBD5E1'}
+              strokeColor={value === 1 ? '#FBBF24' : '#D4D4D8'}
             />
           </div>
           <div className="min-w-0">
-            <h3 className="text-xs font-bold text-slate-100 truncate">
+            <h3 className="text-xs font-semibold text-zinc-100 truncate">
               {def.japaneseName}
             </h3>
-            <p className="text-[11px] text-slate-400 font-mono-tabular">
+            <p className="text-[11px] text-zinc-400 font-mono-tabular">
               {sevenSeg ? (
                 <span>
                   2進:{sevenSeg.binary} · 16進:{sevenSeg.hex} · 10進:{sevenSeg.value}
@@ -183,7 +183,7 @@ export function GateInspector({
           type="button"
           onClick={onDismiss}
           aria-label="ガイドを閉じる"
-          className="min-h-[30px] min-w-[30px] rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 transition-colors shrink-0 cursor-pointer"
+          className="h-7 w-7 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] transition-colors shrink-0 cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -191,7 +191,7 @@ export function GateInspector({
 
       {/* Plain Japanese explanation */}
       {!isCustom && (
-        <p className="text-xs text-slate-300 leading-relaxed">{def.description}</p>
+        <p className="text-xs text-zinc-400 leading-relaxed">{def.description}</p>
       )}
 
       {/* Custom Block Metadata + Pin States + Save to Library + Unpack */}
@@ -208,7 +208,7 @@ export function GateInspector({
               maxLength={48}
               placeholder="ブロック名（例: 半加算器）"
               aria-label="機能ブロック名"
-              className="w-full min-h-[36px] px-2.5 rounded-xl bg-[#0A0F18] border border-[#243248] text-xs font-semibold text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+              className="w-full h-8 px-2.5 rounded-md bg-[#121215] border border-[#2E2E33] text-xs font-semibold text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400"
             />
             <textarea
               data-testid="custom-block-memo-input"
@@ -220,21 +220,21 @@ export function GateInspector({
               maxLength={300}
               placeholder="このブロックの役割メモ..."
               aria-label="機能ブロックメモ"
-              className="w-full px-2.5 py-2 rounded-xl bg-[#0A0F18] border border-[#243248] text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-sky-400 resize-none"
+              className="w-full px-2.5 py-2 rounded-md bg-[#121215] border border-[#2E2E33] text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400 resize-none"
             />
           </div>
 
           {(node.custom.inputs.length > 0 || node.custom.outputs.length > 0) && (
-            <div className="rounded-xl bg-[#0A0F18]/90 border border-[#1E2A3D] p-2 space-y-1 text-[11px] font-mono-tabular">
+            <div className="py-2 border-y border-[#232327] space-y-1 text-[11px] font-mono-tabular">
               {node.custom.inputs.length > 0 && (
-                <div className="flex flex-wrap gap-x-2.5 gap-y-1 text-slate-400">
-                  <span className="text-slate-500">入力:</span>
+                <div className="flex flex-wrap gap-x-2.5 gap-y-1 text-zinc-400">
+                  <span className="text-zinc-500">入力:</span>
                   {node.custom.inputs.map((inp) => {
                     const v = portValues[inp.portId] ?? 0;
                     return (
                       <span
                         key={inp.portId}
-                        className={v === 1 ? 'text-emerald-300 font-semibold' : 'text-slate-400'}
+                        className={v === 1 ? 'text-amber-400 font-semibold' : 'text-zinc-400'}
                       >
                         {inp.label}={v}
                       </span>
@@ -243,14 +243,14 @@ export function GateInspector({
                 </div>
               )}
               {node.custom.outputs.length > 0 && (
-                <div className="flex flex-wrap gap-x-2.5 gap-y-1 text-slate-400">
-                  <span className="text-slate-500">出力:</span>
+                <div className="flex flex-wrap gap-x-2.5 gap-y-1 text-zinc-400">
+                  <span className="text-zinc-500">出力:</span>
                   {node.custom.outputs.map((outp) => {
                     const v = portValues[outp.portId] ?? 0;
                     return (
                       <span
                         key={outp.portId}
-                        className={v === 1 ? 'text-emerald-300 font-semibold' : 'text-slate-400'}
+                        className={v === 1 ? 'text-amber-400 font-semibold' : 'text-zinc-400'}
                       >
                         {outp.label}={v}
                       </span>
@@ -267,7 +267,7 @@ export function GateInspector({
                 type="button"
                 data-testid="save-custom-to-library-btn"
                 onClick={() => onSaveCustomToLibrary(node.id)}
-                className="w-full min-h-[38px] px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-xs font-semibold text-sky-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="w-full h-9 px-3 rounded-md bg-[#F4F4F5] hover:bg-white text-xs font-semibold text-zinc-950 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <BookmarkPlus className="w-3.5 h-3.5" />
                 <span>マイICライブラリに保存</span>
@@ -278,9 +278,9 @@ export function GateInspector({
                 type="button"
                 data-testid="unpack-custom-btn"
                 onClick={() => onUnpackCustom(node.id)}
-                className="w-full min-h-[36px] px-3 rounded-xl bg-[#161F30] hover:bg-[#1E2A40] border border-[#28364C] text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="w-full h-8 px-3 rounded-md bg-[#232327] hover:bg-[#2C2C32] border border-[#323238] text-xs font-medium text-zinc-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
-                <FolderOutput className="w-3.5 h-3.5 text-slate-400" />
+                <FolderOutput className="w-3.5 h-3.5 text-zinc-400" />
                 <span>元の部品に展開して戻す</span>
               </button>
             )}
@@ -313,16 +313,16 @@ export function GateInspector({
                     : 'ラベル (任意)'
             }
             aria-label="部品ラベル"
-            className="flex-1 min-w-0 min-h-[36px] px-2.5 rounded-xl bg-[#0A0F18] border border-[#243248] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+            className="flex-1 min-w-0 h-8 px-2.5 rounded-md bg-[#121215] border border-[#2E2E33] text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400"
           />
           {node.type === 'INPUT' && (
             <button
               type="button"
               onClick={() => onToggleInput(node.id)}
-              className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`h-8 px-2.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 value === 1
-                  ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                  : 'bg-[#172133] text-slate-200 hover:bg-[#1F2C42] border border-[#2A3A54]'
+                  ? 'bg-amber-500 text-zinc-950 hover:bg-amber-400'
+                  : 'bg-[#232327] text-zinc-200 hover:bg-[#2C2C32] border border-[#323238]'
               }`}
             >
               <Power className="w-3.5 h-3.5" />
@@ -333,9 +333,9 @@ export function GateInspector({
             <button
               type="button"
               onClick={onStepClock}
-              className="min-h-[36px] px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-xs font-semibold text-sky-200 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="h-8 px-2.5 rounded-md bg-[#232327] hover:bg-[#2C2C32] border border-[#323238] text-xs font-medium text-zinc-100 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <StepForward className="w-3.5 h-3.5" />
+              <StepForward className="w-3.5 h-3.5 text-zinc-400" />
               <span>1パルス</span>
             </button>
           )}
@@ -344,28 +344,28 @@ export function GateInspector({
 
       {/* Truth Table Toggle for Combinational Gates */}
       {hasTruthTable && (
-        <div>
+        <div className="pt-1 border-t border-[#232327]">
           <button
             type="button"
             onClick={() => setShowTruthTable((v) => !v)}
             aria-expanded={showTruthTable}
-            className="w-full min-h-[34px] px-2.5 rounded-xl bg-[#161F30] hover:bg-[#1E2A40] border border-[#26344B] text-xs font-medium text-slate-200 flex items-center justify-between transition-colors cursor-pointer"
+            className="w-full h-8 px-2 rounded-md hover:bg-[#232327] text-xs font-medium text-zinc-300 flex items-center justify-between transition-colors cursor-pointer"
           >
             <span className="flex items-center gap-1.5">
-              <Table2 className="w-3.5 h-3.5 text-sky-400" />
+              <Table2 className="w-3.5 h-3.5 text-zinc-400" />
               真理値表（動作のルール）
             </span>
             {showTruthTable ? (
-              <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+              <ChevronUp className="w-3.5 h-3.5 text-zinc-500" />
             ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
             )}
           </button>
 
           {showTruthTable && (
-            <div className="mt-2 rounded-xl overflow-hidden border border-[#243248] bg-[#0A0F18]/95">
+            <div className="mt-2 rounded-md overflow-hidden border border-[#27272A] bg-[#121215]">
               <table className="w-full text-center text-xs font-mono-tabular">
-                <thead className="bg-white/5 text-slate-400">
+                <thead className="bg-[#1B1B1F] text-zinc-400 border-b border-[#27272A]">
                   <tr>
                     <th className="py-1.5 font-medium">A</th>
                     {(isTwoInput || isThreeInput) && (
@@ -378,15 +378,15 @@ export function GateInspector({
                     )}
                     {node.type === 'ADDER' ? (
                       <>
-                        <th className="py-1.5 font-medium text-slate-200">S</th>
-                        <th className="py-1.5 font-medium text-slate-200">Cout</th>
+                        <th className="py-1.5 font-medium text-zinc-200">S</th>
+                        <th className="py-1.5 font-medium text-zinc-200">Cout</th>
                       </>
                     ) : (
-                      <th className="py-1.5 font-medium text-slate-200">出力 Y</th>
+                      <th className="py-1.5 font-medium text-zinc-200">出力 Y</th>
                     )}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/6">
+                <tbody className="divide-y divide-[#232327]">
                   {getTruthTableRows(node.type).map((row, idx) => {
                     const isCurrentRow = isThreeInput
                       ? row.inputs[0] === inA &&
@@ -400,8 +400,8 @@ export function GateInspector({
                         key={idx}
                         className={
                           isCurrentRow
-                            ? 'bg-sky-500/15 text-slate-100 font-semibold'
-                            : 'text-slate-400'
+                            ? 'bg-[#27272C] text-zinc-100 font-semibold'
+                            : 'text-zinc-400'
                         }
                       >
                         {row.inputs.map((inpVal, i) => (
@@ -413,7 +413,7 @@ export function GateInspector({
                           <td
                             key={i}
                             className={`py-1 font-semibold ${
-                              outVal === 1 ? 'text-emerald-400' : 'text-slate-400'
+                              outVal === 1 ? 'text-amber-400' : 'text-zinc-500'
                             }`}
                           >
                             {outVal}

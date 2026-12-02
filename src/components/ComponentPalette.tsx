@@ -124,9 +124,9 @@ export function ComponentPalette({
           type="button"
           onClick={() => setCollapsed(false)}
           aria-label="部品パレットを開く"
-          className="min-h-[42px] px-3.5 rounded-xl panel-glass border border-[#28364C] text-xs font-semibold text-slate-200 hover:text-white hover:border-sky-400/40 flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+          className="h-9 px-3 rounded-lg surface-floating border border-[#2E2E33] text-xs font-medium text-zinc-200 hover:text-white hover:border-[#3F3F46] flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
         >
-          <ChevronUp className="w-4 h-4 text-sky-400" />
+          <ChevronUp className="w-3.5 h-3.5 text-zinc-400" />
           <span>部品パレット</span>
         </button>
       </div>
@@ -138,7 +138,7 @@ export function ComponentPalette({
       <div
         ref={containerRef}
         data-testid="component-palette"
-        className="shrink-0 z-30 bg-[#0E131E] border-t border-[#1E293B] px-2 sm:px-4 pt-1.5 pb-2 flex flex-col gap-1.5"
+        className="shrink-0 z-30 bg-[#18181B] border-t border-[#27272A] px-2 sm:px-4 pt-1.5 pb-2 flex flex-col gap-1.5"
       >
         {/* Top slim category switcher */}
         <div className="flex items-center justify-between gap-2">
@@ -157,8 +157,8 @@ export function ComponentPalette({
                   onClick={() => setActiveTab(tab.id)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     isActive
-                      ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent'
+                      ? 'bg-[#27272A] text-zinc-100'
+                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-[#202024]'
                   }`}
                 >
                   {tab.label}
@@ -173,7 +173,7 @@ export function ComponentPalette({
             onClick={() => setCollapsed(true)}
             aria-label="部品パレットを折りたたむ"
             title="パレットを折りたたむ"
-            className="h-7 w-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 shrink-0 transition-colors cursor-pointer"
+            className="h-7 w-7 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] shrink-0 transition-colors cursor-pointer"
           >
             <ChevronDown className="w-4 h-4" />
           </button>
@@ -183,8 +183,8 @@ export function ComponentPalette({
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 min-h-[58px]">
           {activeTab === 'myic' ? (
             customLibrary.length === 0 ? (
-              <div className="w-full flex items-center justify-center gap-2 text-xs text-slate-400 py-2">
-                <Cpu className="w-4 h-4 text-slate-500 shrink-0" />
+              <div className="w-full flex items-center justify-center gap-2 text-xs text-zinc-500 py-2">
+                <Cpu className="w-4 h-4 text-zinc-500 shrink-0" />
                 <span>
                   複数部品を「1ブロック化」→「マイICに保存」すると、ここから何度でも呼び出せます
                 </span>
@@ -193,22 +193,22 @@ export function ComponentPalette({
               customLibrary.map((item) => (
                 <div
                   key={item.id}
-                  className="group relative flex items-center shrink-0 rounded-xl bg-[#151D2C] hover:bg-[#1D283C] border border-[#283750] hover:border-sky-400/45 transition-all"
+                  className="group relative flex items-center shrink-0 rounded-lg bg-[#202024] hover:bg-[#27272C] border border-[#2E2E34] hover:border-[#3F3F46] transition-colors"
                 >
                   <button
                     type="button"
                     data-testid={`library-ic-${item.id}`}
                     onClick={() => onAddCustomBlock(item)}
                     title={item.memo || `${item.title} を配置`}
-                    className="min-h-[54px] min-w-[96px] pl-3 pr-2 py-1.5 flex flex-col items-start justify-center gap-0.5 cursor-pointer"
+                    className="min-h-[52px] min-w-[96px] pl-3 pr-2 py-1.5 flex flex-col items-start justify-center gap-0.5 cursor-pointer"
                   >
                     <div className="flex items-center gap-1.5">
-                      <Cpu className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                      <span className="text-[11px] font-semibold text-slate-100 whitespace-nowrap max-w-[110px] truncate">
+                      <Cpu className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                      <span className="text-[11px] font-semibold text-zinc-100 whitespace-nowrap max-w-[110px] truncate">
                         {item.title}
                       </span>
                     </div>
-                    <span className="text-[9.5px] font-mono-tabular text-slate-400 whitespace-nowrap">
+                    <span className="text-[9.5px] font-mono-tabular text-zinc-500 whitespace-nowrap">
                       IN:{item.block.inputs.length} · OUT:{item.block.outputs.length} ·{' '}
                       {item.block.nodes.length}素子
                     </span>
@@ -221,7 +221,7 @@ export function ComponentPalette({
                     }}
                     aria-label={`${item.title} をライブラリから削除`}
                     title="ライブラリから削除"
-                    className="h-8 w-7 mr-1 rounded-lg flex items-center justify-center text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                    className="h-8 w-7 mr-1 rounded-md flex items-center justify-center text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -235,13 +235,14 @@ export function ComponentPalette({
                 idx > 0
                   ? GATE_DEFINITIONS[visibleGates[idx - 1]].category
                   : def.category;
-              const showDivider = activeTab === 'all' && idx > 0 && prevCategory !== def.category;
+              const showDivider =
+                activeTab === 'all' && idx > 0 && prevCategory !== def.category;
 
               return (
                 <div key={type} className="flex items-center gap-1.5 shrink-0">
                   {showDivider && (
                     <div
-                      className="w-px h-8 bg-[#223047] mx-0.5 shrink-0"
+                      className="w-px h-7 bg-[#27272A] mx-0.5 shrink-0"
                       aria-hidden="true"
                     />
                   )}
@@ -267,7 +268,7 @@ export function ComponentPalette({
                     }}
                     aria-label={`${def.label} を追加`}
                     title={`${def.japaneseName}: ${def.description}`}
-                    className="min-h-[54px] min-w-[68px] px-2.5 sm:px-3 rounded-xl bg-[#151D2C] hover:bg-[#1E293E] active:scale-[0.97] border border-[#253349] hover:border-sky-400/45 flex flex-col items-center justify-center gap-0.5 transition-all shrink-0 cursor-pointer"
+                    className="min-h-[52px] min-w-[66px] px-2.5 sm:px-3 rounded-lg bg-[#202024] hover:bg-[#27272C] active:scale-[0.98] border border-[#2C2C32] hover:border-[#3F3F46] flex flex-col items-center justify-center gap-0.5 transition-colors shrink-0 cursor-pointer"
                   >
                     <GateSymbol
                       type={type}
@@ -276,18 +277,14 @@ export function ComponentPalette({
                       className="w-7 h-[17px]"
                       strokeColor={
                         type === 'INPUT' || type === 'CLOCK'
-                          ? '#34D399'
-                          : type === 'OUTPUT' || type === 'HEX7SEG'
-                            ? '#38BDF8'
-                            : def.category === 'advanced'
-                              ? '#A78BFA'
-                              : '#CBD5E1'
+                          ? '#F59E0B'
+                          : '#D4D4D8'
                       }
                     />
-                    <span className="text-[10px] font-bold tracking-wider text-slate-200 font-mono-tabular whitespace-nowrap leading-none">
+                    <span className="text-[10px] font-semibold tracking-wider text-zinc-100 font-mono-tabular whitespace-nowrap leading-none">
                       {def.label}
                     </span>
-                    <span className="text-[9px] text-slate-400 whitespace-nowrap leading-none">
+                    <span className="text-[9px] text-zinc-400 whitespace-nowrap leading-none">
                       {def.shortHint}
                     </span>
                   </button>
@@ -306,15 +303,15 @@ export function ComponentPalette({
             top: dragGhost.y,
             transform: 'translate(-50%, -50%)',
           }}
-          className="pointer-events-none fixed z-50 px-4 py-2.5 rounded-xl panel-glass border border-sky-400/60 flex flex-col items-center gap-1"
+          className="pointer-events-none fixed z-50 px-4 py-2.5 rounded-lg surface-floating border border-[#60A5FA]/60 flex flex-col items-center gap-1"
         >
           <GateSymbol
             type={dragGhost.type}
             width={40}
             height={24}
-            strokeColor="#38BDF8"
+            strokeColor="#F4F4F5"
           />
-          <span className="text-[10px] font-bold text-sky-200 font-mono-tabular">
+          <span className="text-[10px] font-semibold text-zinc-100 font-mono-tabular">
             {GATE_DEFINITIONS[dragGhost.type].label}
           </span>
         </div>

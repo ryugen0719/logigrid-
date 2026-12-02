@@ -49,7 +49,7 @@ service cloud.firestore {
         && isValidId(data.uid)
         && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80))
         && (!('activeCircuitId' in data) || (data.activeCircuitId is string && data.activeCircuitId.size() <= 128 && (data.activeCircuitId == '' || isValidId(data.activeCircuitId))))
-        && (!('wireStyle' in data) || data.wireStyle in ['bezier', 'orthogonal'])
+        && (!('wireStyle' in data) || data.wireStyle in ['bezier', 'straight', 'orthogonal'])
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -168,7 +168,7 @@ service cloud.firestore {
         allow get: if isOwner(userId)
           && isValidId(userId)
           && isValidId(circuitId)
-          && existing().ownerId == request.auth.uid;
+          && (resource == null || existing().ownerId == request.auth.uid);
 
         allow list: if isOwner(userId)
           && isValidId(userId)
@@ -213,7 +213,7 @@ service cloud.firestore {
         allow get: if isOwner(userId)
           && isValidId(userId)
           && isValidId(blockId)
-          && existing().ownerId == request.auth.uid;
+          && (resource == null || existing().ownerId == request.auth.uid);
 
         allow list: if isOwner(userId)
           && isValidId(userId)

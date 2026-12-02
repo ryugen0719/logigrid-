@@ -2,12 +2,10 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
-  setDoc,
-  updateDoc,
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -23,6 +21,11 @@ import {
 } from './circuitOps';
 
 const VALID_DOC_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export interface SnapshotSyncMeta {
+  fromCache: boolean;
+  hasPendingWrites: boolean;
+}
 
 export function isFirestoreSafeId(id: string): boolean {
   return VALID_DOC_ID_RE.test(id);
@@ -70,27 +73,29 @@ export async function ensureUserWorkspace(
       ? options.activeCircuitId
       : '';
   const safeWireStyle: WireStyle =
-    options.wireStyle === 'orthogonal' ? 'orthogonal' : 'bezier';
+    options.wireStyle === 'straight' ? 'straight' : 'bezier';
 
   try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      await setDoc(ref, {
-        uid,
-        displayName: safeDisplayName,
-        activeCircuitId: safeActiveId,
-        wireStyle: safeWireStyle,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(ref, {
-        displayName: safeDisplayName,
-        activeCircuitId: safeActiveId,
-        wireStyle: safeWireStyle,
-        updatedAt: serverTimestamp(),
-      });
-    }
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) {
+        tx.set(ref, {
+          uid,
+          displayName: safeDisplayName,
+          activeCircuitId: safeActiveId,
+          wireStyle: safeWireStyle,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        tx.update(ref, {
+          displayName: safeDisplayName,
+          activeCircuitId: safeActiveId,
+          wireStyle: safeWireStyle,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -99,7 +104,7 @@ export async function ensureUserWorkspace(
 export async function upsertCloudCircuit(
   uid: string,
   circuit: CircuitDocument,
-  existsInCloud?: boolean,
+  _existsInCloud?: boolean,
 ): Promise<void> {
   if (!isFirestoreSafeId(uid) || !isFirestoreSafeId(circuit.id)) return;
   const path = `users/${uid}/circuits/${circuit.id}`;
@@ -114,41 +119,37 @@ export async function upsertCloudCircuit(
       ? circuit.updatedAt
       : Date.now();
 
+  let attemptedOp = OperationType.WRITE;
   try {
-    let shouldUpdate = existsInCloud;
-    if (shouldUpdate === undefined) {
-      const existingSnap = await getDoc(ref);
-      shouldUpdate = existingSnap.exists();
-    }
-
-    if (shouldUpdate) {
-      await updateDoc(ref, {
-        name: cleanName,
-        nodes: cleanNodes,
-        wires: cleanWires,
-        groups: cleanGroups,
-        clientUpdatedAt,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(ref, {
-        id: circuit.id,
-        ownerId: uid,
-        name: cleanName,
-        nodes: cleanNodes,
-        wires: cleanWires,
-        groups: cleanGroups,
-        clientUpdatedAt,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
+    await runTransaction(db, async (tx) => {
+      const existingSnap = await tx.get(ref);
+      if (existingSnap.exists()) {
+        attemptedOp = OperationType.UPDATE;
+        tx.update(ref, {
+          name: cleanName,
+          nodes: cleanNodes,
+          wires: cleanWires,
+          groups: cleanGroups,
+          clientUpdatedAt,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        attemptedOp = OperationType.CREATE;
+        tx.set(ref, {
+          id: circuit.id,
+          ownerId: uid,
+          name: cleanName,
+          nodes: cleanNodes,
+          wires: cleanWires,
+          groups: cleanGroups,
+          clientUpdatedAt,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
   } catch (error) {
-    handleFirestoreError(
-      error,
-      existsInCloud ? OperationType.UPDATE : OperationType.CREATE,
-      path,
-    );
+    handleFirestoreError(error, attemptedOp, path);
   }
 }
 
@@ -168,7 +169,7 @@ export async function deleteCloudCircuit(
 export async function upsertCloudCustomBlock(
   uid: string,
   item: CustomBlockLibraryItem,
-  existsInCloud?: boolean,
+  _existsInCloud?: boolean,
 ): Promise<void> {
   if (!isFirestoreSafeId(uid) || !isFirestoreSafeId(item.id)) return;
   const path = `users/${uid}/customBlocks/${item.id}`;
@@ -189,39 +190,35 @@ export async function upsertCloudCustomBlock(
       ? item.updatedAt
       : Date.now();
 
+  let attemptedOp = OperationType.WRITE;
   try {
-    let shouldUpdate = existsInCloud;
-    if (shouldUpdate === undefined) {
-      const existingSnap = await getDoc(ref);
-      shouldUpdate = existingSnap.exists();
-    }
-
-    if (shouldUpdate) {
-      await updateDoc(ref, {
-        title: cleanTitle,
-        memo: cleanMemo,
-        block: cleanBlock,
-        clientUpdatedAt,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(ref, {
-        id: item.id,
-        ownerId: uid,
-        title: cleanTitle,
-        memo: cleanMemo,
-        block: cleanBlock,
-        clientUpdatedAt,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
+    await runTransaction(db, async (tx) => {
+      const existingSnap = await tx.get(ref);
+      if (existingSnap.exists()) {
+        attemptedOp = OperationType.UPDATE;
+        tx.update(ref, {
+          title: cleanTitle,
+          memo: cleanMemo,
+          block: cleanBlock,
+          clientUpdatedAt,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        attemptedOp = OperationType.CREATE;
+        tx.set(ref, {
+          id: item.id,
+          ownerId: uid,
+          title: cleanTitle,
+          memo: cleanMemo,
+          block: cleanBlock,
+          clientUpdatedAt,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
   } catch (error) {
-    handleFirestoreError(
-      error,
-      existsInCloud ? OperationType.UPDATE : OperationType.CREATE,
-      path,
-    );
+    handleFirestoreError(error, attemptedOp, path);
   }
 }
 
@@ -240,7 +237,11 @@ export async function deleteCloudCustomBlock(
 
 export function subscribeUserCircuits(
   uid: string,
-  onData: (circuits: CircuitDocument[], cloudIds: Set<string>) => void,
+  onData: (
+    circuits: CircuitDocument[],
+    cloudIds: Set<string>,
+    meta: SnapshotSyncMeta,
+  ) => void,
   onError: (err: Error) => void,
 ): Unsubscribe {
   const path = `users/${uid}/circuits`;
@@ -271,7 +272,10 @@ export function subscribeUserCircuits(
         if (sanitized) docs.push(sanitized);
       }
       docs.sort((a, b) => b.updatedAt - a.updatedAt);
-      onData(docs, ids);
+      onData(docs, ids, {
+        fromCache: snapshot.metadata.fromCache,
+        hasPendingWrites: snapshot.metadata.hasPendingWrites,
+      });
     },
     (error) => {
       try {
@@ -285,7 +289,11 @@ export function subscribeUserCircuits(
 
 export function subscribeUserCustomBlocks(
   uid: string,
-  onData: (blocks: CustomBlockLibraryItem[], cloudIds: Set<string>) => void,
+  onData: (
+    blocks: CustomBlockLibraryItem[],
+    cloudIds: Set<string>,
+    meta: SnapshotSyncMeta,
+  ) => void,
   onError: (err: Error) => void,
 ): Unsubscribe {
   const path = `users/${uid}/customBlocks`;
@@ -315,7 +323,10 @@ export function subscribeUserCustomBlocks(
         if (sanitized) items.push(sanitized);
       }
       items.sort((a, b) => b.updatedAt - a.updatedAt);
-      onData(items, ids);
+      onData(items, ids, {
+        fromCache: snapshot.metadata.fromCache,
+        hasPendingWrites: snapshot.metadata.hasPendingWrites,
+      });
     },
     (error) => {
       try {

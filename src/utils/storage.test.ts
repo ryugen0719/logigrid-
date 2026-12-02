@@ -3,9 +3,13 @@ import assert from 'node:assert/strict';
 import {
   CIRCUITS_BACKUP_KEY,
   CIRCUITS_STORAGE_KEY,
+  isSampleCircuitId,
   loadActiveDraft,
   loadCircuitsWithRecovery,
   loadCustomBlockLibrary,
+  loadMainCircuitId,
+  loadOpenedTimestamps,
+  loadSettings,
   mergeCloudAndLocalBlocks,
   mergeCloudAndLocalCircuits,
   moveCircuitToTrash,
@@ -15,6 +19,10 @@ import {
   restoreCircuitFromTrash,
   saveActiveDraft,
   saveCustomBlockLibrary,
+  saveMainCircuitId,
+  saveOpenedTimestamps,
+  SETTINGS_STORAGE_KEY,
+  sortCircuitsByRecency,
   type StorageLike,
 } from './storage';
 import type { CircuitDocument, CustomBlockLibraryItem } from '../types/circuit';
@@ -245,4 +253,53 @@ test('mergeCloudAndLocalCircuits & mergeCloudAndLocalBlocks reconcile newer vers
   assert.equal(blockMerge.merged.length, 2);
   assert.deepEqual(blockMerge.toUpload.map((b) => b.id), ['b1']);
 });
+
+test('sortCircuitsByRecency pins active circuit first and sorts remaining by last opened time descending', () => {
+  const docs = [
+    makeDoc('c1', '古い回路', 1000),
+    makeDoc('c2', '最近開いた回路', 1500),
+    makeDoc('c3', '今開いている回路', 500),
+    makeDoc('c4', '未開の新しい回路', 4000),
+  ];
+  const openedAtMap = {
+    c1: 2000,
+    c2: 9000,
+    c3: 100, // older timestamp, yet active -> must still be #1
+  };
+  const sorted = sortCircuitsByRecency(docs, 'c3', openedAtMap);
+  assert.deepEqual(
+    sorted.map((d) => d.id),
+    ['c3', 'c2', 'c4', 'c1'],
+  );
+
+  assert.equal(isSampleCircuitId('sample_half_adder'), true);
+  assert.equal(isSampleCircuitId('circuit_123'), false);
+
+  const storage = new MemoryStorage();
+  saveOpenedTimestamps({ c1: 1234, c2: 5678 }, storage);
+  assert.deepEqual(loadOpenedTimestamps(storage), { c1: 1234, c2: 5678 });
+
+  saveMainCircuitId('c2', storage);
+  assert.equal(loadMainCircuitId(storage), 'c2');
+  saveMainCircuitId(null, storage);
+  assert.equal(loadMainCircuitId(storage), null);
+});
+
+test('loadSettings migrates legacy orthogonal wireStyle to straight and preserves bezier/straight', () => {
+  const storage = new MemoryStorage();
+  storage.setItem(
+    SETTINGS_STORAGE_KEY,
+    JSON.stringify({ wireStyle: 'orthogonal', snapToGrid: false }),
+  );
+  const migrated = loadSettings(storage);
+  assert.equal(migrated.wireStyle, 'straight');
+  assert.equal(migrated.snapToGrid, false);
+
+  storage.setItem(
+    SETTINGS_STORAGE_KEY,
+    JSON.stringify({ wireStyle: 'bezier' }),
+  );
+  assert.equal(loadSettings(storage).wireStyle, 'bezier');
+});
+
 

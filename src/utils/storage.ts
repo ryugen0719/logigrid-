@@ -22,6 +22,8 @@ export const DRAFT_STORAGE_KEY = 'logigrid_draft_v1';
 export const TRASH_STORAGE_KEY = 'logigrid_trash_v1';
 export const SNAPSHOTS_STORAGE_KEY = 'logigrid_snapshots_v1';
 export const ACTIVE_ID_STORAGE_KEY = 'logigrid_active_circuit_id_v1';
+export const OPENED_AT_STORAGE_KEY = 'logigrid_opened_at_v1';
+export const MAIN_CIRCUIT_ID_STORAGE_KEY = 'logigrid_main_circuit_id_v1';
 export const SETTINGS_STORAGE_KEY = 'logigrid_settings_v1';
 export const CUSTOM_BLOCKS_STORAGE_KEY = 'logigrid_custom_blocks_v1';
 
@@ -94,20 +96,20 @@ export function createStarterCircuits(): CircuitDocument[] {
       name: '基本ゲート体験 (AND・OR・NOT)',
       updatedAt: now,
       nodes: [
-        // AND demo
+        // AND demo (all exact 20px multiples, 120x80 cards)
         { id: 'bg_a1', type: 'INPUT', x: 60, y: 80, label: 'A', value: 1 },
-        { id: 'bg_b1', type: 'INPUT', x: 60, y: 160, label: 'B', value: 1 },
-        { id: 'bg_and', type: 'AND', x: 240, y: 118, label: 'AND' },
-        { id: 'bg_o1', type: 'OUTPUT', x: 420, y: 120, label: 'A∧B' },
+        { id: 'bg_b1', type: 'INPUT', x: 60, y: 180, label: 'B', value: 1 },
+        { id: 'bg_and', type: 'AND', x: 260, y: 120, label: 'AND' },
+        { id: 'bg_o1', type: 'OUTPUT', x: 460, y: 120, label: 'A∧B' },
         // OR demo
-        { id: 'bg_a2', type: 'INPUT', x: 60, y: 324, label: 'C', value: 0 },
-        { id: 'bg_b2', type: 'INPUT', x: 60, y: 404, label: 'D', value: 1 },
-        { id: 'bg_or', type: 'OR', x: 240, y: 362, label: 'OR' },
-        { id: 'bg_o2', type: 'OUTPUT', x: 420, y: 364, label: 'C∨D' },
+        { id: 'bg_a2', type: 'INPUT', x: 60, y: 340, label: 'C', value: 0 },
+        { id: 'bg_b2', type: 'INPUT', x: 60, y: 440, label: 'D', value: 1 },
+        { id: 'bg_or', type: 'OR', x: 260, y: 380, label: 'OR' },
+        { id: 'bg_o2', type: 'OUTPUT', x: 460, y: 380, label: 'C∨D' },
         // NOT demo
-        { id: 'bg_a3', type: 'INPUT', x: 640, y: 204, label: 'E', value: 0 },
-        { id: 'bg_not', type: 'NOT', x: 820, y: 205, label: 'NOT' },
-        { id: 'bg_o3', type: 'OUTPUT', x: 1000, y: 204, label: '¬E' },
+        { id: 'bg_a3', type: 'INPUT', x: 680, y: 220, label: 'E', value: 0 },
+        { id: 'bg_not', type: 'NOT', x: 860, y: 220, label: 'NOT' },
+        { id: 'bg_o3', type: 'OUTPUT', x: 1040, y: 220, label: '¬E' },
       ],
       wires: [
         { id: 'bg_w1', fromNodeId: 'bg_a1', fromPortId: 'out0', toNodeId: 'bg_and', toPortId: 'in0' },
@@ -124,30 +126,30 @@ export function createStarterCircuits(): CircuitDocument[] {
           id: 'bg_grp_and',
           title: 'AND (論理積)',
           memo: '両方が 1 のときだけ ON',
-          x: 36,
-          y: 16,
-          width: 512,
-          height: 224,
+          x: 40,
+          y: 20,
+          width: 560,
+          height: 260,
           color: 'sky',
         },
         {
           id: 'bg_grp_or',
           title: 'OR (論理和)',
           memo: 'どちらか一方が 1 で ON',
-          x: 36,
-          y: 260,
-          width: 512,
-          height: 224,
+          x: 40,
+          y: 280,
+          width: 560,
+          height: 260,
           color: 'emerald',
         },
         {
           id: 'bg_grp_not',
           title: 'NOT (反転)',
           memo: '0 と 1 を入れ替える',
-          x: 616,
-          y: 140,
-          width: 512,
-          height: 158,
+          x: 660,
+          y: 160,
+          width: 520,
+          height: 160,
           color: 'amber',
         },
       ],
@@ -161,8 +163,8 @@ export function createStarterCircuits(): CircuitDocument[] {
         { id: 'ha_in_b', type: 'INPUT', x: 100, y: 260, label: 'B', value: 1 },
         { id: 'ha_xor', type: 'XOR', x: 320, y: 120 },
         { id: 'ha_and', type: 'AND', x: 320, y: 260 },
-        { id: 'ha_out_s', type: 'OUTPUT', x: 540, y: 124, label: 'SUM' },
-        { id: 'ha_out_c', type: 'OUTPUT', x: 540, y: 264, label: 'CARRY' },
+        { id: 'ha_out_s', type: 'OUTPUT', x: 540, y: 120, label: 'SUM' },
+        { id: 'ha_out_c', type: 'OUTPUT', x: 540, y: 260, label: 'CARRY' },
       ],
       wires: [
         { id: 'w1', fromNodeId: 'ha_in_a', fromPortId: 'out0', toNodeId: 'ha_xor', toPortId: 'in0' },
@@ -186,8 +188,8 @@ export function createStarterCircuits(): CircuitDocument[] {
         { id: 'fa_xor2', type: 'XOR', x: 480, y: 100, label: 'SUM' },
         { id: 'fa_and2', type: 'AND', x: 480, y: 220, label: '桁上げ2' },
         { id: 'fa_or', type: 'OR', x: 680, y: 240, label: 'Cout' },
-        { id: 'fa_out_s', type: 'OUTPUT', x: 880, y: 104, label: 'SUM' },
-        { id: 'fa_out_c', type: 'OUTPUT', x: 880, y: 244, label: 'Cout' },
+        { id: 'fa_out_s', type: 'OUTPUT', x: 880, y: 100, label: 'SUM' },
+        { id: 'fa_out_c', type: 'OUTPUT', x: 880, y: 240, label: 'Cout' },
       ],
       wires: [
         { id: 'faw1', fromNodeId: 'fa_a', fromPortId: 'out0', toNodeId: 'fa_xor1', toPortId: 'in0' },
@@ -208,19 +210,19 @@ export function createStarterCircuits(): CircuitDocument[] {
           id: 'fa_grp_1',
           title: '① 半加算部 (A + B)',
           memo: 'AとBの和と桁上がりを算出',
-          x: 234,
-          y: 34,
-          width: 174,
-          height: 282,
+          x: 240,
+          y: 40,
+          width: 160,
+          height: 280,
           color: 'sky',
         },
         {
           id: 'fa_grp_2',
           title: '② Cin加算・桁上げ統合',
           memo: '下位桁上がりを合算',
-          x: 454,
-          y: 34,
-          width: 374,
+          x: 460,
+          y: 40,
+          width: 360,
           height: 300,
           color: 'violet',
         },
@@ -237,8 +239,8 @@ export function createStarterCircuits(): CircuitDocument[] {
         { id: 'mx_not', type: 'NOT', x: 240, y: 160, label: '¬SEL' },
         { id: 'mx_and_a', type: 'AND', x: 420, y: 100, label: 'A選択' },
         { id: 'mx_and_b', type: 'AND', x: 420, y: 240, label: 'B選択' },
-        { id: 'mx_or', type: 'OR', x: 620, y: 170, label: '合流' },
-        { id: 'mx_out', type: 'OUTPUT', x: 800, y: 174, label: 'OUT' },
+        { id: 'mx_or', type: 'OR', x: 620, y: 160, label: '合流' },
+        { id: 'mx_out', type: 'OUTPUT', x: 800, y: 160, label: 'OUT' },
       ],
       wires: [
         { id: 'mxw1', fromNodeId: 'mx_s', fromPortId: 'out0', toNodeId: 'mx_not', toPortId: 'in0' },
@@ -255,9 +257,9 @@ export function createStarterCircuits(): CircuitDocument[] {
           id: 'mx_grp',
           title: '選択ロジック (SEL=0→A / SEL=1→B)',
           memo: 'SEL信号で出力元を切り替えます',
-          x: 214,
-          y: 34,
-          width: 552,
+          x: 220,
+          y: 40,
+          width: 540,
           height: 300,
           color: 'emerald',
         },
@@ -272,8 +274,8 @@ export function createStarterCircuits(): CircuitDocument[] {
         { id: 'sr_s', type: 'INPUT', x: 100, y: 280, label: 'S', value: 1 },
         { id: 'sr_nor1', type: 'NOR', x: 320, y: 120 },
         { id: 'sr_nor2', type: 'NOR', x: 320, y: 280 },
-        { id: 'sr_q', type: 'OUTPUT', x: 540, y: 124, label: 'Q' },
-        { id: 'sr_nq', type: 'OUTPUT', x: 540, y: 284, label: 'Q̄' },
+        { id: 'sr_q', type: 'OUTPUT', x: 540, y: 120, label: 'Q' },
+        { id: 'sr_nq', type: 'OUTPUT', x: 540, y: 280, label: 'Q̄' },
       ],
       wires: [
         { id: 'sr_w1', fromNodeId: 'sr_r', fromPortId: 'out0', toNodeId: 'sr_nor1', toPortId: 'in0' },
@@ -297,7 +299,7 @@ export function createStarterCircuits(): CircuitDocument[] {
         { id: 'mj_ac', type: 'AND', x: 260, y: 320 },
         { id: 'mj_or1', type: 'OR', x: 440, y: 140 },
         { id: 'mj_or2', type: 'OR', x: 600, y: 220 },
-        { id: 'mj_out', type: 'OUTPUT', x: 760, y: 224, label: 'OUT' },
+        { id: 'mj_out', type: 'OUTPUT', x: 760, y: 220, label: 'OUT' },
       ],
       wires: [
         { id: 'mw1', fromNodeId: 'mj_a', fromPortId: 'out0', toNodeId: 'mj_ab', toPortId: 'in0' },
@@ -319,10 +321,10 @@ export function createStarterCircuits(): CircuitDocument[] {
       updatedAt: now - 1800,
       nodes: [
         { id: 's7_8', type: 'INPUT', x: 100, y: 60, label: '8', value: 0 },
-        { id: 's7_4', type: 'INPUT', x: 100, y: 140, label: '4', value: 1 },
-        { id: 's7_2', type: 'INPUT', x: 100, y: 220, label: '2', value: 0 },
-        { id: 's7_1', type: 'INPUT', x: 100, y: 300, label: '1', value: 1 },
-        { id: 's7_disp', type: 'HEX7SEG', x: 340, y: 150, label: '7SEG' },
+        { id: 's7_4', type: 'INPUT', x: 100, y: 160, label: '4', value: 1 },
+        { id: 's7_2', type: 'INPUT', x: 100, y: 260, label: '2', value: 0 },
+        { id: 's7_1', type: 'INPUT', x: 100, y: 360, label: '1', value: 1 },
+        { id: 's7_disp', type: 'HEX7SEG', x: 340, y: 180, label: '7SEG' },
       ],
       wires: [
         { id: 's7_w8', fromNodeId: 's7_8', fromPortId: 'out0', toNodeId: 's7_disp', toPortId: 'in3' },
@@ -398,20 +400,20 @@ export function createStarterCircuits(): CircuitDocument[] {
           id: 'cnt_grp_lo',
           title: '下位 2bit (BIT0〜1)',
           memo: 'CLKの立ち上がりで 0→1→2→3 をカウント',
-          x: 214,
-          y: -26,
-          width: 344,
-          height: 352,
+          x: 220,
+          y: -20,
+          width: 340,
+          height: 360,
           color: 'sky',
         },
         {
           id: 'cnt_grp_hi',
           title: '上位 2bit (BIT2〜3)',
           memo: '下位キャリーに同期して 0〜F まで進行',
-          x: 576,
+          x: 580,
           y: 120,
-          width: 684,
-          height: 324,
+          width: 680,
+          height: 320,
           color: 'violet',
         },
       ],
@@ -423,21 +425,21 @@ export function createStarterCircuits(): CircuitDocument[] {
       nodes: [
         // A = 0101 (5)
         { id: 'a4_a0', type: 'INPUT', x: 40, y: 60, label: 'A0 (1)', value: 1 },
-        { id: 'a4_b0', type: 'INPUT', x: 40, y: 130, label: 'B0 (1)', value: 1 },
-        { id: 'a4_a1', type: 'INPUT', x: 40, y: 230, label: 'A1 (2)', value: 0 },
-        { id: 'a4_b1', type: 'INPUT', x: 40, y: 300, label: 'B1 (2)', value: 1 },
-        { id: 'a4_a2', type: 'INPUT', x: 40, y: 400, label: 'A2 (4)', value: 1 },
-        { id: 'a4_b2', type: 'INPUT', x: 40, y: 470, label: 'B2 (4)', value: 0 },
-        { id: 'a4_a3', type: 'INPUT', x: 40, y: 570, label: 'A3 (8)', value: 0 },
-        { id: 'a4_b3', type: 'INPUT', x: 40, y: 640, label: 'B3 (8)', value: 0 },
+        { id: 'a4_b0', type: 'INPUT', x: 40, y: 160, label: 'B0 (1)', value: 1 },
+        { id: 'a4_a1', type: 'INPUT', x: 40, y: 260, label: 'A1 (2)', value: 0 },
+        { id: 'a4_b1', type: 'INPUT', x: 40, y: 360, label: 'B1 (2)', value: 1 },
+        { id: 'a4_a2', type: 'INPUT', x: 40, y: 460, label: 'A2 (4)', value: 1 },
+        { id: 'a4_b2', type: 'INPUT', x: 40, y: 560, label: 'B2 (4)', value: 0 },
+        { id: 'a4_a3', type: 'INPUT', x: 40, y: 660, label: 'A3 (8)', value: 0 },
+        { id: 'a4_b3', type: 'INPUT', x: 40, y: 760, label: 'B3 (8)', value: 0 },
         // Full adders
-        { id: 'a4_fa0', type: 'ADDER', x: 300, y: 80, label: 'BIT0' },
-        { id: 'a4_fa1', type: 'ADDER', x: 520, y: 240, label: 'BIT1' },
-        { id: 'a4_fa2', type: 'ADDER', x: 740, y: 400, label: 'BIT2' },
-        { id: 'a4_fa3', type: 'ADDER', x: 960, y: 560, label: 'BIT3' },
+        { id: 'a4_fa0', type: 'ADDER', x: 300, y: 100, label: 'BIT0' },
+        { id: 'a4_fa1', type: 'ADDER', x: 520, y: 280, label: 'BIT1' },
+        { id: 'a4_fa2', type: 'ADDER', x: 740, y: 460, label: 'BIT2' },
+        { id: 'a4_fa3', type: 'ADDER', x: 960, y: 640, label: 'BIT3' },
         // Display
-        { id: 'a4_disp', type: 'HEX7SEG', x: 1200, y: 260, label: 'SUM' },
-        { id: 'a4_ovf', type: 'OUTPUT', x: 1200, y: 580, label: 'CARRY' },
+        { id: 'a4_disp', type: 'HEX7SEG', x: 1200, y: 300, label: 'SUM' },
+        { id: 'a4_ovf', type: 'OUTPUT', x: 1200, y: 660, label: 'CARRY' },
       ],
       wires: [
         { id: 'a4_w1', fromNodeId: 'a4_a0', fromPortId: 'out0', toNodeId: 'a4_fa0', toPortId: 'in0' },
@@ -462,10 +464,10 @@ export function createStarterCircuits(): CircuitDocument[] {
           id: 'a4_grp_adder',
           title: '4bit リップルキャリー加算ステージ (5 + 3 = 8)',
           memo: '各桁の Cout を上位の Cin に連鎖接続',
-          x: 274,
-          y: 16,
-          width: 850,
-          height: 672,
+          x: 280,
+          y: 20,
+          width: 860,
+          height: 760,
           color: 'sky',
         },
       ],
@@ -479,16 +481,16 @@ export function createStarterCircuits(): CircuitDocument[] {
         { id: 'fj_in2', type: 'INPUT', x: 40, y: 180, label: '審査員2', value: 1 },
         { id: 'fj_in3', type: 'INPUT', x: 40, y: 320, label: '審査員3', value: 0 },
         { id: 'fj_in4', type: 'INPUT', x: 40, y: 420, label: '審査員4', value: 0 },
-        { id: 'fj_ab_and', type: 'AND', x: 258, y: 80, label: '1&2 両方OK' },
-        { id: 'fj_ab_or', type: 'OR', x: 258, y: 170, label: '1|2 1人以上' },
-        { id: 'fj_cd_and', type: 'AND', x: 258, y: 320, label: '3&4 両方OK' },
-        { id: 'fj_cd_or', type: 'OR', x: 258, y: 410, label: '3|4 1人以上' },
-        { id: 'fj_pair_any', type: 'OR', x: 478, y: 150, label: '満票組あり' },
-        { id: 'fj_both_one', type: 'AND', x: 478, y: 330, label: '両組1票+' },
-        { id: 'fj_hold_xor', type: 'XOR', x: 698, y: 150, label: '2人判定' },
-        { id: 'fj_pass_and', type: 'AND', x: 698, y: 330, label: '3人+判定' },
-        { id: 'fj_out_hold', type: 'OUTPUT', x: 910, y: 153, label: '保留' },
-        { id: 'fj_out_pass', type: 'OUTPUT', x: 910, y: 333, label: '合格' },
+        { id: 'fj_ab_and', type: 'AND', x: 260, y: 80, label: '1&2 両方OK' },
+        { id: 'fj_ab_or', type: 'OR', x: 260, y: 180, label: '1|2 1人以上' },
+        { id: 'fj_cd_and', type: 'AND', x: 260, y: 320, label: '3&4 両方OK' },
+        { id: 'fj_cd_or', type: 'OR', x: 260, y: 420, label: '3|4 1人以上' },
+        { id: 'fj_pair_any', type: 'OR', x: 480, y: 140, label: '満票組あり' },
+        { id: 'fj_both_one', type: 'AND', x: 480, y: 340, label: '両組1票+' },
+        { id: 'fj_hold_xor', type: 'XOR', x: 700, y: 140, label: '2人判定' },
+        { id: 'fj_pass_and', type: 'AND', x: 700, y: 340, label: '3人+判定' },
+        { id: 'fj_out_hold', type: 'OUTPUT', x: 920, y: 140, label: '保留' },
+        { id: 'fj_out_pass', type: 'OUTPUT', x: 920, y: 340, label: '合格' },
       ],
       wires: [
         { id: 'fj_w1', fromNodeId: 'fj_in1', fromPortId: 'out0', toNodeId: 'fj_ab_and', toPortId: 'in0' },
@@ -515,30 +517,30 @@ export function createStarterCircuits(): CircuitDocument[] {
           id: 'fj_grp_pairs',
           title: '① ペア集計 (4個)',
           memo: '各組のAND/OR集計',
-          x: 230,
-          y: 12,
-          width: 172,
-          height: 492,
+          x: 240,
+          y: 20,
+          width: 160,
+          height: 500,
           color: 'sky',
         },
         {
           id: 'fj_grp_mid',
           title: '② 条件整理 (2個)',
           memo: '満票組と両組1票+',
-          x: 450,
+          x: 460,
           y: 80,
-          width: 172,
-          height: 344,
+          width: 160,
+          height: 360,
           color: 'violet',
         },
         {
           id: 'fj_grp_judge',
           title: '③ 最終判定 (2個)',
           memo: 'XOR=2人 / AND=3人+',
-          x: 670,
+          x: 680,
           y: 80,
-          width: 176,
-          height: 344,
+          width: 160,
+          height: 360,
           color: 'emerald',
         },
       ],
@@ -1038,6 +1040,86 @@ export function saveActiveCircuitId(
   }
 }
 
+export function isSampleCircuitId(id: string): boolean {
+  return id.startsWith('sample_');
+}
+
+export function loadOpenedTimestamps(
+  storage: StorageLike | null = getBrowserStorage(),
+): Record<string, number> {
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(OPENED_AT_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const map: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+        map[k] = v;
+      }
+    }
+    return map;
+  } catch {
+    return {};
+  }
+}
+
+export function saveOpenedTimestamps(
+  map: Record<string, number>,
+  storage: StorageLike | null = getBrowserStorage(),
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(OPENED_AT_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadMainCircuitId(
+  storage: StorageLike | null = getBrowserStorage(),
+): string | null {
+  if (!storage) return null;
+  try {
+    const val = storage.getItem(MAIN_CIRCUIT_ID_STORAGE_KEY);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveMainCircuitId(
+  id: string | null,
+  storage: StorageLike | null = getBrowserStorage(),
+): void {
+  if (!storage) return;
+  try {
+    if (!id) {
+      storage.removeItem(MAIN_CIRCUIT_ID_STORAGE_KEY);
+    } else {
+      storage.setItem(MAIN_CIRCUIT_ID_STORAGE_KEY, id);
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+export function sortCircuitsByRecency(
+  circuits: CircuitDocument[],
+  activeId: string,
+  openedAtMap: Record<string, number>,
+): CircuitDocument[] {
+  return [...circuits].sort((a, b) => {
+    if (a.id === activeId && b.id !== activeId) return -1;
+    if (b.id === activeId && a.id !== activeId) return 1;
+    const aTime = openedAtMap[a.id] ?? a.updatedAt;
+    const bTime = openedAtMap[b.id] ?? b.updatedAt;
+    if (bTime !== aTime) return bTime - aTime;
+    return b.updatedAt - a.updatedAt;
+  });
+}
+
 export function loadSettings(
   storage: StorageLike | null = getBrowserStorage(),
 ): AppSettings {
@@ -1045,7 +1127,15 @@ export function loadSettings(
   try {
     const raw = storage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const rawStyle = parsed.wireStyle;
+    const wireStyle: AppSettings['wireStyle'] =
+      rawStyle === 'straight' || rawStyle === 'orthogonal' ? 'straight' : 'bezier';
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      wireStyle,
+    };
   } catch {
     return DEFAULT_SETTINGS;
   }

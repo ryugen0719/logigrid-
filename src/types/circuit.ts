@@ -17,7 +17,7 @@ export type GateType =
 
 export type GateCategory = 'io' | 'basic' | 'derived' | 'advanced';
 
-export type WireStyle = 'bezier' | 'orthogonal';
+export type WireStyle = 'bezier' | 'straight';
 
 export type PortDirection = 'in' | 'out';
 

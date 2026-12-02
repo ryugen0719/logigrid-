@@ -1,4 +1,5 @@
 import { RotateCcw, Trash2, X } from 'lucide-react';
+import SquishSwitch from '@/components/SquishSwitch';
 import type { AppSettings } from '../types/circuit';
 
 interface SettingsModalProps {
@@ -35,33 +36,34 @@ export function SettingsModal({
   }) => (
     <div className="flex items-center justify-between gap-4 py-3">
       <div className="min-w-0">
-        <label htmlFor={id} className="block text-sm font-medium text-slate-100">
+        <label htmlFor={id} className="block text-sm font-medium text-zinc-100">
           {label}
         </label>
-        <p className="text-xs text-slate-400 mt-0.5">{description}</p>
+        <p className="text-xs text-zinc-500 mt-0.5">{description}</p>
       </div>
-      <button
-        id={id}
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        onClick={() => onChange(!checked)}
-        className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer ${
-          checked ? 'bg-emerald-500' : 'bg-slate-700'
-        }`}
-      >
-        <span
-          className={`block w-5 h-5 rounded-full bg-white transition-transform transform ${
-            checked ? 'translate-x-6' : 'translate-x-1'
-          }`}
+      <div className="shrink-0">
+        <SquishSwitch
+          id={id}
+          checked={checked}
+          onChange={onChange}
+          width={48}
+          height={26}
+          radius={13}
+          trackColor="#2E2E34"
+          trackOnColor="#F59E0B"
+          thumbColor="#D4D4D8"
+          thumbOnColor="#18181B"
+          speed={62}
+          stretch={38}
+          ariaLabel={label}
         />
-      </button>
+      </div>
     </div>
   );
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
@@ -69,27 +71,27 @@ export function SettingsModal({
       data-testid="settings-modal"
     >
       <div
-        className="w-full sm:max-w-md max-h-[88vh] panel-glass border border-[#28364C] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden"
+        className="w-full sm:max-w-md max-h-[88vh] surface-floating border border-[#27272A] rounded-t-2xl sm:rounded-xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 border-b border-[#1E293B] flex items-center justify-between gap-4 shrink-0">
-          <h2 id="settings-modal-title" className="text-base font-bold text-slate-100">
-            設定と操作ガイド
+        <div className="px-5 py-3.5 border-b border-[#27272A] flex items-center justify-between gap-4 shrink-0">
+          <h2 id="settings-modal-title" className="text-[15px] font-semibold text-zinc-100">
+            設定
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+            className="h-8 w-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 overflow-y-auto space-y-5">
-          {/* Wire routing style */}
+        <div className="px-5 py-4 overflow-y-auto space-y-5">
+          {/* Tier 1: Wire routing style */}
           <div className="space-y-2">
-            <div className="text-sm font-medium text-slate-100">配線スタイル</div>
+            <div className="text-xs font-semibold text-zinc-200">配線スタイル</div>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -97,33 +99,33 @@ export function SettingsModal({
                 onClick={() =>
                   onUpdateSettings({ ...settings, wireStyle: 'bezier' })
                 }
-                className={`h-10 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                className={`h-9 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
                   settings.wireStyle === 'bezier'
-                    ? 'bg-sky-500/15 border-sky-400/50 text-sky-200'
-                    : 'bg-[#111826] border-[#253349] text-slate-400 hover:text-slate-200'
+                    ? 'bg-[#F4F4F5] border-[#F4F4F5] text-zinc-950 font-semibold'
+                    : 'bg-[#121215] border-[#27272A] text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 滑らか (ベジェ曲線)
               </button>
               <button
                 type="button"
-                data-testid="wire-style-orthogonal"
+                data-testid="wire-style-straight"
                 onClick={() =>
-                  onUpdateSettings({ ...settings, wireStyle: 'orthogonal' })
+                  onUpdateSettings({ ...settings, wireStyle: 'straight' })
                 }
-                className={`h-10 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
-                  settings.wireStyle === 'orthogonal'
-                    ? 'bg-sky-500/15 border-sky-400/50 text-sky-200'
-                    : 'bg-[#111826] border-[#253349] text-slate-400 hover:text-slate-200'
+                className={`h-9 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
+                  settings.wireStyle === 'straight'
+                    ? 'bg-[#F4F4F5] border-[#F4F4F5] text-zinc-950 font-semibold'
+                    : 'bg-[#121215] border-[#27272A] text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                直角 (基板パターン)
+                直線
               </button>
             </div>
           </div>
 
-          {/* Preferences */}
-          <div className="divide-y divide-[#1E293B]">
+          {/* Tier 2: Preferences */}
+          <div className="divide-y divide-[#232327] border-y border-[#27272A]">
             <ToggleRow
               id="setting-snap"
               label="グリッドに合わせる"
@@ -135,7 +137,7 @@ export function SettingsModal({
             />
             <ToggleRow
               id="setting-minimap"
-              label="ミニマップを表示"
+              label="全体マップを表示"
               description="大規模回路の全体俯瞰とジャンプ移動用マップを表示します"
               checked={settings.showMinimap}
               onChange={(showMinimap) =>
@@ -162,20 +164,7 @@ export function SettingsModal({
             />
           </div>
 
-          {/* Quick Guide */}
-          <div className="rounded-xl bg-[#0A0F18] border border-[#1D283B] p-4 space-y-2">
-            <h3 className="text-xs font-semibold text-slate-200">
-              大規模回路の便利な操作
-            </h3>
-            <ul className="text-xs text-slate-400 space-y-1.5 leading-relaxed">
-              <li>・Ctrl+K で部品・エリアを検索して即座にフォーカス移動</li>
-              <li>・複数部品を「1ブロック化」→「マイICに保存」で再利用可能</li>
-              <li>・CLOCK と D-FF を使うとカウンタやレジスタ等の順序回路を動作可能</li>
-              <li>・複数選択ツールバーから左揃え・上揃え・等間隔整列を実行</li>
-            </ul>
-          </div>
-
-          {/* Canvas Actions */}
+          {/* Tier 3: Canvas Reset Actions */}
           <div className="flex flex-col sm:flex-row gap-2">
             <button
               type="button"
@@ -183,9 +172,9 @@ export function SettingsModal({
                 onRestoreSamples();
                 onClose();
               }}
-              className="flex-1 min-h-[42px] px-3.5 rounded-xl bg-[#161F30] hover:bg-[#1E2A40] border border-[#28364C] text-xs font-medium text-slate-200 flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              className="flex-1 h-9 px-3 rounded-md bg-[#232327] hover:bg-[#2C2C32] border border-[#323238] text-xs font-medium text-zinc-200 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
             >
-              <RotateCcw className="w-4 h-4 text-sky-400" />
+              <RotateCcw className="w-3.5 h-3.5 text-zinc-400" />
               <span>サンプル回路を追加</span>
             </button>
             <button
@@ -194,9 +183,9 @@ export function SettingsModal({
                 onClearCanvas();
                 onClose();
               }}
-              className="flex-1 min-h-[42px] px-3.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/20 border border-rose-500/30 text-xs font-medium text-rose-300 flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              className="flex-1 h-9 px-3 rounded-md bg-transparent hover:bg-red-500/12 border border-[#2E2E33] hover:border-red-500/35 text-xs font-medium text-zinc-300 hover:text-red-300 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
             >
-              <Trash2 className="w-4 h-4" />
+              <Trash2 className="w-3.5 h-3.5" />
               <span>キャンバスをクリア</span>
             </button>
           </div>

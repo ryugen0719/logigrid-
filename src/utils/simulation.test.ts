@@ -1,16 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeSevenSeg, evaluateFullAdder, evaluateGate } from './gates';
+import {
+  computeSevenSeg,
+  evaluateFullAdder,
+  evaluateGate,
+  GATE_DEFINITIONS,
+  GATE_ORDER,
+  getNodeDefinition,
+  GRID_SIZE,
+} from './gates';
 import { simulateCircuit } from './simulation';
 import {
   alignSelectedNodes,
-  buildOrthogonalPath,
+  buildStraightPath,
+  buildWirePath,
   bundleNodesIntoCustomBlock,
+  clampGroupRect,
+  clampNodePosition,
+  clampViewport,
   computeCircuitMetrics,
   connectPorts,
   copySelectionToClipboard,
   createGroupForNodes,
   deleteNodesAndWires,
+  evaluateWirePoint,
   fitGroupToNodes,
   getNodesInsideGroup,
   instantiateCustomBlockNode,
@@ -22,6 +35,7 @@ import {
   serializeCircuitJson,
   unpackCustomBlock,
   validateConnection,
+  WORLD_BOUNDS,
 } from './circuitOps';
 import { createStarterCircuits } from './storage';
 import type {
@@ -767,10 +781,12 @@ test('4-bit ripple-carry adder and basic starter circuits satisfy exact arithmet
   }
 });
 
-test('orthogonal routing, node alignment, custom IC instantiation, and circuit metrics work deterministically', () => {
-  const path = buildOrthogonalPath(100, 100, 300, 220);
-  assert.ok(path.startsWith('M 100 100'));
-  assert.ok(path.includes('300 220'));
+test('straight wire routing, node alignment, custom IC instantiation, and circuit metrics work deterministically', () => {
+  const path = buildStraightPath(100, 100, 300, 220);
+  assert.equal(path, 'M 100 100 L 300 220');
+  assert.equal(buildWirePath(100, 100, 300, 220, 'straight'), 'M 100 100 L 300 220');
+  const mid = evaluateWirePoint(100, 100, 300, 220, 0.5, 'straight');
+  assert.deepEqual(mid, { x: 200, y: 160 });
 
   const nodes: CircuitNode[] = [
     { id: 'n1', type: 'INPUT', x: 140, y: 40, value: 1 },
@@ -819,6 +835,78 @@ test('orthogonal routing, node alignment, custom IC instantiation, and circuit m
   assert.equal(metrics.sequentialCount, 1);
   assert.equal(metrics.expandedGateCount, 2);
 });
+
+test('all gate definitions, custom blocks, and starter circuits align strictly to 20px grid and obey WORLD_BOUNDS', () => {
+  for (const type of GATE_ORDER) {
+    const def = GATE_DEFINITIONS[type];
+    assert.equal(def.width % GRID_SIZE, 0, `${type} width (${def.width}) must be multiple of ${GRID_SIZE}`);
+    assert.equal(def.height % GRID_SIZE, 0, `${type} height (${def.height}) must be multiple of ${GRID_SIZE}`);
+    for (const p of def.ports) {
+      assert.equal(p.dx % GRID_SIZE, 0, `${type}.${p.id} dx (${p.dx}) must be multiple of ${GRID_SIZE}`);
+      assert.equal(p.dy % GRID_SIZE, 0, `${type}.${p.id} dy (${p.dy}) must be multiple of ${GRID_SIZE}`);
+    }
+  }
+
+  // Standard 2-input and 1-input gates share exact uniform 120x80 footprint
+  for (const t of ['INPUT', 'CLOCK', 'OUTPUT', 'NOT', 'AND', 'OR', 'NAND', 'NOR', 'XOR', 'XNOR'] as const) {
+    assert.equal(GATE_DEFINITIONS[t].width, 120, `${t} width`);
+    assert.equal(GATE_DEFINITIONS[t].height, 80, `${t} height`);
+  }
+
+  // Custom block definition is quantized to exact 20px grid multiples
+  const customNode: CircuitNode = {
+    id: 'c_grid',
+    type: 'CUSTOM',
+    x: 100,
+    y: 100,
+    custom: {
+      title: '3入力カスタム',
+      nodes: [{ id: 'g1', type: 'AND', x: 0, y: 0 }],
+      wires: [],
+      inputs: [
+        { portId: 'in0', direction: 'in', label: 'A', targetNodeId: 'g1', targetPortId: 'in0' },
+        { portId: 'in1', direction: 'in', label: 'B', targetNodeId: 'g1', targetPortId: 'in1' },
+        { portId: 'in2', direction: 'in', label: 'C', targetNodeId: 'g1', targetPortId: 'in0' },
+      ],
+      outputs: [
+        { portId: 'out0', direction: 'out', label: 'Y', targetNodeId: 'g1', targetPortId: 'out0' },
+      ],
+    },
+  };
+  const cDef = getNodeDefinition(customNode);
+  assert.equal(cDef.width % GRID_SIZE, 0);
+  assert.equal(cDef.height % GRID_SIZE, 0);
+  for (const p of cDef.ports) {
+    assert.equal(p.dx % GRID_SIZE, 0);
+    assert.equal(p.dy % GRID_SIZE, 0);
+  }
+
+  // Every starter circuit node sits on exact 20px grid inside WORLD_BOUNDS
+  for (const doc of createStarterCircuits()) {
+    for (const node of doc.nodes) {
+      assert.equal(node.x % GRID_SIZE, 0, `${doc.id}:${node.id} x=${node.x}`);
+      assert.equal(node.y % GRID_SIZE, 0, `${doc.id}:${node.id} y=${node.y}`);
+      assert.ok(node.x >= WORLD_BOUNDS.minX && node.x <= WORLD_BOUNDS.maxX);
+      assert.ok(node.y >= WORLD_BOUNDS.minY && node.y <= WORLD_BOUNDS.maxY);
+    }
+  }
+
+  // World bounds clamping prevents runaway node, group, and viewport positions
+  const clampedNode = clampNodePosition(999999, -999999, 120, 80);
+  assert.equal(clampedNode.x, WORLD_BOUNDS.maxX - 120);
+  assert.equal(clampedNode.y, WORLD_BOUNDS.minY);
+
+  const clampedGroup = clampGroupRect({ x: -50000, y: 50000, width: 300, height: 200 });
+  assert.equal(clampedGroup.x, WORLD_BOUNDS.minX);
+  assert.equal(clampedGroup.y, WORLD_BOUNDS.maxY - 200);
+
+  const clampedFarVp = clampViewport({ x: -999999, y: 999999, zoom: 1 }, { width: 1200, height: 800 });
+  const visibleLeft = -clampedFarVp.x / clampedFarVp.zoom;
+  const visibleTop = -clampedFarVp.y / clampedFarVp.zoom;
+  assert.ok(visibleLeft <= WORLD_BOUNDS.maxX + 120);
+  assert.ok(visibleTop >= WORLD_BOUNDS.minY - 120);
+});
+
 
 
 

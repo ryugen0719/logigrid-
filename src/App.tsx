@@ -42,6 +42,7 @@ import type {
 import {
   alignSelectedNodes,
   bundleNodesIntoCustomBlock,
+  clampViewport,
   cloneNode,
   connectPorts,
   copySelectionToClipboard,
@@ -79,6 +80,8 @@ import {
   loadActiveDraft,
   loadCircuitsWithRecovery,
   loadCustomBlockLibrary,
+  loadMainCircuitId,
+  loadOpenedTimestamps,
   loadSettings,
   loadSnapshots,
   loadTrash,
@@ -93,6 +96,8 @@ import {
   saveActiveCircuitId,
   saveActiveDraft,
   saveCustomBlockLibrary,
+  saveMainCircuitId,
+  saveOpenedTimestamps,
   saveSettings,
   saveSnapshots,
   saveTrash,
@@ -189,6 +194,18 @@ export default function App() {
 
   const [circuits, setCircuits] = useState<CircuitDocument[]>(boot.circuits);
   const [activeId, setActiveId] = useState<string>(boot.activeId);
+  const [openedAtMap, setOpenedAtMap] = useState<Record<string, number>>(() => {
+    const loaded = loadOpenedTimestamps();
+    if (boot.activeId) {
+      const next = { ...loaded, [boot.activeId]: Date.now() };
+      saveOpenedTimestamps(next);
+      return next;
+    }
+    return loaded;
+  });
+  const [mainCircuitId, setMainCircuitId] = useState<string | null>(() =>
+    loadMainCircuitId(),
+  );
   const [trash, setTrash] = useState<TrashedCircuit[]>(boot.trash);
   const [snapshots, setSnapshots] = useState<SnapshotMap>(boot.snapshots);
 
@@ -273,8 +290,13 @@ export default function App() {
   const customLibraryRef = useRef(customLibrary);
   const cloudUserRef = useRef<CloudUserProfile | null>(null);
   const workspaceReadyUidRef = useRef<string | null>(null);
+  const workspaceInitPromiseRef = useRef<Promise<void> | null>(null);
   const knownCloudCircuitIdsRef = useRef<Set<string>>(new Set());
   const knownCloudBlockIdsRef = useRef<Set<string>>(new Set());
+  const inFlightCircuitUploadsRef = useRef<Set<string>>(new Set());
+  const inFlightBlockUploadsRef = useRef<Set<string>>(new Set());
+  const uploadedCircuitAtRef = useRef<Map<string, number>>(new Map());
+  const uploadedBlockAtRef = useRef<Map<string, number>>(new Map());
   circuitsRef.current = circuits;
   activeIdRef.current = activeId;
   presentRef.current = present;
@@ -372,12 +394,25 @@ export default function App() {
   // Cloud sync helpers (safe no-ops when signed out)
   const ensureCloudWorkspaceReady = useCallback(async (user: CloudUserProfile) => {
     if (workspaceReadyUidRef.current === user.uid) return;
-    await ensureUserWorkspace(user.uid, {
+    if (workspaceInitPromiseRef.current) {
+      await workspaceInitPromiseRef.current;
+      return;
+    }
+    const initPromise = ensureUserWorkspace(user.uid, {
       displayName: user.displayName,
       activeCircuitId: activeIdRef.current,
       wireStyle: settings.wireStyle,
-    });
-    workspaceReadyUidRef.current = user.uid;
+    })
+      .then(() => {
+        workspaceReadyUidRef.current = user.uid;
+      })
+      .finally(() => {
+        if (workspaceInitPromiseRef.current === initPromise) {
+          workspaceInitPromiseRef.current = null;
+        }
+      });
+    workspaceInitPromiseRef.current = initPromise;
+    await initPromise;
   }, [settings.wireStyle]);
 
   const pushCircuitToCloud = useCallback(
@@ -472,8 +507,13 @@ export default function App() {
       } else {
         cloudUserRef.current = null;
         workspaceReadyUidRef.current = null;
+        workspaceInitPromiseRef.current = null;
         knownCloudCircuitIdsRef.current = new Set();
         knownCloudBlockIdsRef.current = new Set();
+        inFlightCircuitUploadsRef.current.clear();
+        inFlightBlockUploadsRef.current.clear();
+        uploadedCircuitAtRef.current.clear();
+        uploadedBlockAtRef.current.clear();
         setCloudUser(null);
         setCloudSyncStatus('disconnected');
         setCloudSyncError(null);
@@ -499,7 +539,7 @@ export default function App() {
 
         unsubCircuits = subscribeUserCircuits(
           cloudUser.uid,
-          (cloudDocs, cloudIds) => {
+          (cloudDocs, cloudIds, meta) => {
             if (cancelled) return;
             knownCloudCircuitIdsRef.current = new Set(cloudIds);
 
@@ -531,21 +571,41 @@ export default function App() {
               }
             }
 
-            if (toUpload.length > 0) {
+            // Skip auto-upload on local cache / latency-compensated snapshots to prevent duplicate writes
+            if (meta.fromCache || meta.hasPendingWrites) {
+              return;
+            }
+
+            const pendingUploads = toUpload.filter((docItem) => {
+              if (inFlightCircuitUploadsRef.current.has(docItem.id)) return false;
+              const prevUploadedAt = uploadedCircuitAtRef.current.get(docItem.id);
+              return prevUploadedAt === undefined || docItem.updatedAt > prevUploadedAt;
+            });
+
+            if (pendingUploads.length > 0) {
+              for (const docItem of pendingUploads) {
+                inFlightCircuitUploadsRef.current.add(docItem.id);
+              }
               void Promise.all(
-                toUpload.map((docItem) =>
+                pendingUploads.map((docItem) =>
                   upsertCloudCircuit(
                     cloudUser.uid,
                     docItem,
                     cloudIds.has(docItem.id),
-                  ).then(() => {
-                    knownCloudCircuitIdsRef.current.add(docItem.id);
-                  }),
+                  )
+                    .then(() => {
+                      knownCloudCircuitIdsRef.current.add(docItem.id);
+                      uploadedCircuitAtRef.current.set(docItem.id, docItem.updatedAt);
+                    })
+                    .finally(() => {
+                      inFlightCircuitUploadsRef.current.delete(docItem.id);
+                    }),
                 ),
               )
                 .then(() => {
                   if (!cancelled) {
                     setCloudSyncStatus('synced');
+                    setCloudSyncError(null);
                     setLastCloudSyncedAt(Date.now());
                   }
                 })
@@ -557,6 +617,7 @@ export default function App() {
                 });
             } else {
               setCloudSyncStatus('synced');
+              setCloudSyncError(null);
               setLastCloudSyncedAt(Date.now());
             }
           },
@@ -570,7 +631,7 @@ export default function App() {
 
         unsubBlocks = subscribeUserCustomBlocks(
           cloudUser.uid,
-          (cloudBlocks, blockIds) => {
+          (cloudBlocks, blockIds, meta) => {
             if (cancelled) return;
             knownCloudBlockIdsRef.current = new Set(blockIds);
 
@@ -582,16 +643,34 @@ export default function App() {
             setCustomLibrary(merged);
             saveCustomBlockLibrary(merged);
 
-            if (toUpload.length > 0) {
+            if (meta.fromCache || meta.hasPendingWrites) {
+              return;
+            }
+
+            const pendingUploads = toUpload.filter((item) => {
+              if (inFlightBlockUploadsRef.current.has(item.id)) return false;
+              const prevUploadedAt = uploadedBlockAtRef.current.get(item.id);
+              return prevUploadedAt === undefined || item.updatedAt > prevUploadedAt;
+            });
+
+            if (pendingUploads.length > 0) {
+              for (const item of pendingUploads) {
+                inFlightBlockUploadsRef.current.add(item.id);
+              }
               void Promise.all(
-                toUpload.map((item) =>
+                pendingUploads.map((item) =>
                   upsertCloudCustomBlock(
                     cloudUser.uid,
                     item,
                     blockIds.has(item.id),
-                  ).then(() => {
-                    knownCloudBlockIdsRef.current.add(item.id);
-                  }),
+                  )
+                    .then(() => {
+                      knownCloudBlockIdsRef.current.add(item.id);
+                      uploadedBlockAtRef.current.set(item.id, item.updatedAt);
+                    })
+                    .finally(() => {
+                      inFlightBlockUploadsRef.current.delete(item.id);
+                    }),
                 ),
               ).catch(() => {
                 if (!cancelled) {
@@ -961,11 +1040,16 @@ export default function App() {
     const cy = (minY + maxY) / 2;
     const targetCenterY = topPad + usableH / 2;
 
-    setViewport({
-      zoom,
-      x: width / 2 - cx * zoom,
-      y: targetCenterY - cy * zoom,
-    });
+    setViewport(
+      clampViewport(
+        {
+          zoom,
+          x: width / 2 - cx * zoom,
+          y: targetCenterY - cy * zoom,
+        },
+        { width, height },
+      ),
+    );
   }, [settings.showMinimap]);
 
   const handleFocusNode = useCallback(
@@ -980,11 +1064,16 @@ export default function App() {
       const cx = target.x + def.width / 2;
       const cy = target.y + def.height / 2;
       const nextZoom = Math.max(0.85, Math.min(1.35, viewport.zoom));
-      setViewport({
-        zoom: nextZoom,
-        x: width / 2 - cx * nextZoom,
-        y: height / 2 - cy * nextZoom,
-      });
+      setViewport(
+        clampViewport(
+          {
+            zoom: nextZoom,
+            x: width / 2 - cx * nextZoom,
+            y: height / 2 - cy * nextZoom,
+          },
+          { width, height },
+        ),
+      );
       setSelectedNodeIds(new Set([nodeId]));
       setSelectedWireIds(new Set());
       setSelectedGroupId(null);
@@ -1007,11 +1096,16 @@ export default function App() {
         1.1,
         Math.max(0.45, Math.min((width - 100) / group.width, (height - 100) / group.height)),
       );
-      setViewport({
-        zoom: nextZoom,
-        x: width / 2 - cx * nextZoom,
-        y: height / 2 - cy * nextZoom,
-      });
+      setViewport(
+        clampViewport(
+          {
+            zoom: nextZoom,
+            x: width / 2 - cx * nextZoom,
+            y: height / 2 - cy * nextZoom,
+          },
+          { width, height },
+        ),
+      );
       setSelectedGroupId(groupId);
       setSelectedNodeIds(new Set());
       setSelectedWireIds(new Set());
@@ -1603,6 +1697,17 @@ export default function App() {
     [commitState, present, showToast],
   );
 
+  const handlePeelWire = useCallback(
+    (wireId: string) => {
+      if (!present.wires.some((w) => w.id === wireId)) return;
+      const next = deleteNodesAndWires(present, new Set(), new Set([wireId]));
+      commitState(next);
+      setSelectedWireIds(new Set());
+      showToast('配線を引きはがしました');
+    },
+    [commitState, present, showToast],
+  );
+
   const handleCopySelection = useCallback(
     (overrideNodeIds?: Set<string>) => {
       const targetIds = overrideNodeIds ?? selectedNodeIds;
@@ -1727,11 +1832,36 @@ export default function App() {
     selectedWireIds.size,
   ]);
 
+  const recordCircuitOpened = useCallback((id: string) => {
+    setOpenedAtMap((prev) => {
+      const next = { ...prev, [id]: Date.now() };
+      saveOpenedTimestamps(next);
+      return next;
+    });
+  }, []);
+
+  const handleSetMainCircuit = useCallback(
+    (id: string | null) => {
+      setMainCircuitId(id);
+      saveMainCircuitId(id);
+      if (id) {
+        const target = circuitsRef.current.find((c) => c.id === id);
+        showToast(
+          target ? `「${target.name}」をメイン回路に設定しました` : 'メイン回路に設定しました',
+        );
+      } else {
+        showToast('メイン回路の設定を解除しました');
+      }
+    },
+    [showToast],
+  );
+
   // Circuit document actions (always flush pending edits first so nothing is lost)
   const switchToCircuit = useCallback(
     (doc: CircuitDocument) => {
       activeIdRef.current = doc.id;
       setActiveId(doc.id);
+      recordCircuitOpened(doc.id);
       prevSimValuesRef.current = {};
       prevSeqStateRef.current = {};
       setClockRunning(false);
@@ -1756,7 +1886,7 @@ export default function App() {
       setSaveStatus(storageHealth.localStorageOk ? 'saved' : 'error');
       window.setTimeout(() => handleFitView(), 0);
     },
-    [handleFitView, storageHealth.localStorageOk],
+    [handleFitView, recordCircuitOpened, storageHealth.localStorageOk],
   );
 
   const handleCreateNewCircuit = () => {
@@ -1793,6 +1923,7 @@ export default function App() {
     setCircuits(nextList);
     activeIdRef.current = newDoc.id;
     setActiveId(newDoc.id);
+    recordCircuitOpened(newDoc.id);
     isDirtyRef.current = false;
     clearActiveDraft();
     const res = persistWorkspace(
@@ -1912,6 +2043,11 @@ export default function App() {
     trashRef.current = moved.nextTrash;
     setCircuits(moved.nextCircuits);
     setTrash(moved.nextTrash);
+
+    if (id === mainCircuitId) {
+      setMainCircuitId(null);
+      saveMainCircuitId(null);
+    }
 
     let nextActive = activeIdRef.current;
     if (id === activeIdRef.current && moved.nextCircuits[0]) {
@@ -2101,7 +2237,17 @@ export default function App() {
       showToast('Google アカウントでログインしました');
     } catch (err) {
       const code = (err as { code?: string })?.code;
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      const message = err instanceof Error ? err.message : String(err);
+      if (auth.currentUser) {
+        // Firebase Auth popup race can reject after sign-in already succeeded
+        showToast('Google アカウントでログインしました');
+        return;
+      }
+      if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request' ||
+        message.includes('Pending promise was never set')
+      ) {
         return;
       }
       setCloudSyncError('ログインに失敗しました。ポップアップの許可を確認して再度お試しください。');
@@ -2174,7 +2320,7 @@ export default function App() {
   }, [present.nodes, selectedGroup]);
 
   return (
-    <div className="h-[100dvh] w-screen flex flex-col overflow-hidden bg-[#080B11] text-[#E6EDF3]">
+    <div className="h-[100dvh] w-screen flex flex-col overflow-hidden bg-[#111113] text-[#F4F4F5]">
       <TopBar
         circuitName={activeDoc?.name ?? '無題の回路'}
         saveStatus={saveStatus}
@@ -2312,6 +2458,7 @@ export default function App() {
           onPendingConnectionChange={setPendingConnection}
           onConnectPorts={handleConnectPorts}
           onRewirePorts={handleRewirePorts}
+          onPeelWire={handlePeelWire}
           onDropGateAt={handleDropGateAt}
           onOpenContextMenu={setContextMenuTarget}
           onFitView={handleFitView}
@@ -2354,7 +2501,7 @@ export default function App() {
           <div
             role="status"
             aria-live="polite"
-            className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-xl panel-glass border border-[#2C3B54] text-xs font-medium text-slate-100 shadow-lg flex items-center gap-3 whitespace-nowrap"
+            className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-lg surface-floating border border-[#2E2E33] text-xs font-medium text-zinc-100 flex items-center gap-3 whitespace-nowrap"
           >
             <span>{toastState.message}</span>
             {toastState.actionLabel && toastState.onAction && (
@@ -2365,7 +2512,7 @@ export default function App() {
                   setToastState(null);
                   fn?.();
                 }}
-                className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-semibold transition-colors cursor-pointer"
+                className="px-2 py-0.5 rounded bg-zinc-100 hover:bg-white text-zinc-950 font-semibold transition-colors cursor-pointer"
               >
                 {toastState.actionLabel}
               </button>
@@ -2463,11 +2610,14 @@ export default function App() {
         cloudSyncStatus={cloudSyncStatus}
         activeCircuitId={activeId}
         activeCircuitName={activeDoc?.name ?? '無題の回路'}
+        openedAtMap={openedAtMap}
+        mainCircuitId={mainCircuitId}
         onClose={() => setIsCircuitsOpen(false)}
         onOpenAccount={() => {
           setIsCircuitsOpen(false);
           setIsAccountOpen(true);
         }}
+        onSetMainCircuit={handleSetMainCircuit}
         onRenameActive={handleRenameActive}
         onCreateNew={handleCreateNewCircuit}
         onSaveAsNew={handleSaveAsNew}

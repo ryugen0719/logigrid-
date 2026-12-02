@@ -1,4 +1,5 @@
 import type React from 'react';
+import SquishSwitch from '@/components/SquishSwitch';
 import type { CircuitNode, PortRef } from '../types/circuit';
 import { computeSevenSeg, getNodeDefinition } from '../utils/gates';
 import { GateSymbol } from './GateSymbol';
@@ -36,8 +37,8 @@ export function CircuitNodeView({
   const isHigh = value === 1;
   const portHitRadius =
     def.ports.length >= 4
-      ? Math.max(11.5, Math.min(14, 12 / zoom))
-      : Math.max(20, Math.min(34, 24 / zoom));
+      ? Math.max(10.5, Math.min(13, 11.5 / zoom))
+      : Math.max(18, Math.min(30, 22 / zoom));
 
   const isCompatibleTargetNode =
     pendingPort !== null &&
@@ -51,29 +52,25 @@ export function CircuitNodeView({
     node.type === 'CUSTOM';
 
   const borderStroke = isSelected
-    ? '#38BDF8'
+    ? '#60A5FA'
     : isOscillating
-      ? '#F59E0B'
+      ? '#EF4444'
       : isCompatibleTargetNode
-        ? 'rgba(56, 189, 248, 0.6)'
+        ? 'rgba(96, 165, 250, 0.65)'
         : isHigh
-          ? '#10B981'
+          ? '#D97706'
           : isIcStyle
-            ? '#33425B'
-            : '#283447';
+            ? '#38383E'
+            : '#2E2E34';
 
   const cardFill =
-    node.type === 'INPUT' || node.type === 'OUTPUT'
+    node.type === 'INPUT' || node.type === 'OUTPUT' || node.type === 'CLOCK'
       ? isHigh
-        ? '#0C241E'
-        : '#131A26'
-      : node.type === 'CLOCK'
-        ? isHigh
-          ? '#102620'
-          : '#141B29'
-        : isIcStyle
-          ? '#121926'
-          : '#141B27';
+        ? '#201A12'
+        : '#1A1A1E'
+      : isIcStyle
+        ? '#18181C'
+        : '#1A1A1E';
 
   return (
     <g
@@ -91,19 +88,6 @@ export function CircuitNodeView({
       onPointerDown={(e) => onNodePointerDown(e, node)}
       onContextMenu={(e) => onNodeContextMenu(e, node)}
     >
-      {/* Subtle ambient glow when HIGH or selected */}
-      {(isSelected || (isHigh && (node.type === 'OUTPUT' || node.type === 'CLOCK' || node.type === 'INPUT'))) && (
-        <rect
-          x={-3}
-          y={-3}
-          width={def.width + 6}
-          height={def.height + 6}
-          rx={14}
-          fill={isSelected ? 'rgba(56, 189, 248, 0.08)' : 'rgba(16, 185, 129, 0.09)'}
-          pointerEvents="none"
-        />
-      )}
-
       {/* Selection outer ring */}
       {isSelected && (
         <rect
@@ -111,9 +95,9 @@ export function CircuitNodeView({
           y={-4}
           width={def.width + 8}
           height={def.height + 8}
-          rx={14}
-          fill="none"
-          stroke="#38BDF8"
+          rx={12}
+          fill="rgba(59, 130, 246, 0.06)"
+          stroke="#60A5FA"
           strokeWidth={1.5}
           strokeDasharray="4 3"
           opacity={0.95}
@@ -121,154 +105,61 @@ export function CircuitNodeView({
         />
       )}
 
-      {/* Main machined component body */}
+      {/* Main matte hardware body */}
       <rect
         x={0}
         y={0}
         width={def.width}
         height={def.height}
-        rx={12}
+        rx={10}
         fill={cardFill}
         stroke={borderStroke}
-        strokeWidth={isSelected ? 2 : 1.4}
+        strokeWidth={isSelected ? 1.8 : 1.3}
       />
 
-      {/* Crisp top specular highlight line */}
-      <line
-        x1={10}
-        y1={1.2}
-        x2={def.width - 10}
-        y2={1.2}
-        stroke={isHigh ? 'rgba(110, 231, 183, 0.25)' : 'rgba(255, 255, 255, 0.08)'}
-        strokeWidth={1}
-        pointerEvents="none"
-      />
-
-      {/* INPUT: Precision tactile toggle switch */}
+      {/* INPUT: Precision tactile SquishSwitch toggle (120x80) */}
       {node.type === 'INPUT' && (
         <g pointerEvents="none">
           <text
-            x={12}
-            y={18}
-            fill="#94A3B8"
-            fontSize="10"
+            x={14}
+            y={21}
+            fill="#A1A1AA"
+            fontSize="10.5"
             fontWeight="600"
-            letterSpacing="0.03em"
+            letterSpacing="0.02em"
           >
             {(node.label || '入力 IN').slice(0, 10)}
           </text>
-          <rect
+          <foreignObject
             x={12}
-            y={26}
-            width={68}
-            height={28}
-            rx={14}
-            fill={isHigh ? '#10B981' : '#1A2333'}
-            stroke={isHigh ? '#34D399' : '#313F56'}
-            strokeWidth={1.1}
-          />
-          <circle
-            cx={isHigh ? 66 : 26}
-            cy={40}
-            r={10}
-            fill={isHigh ? '#ECFDF5' : '#64748B'}
-          />
+            y={32}
+            width={66}
+            height={34}
+            style={{ pointerEvents: 'none', overflow: 'visible' }}
+          >
+            <div className="w-full h-full flex items-center pointer-events-none">
+              <SquishSwitch
+                checked={isHigh}
+                width={60}
+                height={30}
+                radius={15}
+                trackColor="#121215"
+                trackOnColor="#F59E0B"
+                thumbColor="#71717A"
+                thumbOnColor="#FFFBEB"
+                speed={62}
+                stretch={42}
+                hoverScale={1.03}
+                colorDuration={200}
+                ariaLabel={node.label || '入力スイッチ'}
+              />
+            </div>
+          </foreignObject>
           <text
-            x={isHigh ? 36 : 56}
-            y={44.5}
+            x={94}
+            y={53}
             textAnchor="middle"
-            fill={isHigh ? '#022C22' : '#CBD5E1'}
-            fontSize="13"
-            fontWeight="700"
-            style={{ fontFamily: 'var(--font-mono)' }}
-          >
-            {value}
-          </text>
-        </g>
-      )}
-
-      {/* CLOCK: Square-wave oscillator */}
-      {node.type === 'CLOCK' && (
-        <g pointerEvents="none">
-          <text
-            x={12}
-            y={18}
-            fill={isHigh ? '#6EE7B7' : '#94A3B8'}
-            fontSize="10"
-            fontWeight="600"
-            letterSpacing="0.05em"
-            style={{ fontFamily: 'var(--font-mono)' }}
-          >
-            {(node.label || 'CLK').slice(0, 10)}
-          </text>
-          <rect
-            x={12}
-            y={25}
-            width={74}
-            height={29}
-            rx={7}
-            fill="#0A0F17"
-            stroke={isHigh ? '#10B981' : '#263347'}
-            strokeWidth={1.1}
-          />
-          <path
-            d="M19 46 H26 V32 H37 V46 H48 V32 H59 V46 H65"
-            fill="none"
-            stroke={isHigh ? '#34D399' : '#64748B'}
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <text
-            x={75}
-            y={44}
-            textAnchor="middle"
-            fill={isHigh ? '#34D399' : '#94A3B8'}
-            fontSize="12"
-            fontWeight="700"
-            style={{ fontFamily: 'var(--font-mono)' }}
-          >
-            {value}
-          </text>
-        </g>
-      )}
-
-      {/* OUTPUT: Illuminated LED bezel */}
-      {node.type === 'OUTPUT' && (
-        <g pointerEvents="none">
-          <text
-            x={def.width - 12}
-            y={18}
-            textAnchor="end"
-            fill="#94A3B8"
-            fontSize="10"
-            fontWeight="600"
-            letterSpacing="0.03em"
-          >
-            {(node.label || '出力 OUT').slice(0, 10)}
-          </text>
-          {isHigh && (
-            <circle cx={30} cy={40} r={17} fill="rgba(16, 185, 129, 0.2)" />
-          )}
-          <circle
-            cx={30}
-            cy={40}
-            r={12}
-            fill={isHigh ? '#10B981' : '#192232'}
-            stroke={isHigh ? '#6EE7B7' : '#314056'}
-            strokeWidth={1.75}
-          />
-          <circle
-            cx={26.5}
-            cy={36.5}
-            r={3.2}
-            fill={isHigh ? 'rgba(236, 253, 245, 0.65)' : 'rgba(255, 255, 255, 0.08)'}
-          />
-          <text
-            x={70}
-            y={45.5}
-            textAnchor="middle"
-            fill={isHigh ? '#34D399' : '#94A3B8'}
+            fill={isHigh ? '#FBBF24' : '#A1A1AA'}
             fontSize="16"
             fontWeight="700"
             style={{ fontFamily: 'var(--font-mono)' }}
@@ -278,7 +169,92 @@ export function CircuitNodeView({
         </g>
       )}
 
-      {/* HEX7SEG: 4-bit 7-segment display */}
+      {/* CLOCK: Square-wave oscillator (120x80) */}
+      {node.type === 'CLOCK' && (
+        <g pointerEvents="none">
+          <text
+            x={14}
+            y={21}
+            fill={isHigh ? '#FBBF24' : '#A1A1AA'}
+            fontSize="10.5"
+            fontWeight="600"
+            letterSpacing="0.04em"
+            style={{ fontFamily: 'var(--font-mono)' }}
+          >
+            {(node.label || 'CLK').slice(0, 10)}
+          </text>
+          <rect
+            x={14}
+            y={31}
+            width={88}
+            height={34}
+            rx={6}
+            fill="#121215"
+            stroke={isHigh ? '#D97706' : '#2E2E34'}
+            strokeWidth={1.1}
+          />
+          <path
+            d="M22 55 H30 V41 H42 V55 H54 V41 H66 V55 H73"
+            fill="none"
+            stroke={isHigh ? '#FBBF24' : '#71717A'}
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <text
+            x={87}
+            y={53}
+            textAnchor="middle"
+            fill={isHigh ? '#FBBF24' : '#A1A1AA'}
+            fontSize="13"
+            fontWeight="700"
+            style={{ fontFamily: 'var(--font-mono)' }}
+          >
+            {value}
+          </text>
+        </g>
+      )}
+
+      {/* OUTPUT: Clean matte instrument LED indicator (120x80) */}
+      {node.type === 'OUTPUT' && (
+        <g pointerEvents="none">
+          <text
+            x={def.width - 14}
+            y={21}
+            textAnchor="end"
+            fill="#A1A1AA"
+            fontSize="10.5"
+            fontWeight="600"
+            letterSpacing="0.02em"
+          >
+            {(node.label || '出力 OUT').slice(0, 10)}
+          </text>
+          {isHigh && (
+            <circle cx={40} cy={48} r={17} fill="rgba(245, 158, 11, 0.16)" />
+          )}
+          <circle
+            cx={40}
+            cy={48}
+            r={12}
+            fill={isHigh ? '#F59E0B' : '#121215'}
+            stroke={isHigh ? '#FDE68A' : '#323238'}
+            strokeWidth={1.6}
+          />
+          <text
+            x={84}
+            y={53.5}
+            textAnchor="middle"
+            fill={isHigh ? '#FBBF24' : '#A1A1AA'}
+            fontSize="17"
+            fontWeight="700"
+            style={{ fontFamily: 'var(--font-mono)' }}
+          >
+            {value}
+          </text>
+        </g>
+      )}
+
+      {/* HEX7SEG: 4-bit 7-segment display (120x120) */}
       {node.type === 'HEX7SEG' && (() => {
         const segState = computeSevenSeg(
           portValues['in3'] ?? 0,
@@ -286,33 +262,33 @@ export function CircuitNodeView({
           portValues['in1'] ?? 0,
           portValues['in0'] ?? 0,
         );
-        const onColor = '#10B981';
-        const offColor = '#1A2333';
+        const onColor = '#F59E0B';
+        const offColor = '#222227';
         const s = segState.segments;
         return (
           <g pointerEvents="none">
             <text
-              x={def.width - 10}
-              y={16.5}
+              x={def.width - 12}
+              y={18}
               textAnchor="end"
-              fill="#94A3B8"
-              fontSize="9.5"
+              fill="#A1A1AA"
+              fontSize="10"
               fontWeight="600"
               style={{ fontFamily: 'var(--font-mono)' }}
             >
               {node.label || `DEC ${segState.value}`}
             </text>
             <rect
-              x={30}
-              y={24}
-              width={68}
-              height={84}
-              rx={8}
-              fill="#070A10"
-              stroke="#243043"
+              x={32}
+              y={28}
+              width={74}
+              height={80}
+              rx={6}
+              fill="#111113"
+              stroke="#27272A"
               strokeWidth={1.2}
             />
-            <g transform="translate(42, 33)">
+            <g transform="translate(47, 34)">
               <polygon points="5,0 39,0 35,6 9,6" fill={s[0] ? onColor : offColor} />
               <polygon points="40,2 44,6 44,29 40,33 36,29 36,6" fill={s[1] ? onColor : offColor} />
               <polygon points="40,35 44,39 44,62 40,66 36,62 36,39" fill={s[2] ? onColor : offColor} />
@@ -325,7 +301,7 @@ export function CircuitNodeView({
         );
       })()}
 
-      {/* DFF: Rising-edge D Flip-Flop IC */}
+      {/* DFF: Rising-edge D Flip-Flop IC (140x100) */}
       {node.type === 'DFF' && (() => {
         const qVal = portValues['out0'] ?? value;
         const clkVal = portValues['in1'] ?? 0;
@@ -333,14 +309,14 @@ export function CircuitNodeView({
         return (
           <g pointerEvents="none">
             <path
-              d={`M 0 12 Q 0 0 12 0 H ${def.width - 12} Q ${def.width} 0 ${def.width} 12 V 20 H 0 Z`}
-              fill="#192334"
+              d={`M 0 10 Q 0 0 10 0 H ${def.width - 10} Q ${def.width} 0 ${def.width} 10 V 22 H 0 Z`}
+              fill="#222227"
             />
-            <line x1={0} y1={20} x2={def.width} y2={20} stroke="#263348" strokeWidth={1} />
+            <line x1={0} y1={22} x2={def.width} y2={22} stroke="#2E2E34" strokeWidth={1} />
             <text
               x={10}
-              y={13.5}
-              fill="#E2E8F0"
+              y={14.5}
+              fill="#F4F4F5"
               fontSize="9.5"
               fontWeight="700"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -348,40 +324,38 @@ export function CircuitNodeView({
               {(node.label || 'D-FF').slice(0, 10)}
             </text>
             <text
-              x={def.width - 9}
-              y={13.5}
+              x={def.width - 10}
+              y={14.5}
               textAnchor="end"
-              fill={rstVal === 1 ? '#F59E0B' : '#64748B'}
+              fill={rstVal === 1 ? '#EF4444' : '#71717A'}
               fontSize="8.5"
               fontWeight="600"
               style={{ fontFamily: 'var(--font-mono)' }}
             >
               {rstVal === 1 ? 'RST' : 'REG'}
             </text>
-            {/* Clock edge chevron */}
             <path
-              d="M 1 46 L 8 52 L 1 58"
+              d="M 1 54 L 8 60 L 1 66"
               fill="none"
-              stroke={clkVal === 1 ? '#34D399' : '#64748B'}
+              stroke={clkVal === 1 ? '#FBBF24' : '#71717A'}
               strokeWidth={1.6}
               strokeLinejoin="round"
             />
-            {/* Central latched state display */}
             <rect
-              x={44}
-              y={34}
+              x={48}
+              y={36}
               width={44}
-              height={42}
-              rx={8}
-              fill="#0A0F18"
-              stroke={qVal === 1 ? '#10B981' : '#263348'}
+              height={46}
+              rx={6}
+              fill="#121215"
+              stroke={qVal === 1 ? '#D97706' : '#2E2E34'}
               strokeWidth={1.2}
             />
             <text
-              x={66}
-              y={47}
+              x={70}
+              y={49}
               textAnchor="middle"
-              fill="#64748B"
+              fill="#71717A"
               fontSize="8.5"
               fontWeight="600"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -389,10 +363,10 @@ export function CircuitNodeView({
               Q
             </text>
             <text
-              x={66}
-              y={68}
+              x={70}
+              y={72}
               textAnchor="middle"
-              fill={qVal === 1 ? '#34D399' : '#CBD5E1'}
+              fill={qVal === 1 ? '#FBBF24' : '#D4D4D8'}
               fontSize="18"
               fontWeight="700"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -403,49 +377,48 @@ export function CircuitNodeView({
         );
       })()}
 
-      {/* MUX2: 2:1 Multiplexer IC */}
+      {/* MUX2: 2:1 Multiplexer IC (140x100) */}
       {node.type === 'MUX2' && (() => {
         const sel = portValues['in2'] ?? 0;
         return (
           <g pointerEvents="none">
             <path
-              d={`M 0 12 Q 0 0 12 0 H ${def.width - 12} Q ${def.width} 0 ${def.width} 12 V 19 H 0 Z`}
-              fill="#192334"
+              d={`M 0 10 Q 0 0 10 0 H ${def.width - 10} Q ${def.width} 0 ${def.width} 10 V 22 H 0 Z`}
+              fill="#222227"
             />
-            <line x1={0} y1={19} x2={def.width} y2={19} stroke="#263348" strokeWidth={1} />
+            <line x1={0} y1={22} x2={def.width} y2={22} stroke="#2E2E34" strokeWidth={1} />
             <text
               x={10}
-              y={13}
-              fill="#E2E8F0"
+              y={14.5}
+              fill="#F4F4F5"
               fontSize="9.5"
               fontWeight="700"
               style={{ fontFamily: 'var(--font-mono)' }}
             >
               {(node.label || 'MUX 2:1').slice(0, 10)}
             </text>
-            {/* Active channel routing line */}
             <path
-              d={sel === 0 ? 'M 32 28 C 56 28, 64 48, 92 48' : 'M 32 48 L 92 48'}
+              d={sel === 0 ? 'M 32 40 C 58 40, 68 60, 104 60' : 'M 32 60 L 104 60'}
               fill="none"
-              stroke={isHigh ? '#34D399' : '#38BDF8'}
+              stroke={isHigh ? '#F59E0B' : '#A1A1AA'}
               strokeWidth={2}
               strokeLinecap="round"
             />
             <rect
-              x={42}
-              y={60}
+              x={48}
+              y={70}
               width={44}
               height={20}
               rx={5}
-              fill="#0A0F18"
-              stroke="#263348"
+              fill="#121215"
+              stroke="#2E2E34"
               strokeWidth={1}
             />
             <text
-              x={64}
-              y={73.5}
+              x={70}
+              y={83.5}
               textAnchor="middle"
-              fill="#38BDF8"
+              fill="#D4D4D8"
               fontSize="10"
               fontWeight="700"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -456,21 +429,21 @@ export function CircuitNodeView({
         );
       })()}
 
-      {/* ADDER: 1-bit Full Adder IC */}
+      {/* ADDER: 1-bit Full Adder IC (140x100) */}
       {node.type === 'ADDER' && (() => {
         const sumVal = portValues['out0'] ?? 0;
         const coutVal = portValues['out1'] ?? 0;
         return (
           <g pointerEvents="none">
             <path
-              d={`M 0 12 Q 0 0 12 0 H ${def.width - 12} Q ${def.width} 0 ${def.width} 12 V 20 H 0 Z`}
-              fill="#192334"
+              d={`M 0 10 Q 0 0 10 0 H ${def.width - 10} Q ${def.width} 0 ${def.width} 10 V 22 H 0 Z`}
+              fill="#222227"
             />
-            <line x1={0} y1={20} x2={def.width} y2={20} stroke="#263348" strokeWidth={1} />
+            <line x1={0} y1={22} x2={def.width} y2={22} stroke="#2E2E34" strokeWidth={1} />
             <text
               x={10}
-              y={13.5}
-              fill="#E2E8F0"
+              y={14.5}
+              fill="#F4F4F5"
               fontSize="9.5"
               fontWeight="700"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -478,10 +451,10 @@ export function CircuitNodeView({
               {(node.label || 'FULL ADD').slice(0, 10)}
             </text>
             <text
-              x={def.width - 9}
-              y={13.5}
+              x={def.width - 10}
+              y={14.5}
               textAnchor="end"
-              fill="#64748B"
+              fill="#71717A"
               fontSize="8.5"
               fontWeight="600"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -489,20 +462,20 @@ export function CircuitNodeView({
               ALU
             </text>
             <rect
-              x={44}
-              y={34}
+              x={46}
+              y={36}
               width={48}
-              height={42}
-              rx={8}
-              fill="#0A0F18"
-              stroke={sumVal === 1 || coutVal === 1 ? '#10B981' : '#263348'}
+              height={46}
+              rx={6}
+              fill="#121215"
+              stroke={sumVal === 1 || coutVal === 1 ? '#D97706' : '#2E2E34'}
               strokeWidth={1.1}
             />
             <text
-              x={68}
-              y={54}
+              x={70}
+              y={57}
               textAnchor="middle"
-              fill={sumVal === 1 || coutVal === 1 ? '#34D399' : '#94A3B8'}
+              fill={sumVal === 1 || coutVal === 1 ? '#FBBF24' : '#A1A1AA'}
               fontSize="16"
               fontWeight="700"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -510,10 +483,10 @@ export function CircuitNodeView({
               +
             </text>
             <text
-              x={68}
-              y={69}
+              x={70}
+              y={73}
               textAnchor="middle"
-              fill="#94A3B8"
+              fill="#A1A1AA"
               fontSize="9.5"
               fontWeight="600"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -533,25 +506,25 @@ export function CircuitNodeView({
         return (
           <g pointerEvents="none">
             <path
-              d={`M 0 12 Q 0 0 12 0 H ${def.width - 12} Q ${def.width} 0 ${def.width} 12 V 22 H 0 Z`}
-              fill="#1B2538"
+              d={`M 0 10 Q 0 0 10 0 H ${def.width - 10} Q ${def.width} 0 ${def.width} 10 V 22 H 0 Z`}
+              fill="#222227"
             />
             <line
               x1={0}
               y1={22}
               x2={def.width}
               y2={22}
-              stroke="#2C3B55"
+              stroke="#2E2E34"
               strokeWidth={1}
             />
-            <text x={10} y={14.5} fill="#E2E8F0" fontSize="10" fontWeight="700">
+            <text x={10} y={14.5} fill="#F4F4F5" fontSize="10" fontWeight="700">
               {shortTitle}
             </text>
             <text
               x={def.width - 10}
               y={14.5}
               textAnchor="end"
-              fill="#64748B"
+              fill="#71717A"
               fontSize="8.5"
               fontWeight="600"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -567,7 +540,7 @@ export function CircuitNodeView({
                 width={26}
                 height={16}
                 className="w-[26px] h-[16px]"
-                strokeColor={isHigh ? '#34D399' : '#94A3B8'}
+                strokeColor={isHigh ? '#FBBF24' : '#A1A1AA'}
               />
             </g>
             {isOscillating && (
@@ -575,7 +548,7 @@ export function CircuitNodeView({
                 x={def.width - 10}
                 y={def.height - 8}
                 textAnchor="end"
-                fill="#F59E0B"
+                fill="#EF4444"
                 fontSize="11"
                 fontWeight="700"
               >
@@ -586,7 +559,7 @@ export function CircuitNodeView({
         );
       })()}
 
-      {/* Standard Logic gates */}
+      {/* Standard Logic gates (120x80) */}
       {node.type !== 'INPUT' &&
         node.type !== 'CLOCK' &&
         node.type !== 'OUTPUT' &&
@@ -596,20 +569,20 @@ export function CircuitNodeView({
         node.type !== 'ADDER' &&
         node.type !== 'CUSTOM' && (
           <g pointerEvents="none">
-            <g transform={`translate(${(def.width - 56) / 2}, 9)`}>
+            <g transform={`translate(${(def.width - 56) / 2}, 15)`}>
               <GateSymbol
                 type={node.type}
                 width={56}
                 height={34}
                 className="w-[56px] h-[34px]"
-                strokeColor={isHigh ? '#34D399' : '#CBD5E1'}
+                strokeColor={isHigh ? '#FBBF24' : '#D4D4D8'}
               />
             </g>
             <text
               x={def.width / 2}
-              y={def.height - 9}
+              y={def.height - 11}
               textAnchor="middle"
-              fill={isHigh ? '#34D399' : '#94A3B8'}
+              fill={isHigh ? '#FBBF24' : '#A1A1AA'}
               fontSize="10.5"
               fontWeight="600"
               letterSpacing="0.06em"
@@ -622,7 +595,7 @@ export function CircuitNodeView({
                 x={def.width - 10}
                 y={16}
                 textAnchor="end"
-                fill="#F59E0B"
+                fill="#EF4444"
                 fontSize="11"
                 fontWeight="700"
               >
@@ -645,21 +618,21 @@ export function CircuitNodeView({
           hoveredPort?.nodeId === node.id && hoveredPort?.portId === port.id;
 
         const portFill = isPendingSource
-          ? '#38BDF8'
+          ? '#60A5FA'
           : pVal === 1
-            ? '#10B981'
+            ? '#F59E0B'
             : port.direction === 'in'
-              ? '#090C12'
-              : '#334155';
+              ? '#111113'
+              : '#3F3F46';
 
         const portStroke =
           isPendingSource || isHovered
-            ? '#38BDF8'
+            ? '#60A5FA'
             : isValidCandidate
-              ? '#38BDF8'
+              ? '#60A5FA'
               : pVal === 1
-                ? '#6EE7B7'
-                : '#94A3B8';
+                ? '#FDE68A'
+                : '#A1A1AA';
 
         return (
           <g
@@ -681,20 +654,20 @@ export function CircuitNodeView({
                 r={13}
                 fill={
                   isPendingSource
-                    ? 'rgba(56, 189, 248, 0.25)'
-                    : 'rgba(56, 189, 248, 0.14)'
+                    ? 'rgba(96, 165, 250, 0.25)'
+                    : 'rgba(96, 165, 250, 0.14)'
                 }
-                stroke="#38BDF8"
+                stroke="#60A5FA"
                 strokeWidth={1.5}
                 pointerEvents="none"
               />
             )}
 
             <circle
-              r={6.2}
+              r={6}
               fill={portFill}
               stroke={portStroke}
-              strokeWidth={1.9}
+              strokeWidth={1.8}
               pointerEvents="none"
             />
 
@@ -706,7 +679,7 @@ export function CircuitNodeView({
                   x={port.direction === 'in' ? 11 : -11}
                   y={3.5}
                   textAnchor={port.direction === 'in' ? 'start' : 'end'}
-                  fill="#64748B"
+                  fill="#71717A"
                   fontSize="8.8"
                   fontWeight="600"
                   style={{ fontFamily: 'var(--font-mono)' }}
