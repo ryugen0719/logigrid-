@@ -11,7 +11,6 @@ import type {
   GateType,
   GroupColor,
   PortRef,
-  ViewportState,
   WireStyle,
 } from '../types/circuit';
 import {
@@ -30,91 +29,9 @@ export function generateId(prefix: string): string {
     .slice(2, 6)}`;
 }
 
-export const WORLD_BOUNDS = {
-  minX: -1200,
-  maxX: 2800,
-  minY: -800,
-  maxY: 2000,
-} as const;
-
-export const WORLD_WIDTH = WORLD_BOUNDS.maxX - WORLD_BOUNDS.minX;
-export const WORLD_HEIGHT = WORLD_BOUNDS.maxY - WORLD_BOUNDS.minY;
-
 export function snapValue(val: number, snap: boolean): number {
   if (!snap) return Math.round(val);
   return Math.round(val / GRID_SIZE) * GRID_SIZE;
-}
-
-export function clampNodePosition(
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-): { x: number; y: number } {
-  const maxX = Math.max(WORLD_BOUNDS.minX, WORLD_BOUNDS.maxX - width);
-  const maxY = Math.max(WORLD_BOUNDS.minY, WORLD_BOUNDS.maxY - height);
-  return {
-    x: Math.max(WORLD_BOUNDS.minX, Math.min(maxX, x)),
-    y: Math.max(WORLD_BOUNDS.minY, Math.min(maxY, y)),
-  };
-}
-
-export function clampGroupRect(rect: {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}): { x: number; y: number; width: number; height: number } {
-  const width = Math.max(120, Math.min(WORLD_WIDTH, Math.round(rect.width)));
-  const height = Math.max(100, Math.min(WORLD_HEIGHT, Math.round(rect.height)));
-  const maxX = Math.max(WORLD_BOUNDS.minX, WORLD_BOUNDS.maxX - width);
-  const maxY = Math.max(WORLD_BOUNDS.minY, WORLD_BOUNDS.maxY - height);
-  return {
-    x: Math.max(WORLD_BOUNDS.minX, Math.min(maxX, Math.round(rect.x))),
-    y: Math.max(WORLD_BOUNDS.minY, Math.min(maxY, Math.round(rect.y))),
-    width,
-    height,
-  };
-}
-
-export function clampViewport(
-  viewport: ViewportState,
-  canvasSize: { width: number; height: number },
-): ViewportState {
-  const zoom = Math.max(0.25, Math.min(2.2, viewport.zoom));
-  const width = Math.max(1, canvasSize.width);
-  const height = Math.max(1, canvasSize.height);
-  const margin = 120;
-
-  const worldLeft = WORLD_BOUNDS.minX - margin;
-  const worldRight = WORLD_BOUNDS.maxX + margin;
-  const worldTop = WORLD_BOUNDS.minY - margin;
-  const worldBottom = WORLD_BOUNDS.maxY + margin;
-
-  const visibleW = width / zoom;
-  const visibleH = height / zoom;
-
-  let nextX = viewport.x;
-  if (visibleW >= worldRight - worldLeft) {
-    const worldCenterX = (WORLD_BOUNDS.minX + WORLD_BOUNDS.maxX) / 2;
-    nextX = width / 2 - worldCenterX * zoom;
-  } else {
-    const vx1 = -viewport.x / zoom;
-    const clampedVx1 = Math.max(worldLeft, Math.min(worldRight - visibleW, vx1));
-    nextX = -clampedVx1 * zoom;
-  }
-
-  let nextY = viewport.y;
-  if (visibleH >= worldBottom - worldTop) {
-    const worldCenterY = (WORLD_BOUNDS.minY + WORLD_BOUNDS.maxY) / 2;
-    nextY = height / 2 - worldCenterY * zoom;
-  } else {
-    const vy1 = -viewport.y / zoom;
-    const clampedVy1 = Math.max(worldTop, Math.min(worldBottom - visibleH, vy1));
-    nextY = -clampedVy1 * zoom;
-  }
-
-  return { x: nextX, y: nextY, zoom };
 }
 
 export function cloneNode(node: CircuitNode): CircuitNode {
@@ -151,17 +68,11 @@ export function createNode(
   label?: string,
 ): CircuitNode {
   const def = GATE_DEFINITIONS[type];
-  const clamped = clampNodePosition(
-    snapValue(x - def.width / 2, snap),
-    snapValue(y - def.height / 2, snap),
-    def.width,
-    def.height,
-  );
   return {
     id: generateId('node'),
     type,
-    x: clamped.x,
-    y: clamped.y,
+    x: snapValue(x - def.width / 2, snap),
+    y: snapValue(y - def.height / 2, snap),
     ...(type === 'INPUT' ? { value: 0 as const } : {}),
     ...(label ? { label } : {}),
   };
@@ -420,20 +331,13 @@ export function pasteFromClipboard(
   const idMap = new Map<string, string>();
   const newNodes: CircuitNode[] = clipboard.nodes.map((n) => {
     const cloned = cloneNode(n);
-    const def = getNodeDefinition(cloned);
     const newId = generateId('node');
     idMap.set(n.id, newId);
-    const clamped = clampNodePosition(
-      snapValue(cloned.x + dx, snap),
-      snapValue(cloned.y + dy, snap),
-      def.width,
-      def.height,
-    );
     return {
       ...cloned,
       id: newId,
-      x: clamped.x,
-      y: clamped.y,
+      x: snapValue(cloned.x + dx, snap),
+      y: snapValue(cloned.y + dy, snap),
     };
   });
 
@@ -526,20 +430,14 @@ export function createGroupForNodes(
   if (!bounds) return null;
 
   const snap = options?.snap ?? false;
-  const clamped = clampGroupRect({
-    x: snapValue(bounds.x, snap),
-    y: snapValue(bounds.y, snap),
-    width: bounds.width,
-    height: bounds.height,
-  });
   return {
     id: generateId('group'),
     title: options?.title?.trim() || '機能エリア',
     memo: options?.memo ?? '',
-    x: clamped.x,
-    y: clamped.y,
-    width: clamped.width,
-    height: clamped.height,
+    x: snapValue(bounds.x, snap),
+    y: snapValue(bounds.y, snap),
+    width: Math.max(120, Math.round(bounds.width)),
+    height: Math.max(100, Math.round(bounds.height)),
     color: options?.color ?? 'sky',
   };
 }
@@ -552,20 +450,14 @@ export function createEmptyGroupAt(
 ): CircuitGroup {
   const width = 320;
   const height = 220;
-  const clamped = clampGroupRect({
-    x: snapValue(worldX - width / 2, snap),
-    y: snapValue(worldY - height / 2, snap),
-    width,
-    height,
-  });
   return {
     id: generateId('group'),
     title: options?.title?.trim() || '機能エリア',
     memo: options?.memo ?? '',
-    x: clamped.x,
-    y: clamped.y,
-    width: clamped.width,
-    height: clamped.height,
+    x: snapValue(worldX - width / 2, snap),
+    y: snapValue(worldY - height / 2, snap),
+    width,
+    height,
     color: options?.color ?? 'sky',
   };
 }
@@ -578,18 +470,12 @@ export function fitGroupToNodes(
   const inside = getNodesInsideGroup(group, nodes);
   const bounds = computeNodesBoundingRect(inside);
   if (!bounds) return group;
-  const clamped = clampGroupRect({
-    x: snapValue(bounds.x, snap),
-    y: snapValue(bounds.y, snap),
-    width: bounds.width,
-    height: bounds.height,
-  });
   return {
     ...group,
-    x: clamped.x,
-    y: clamped.y,
-    width: clamped.width,
-    height: clamped.height,
+    x: snapValue(bounds.x, snap),
+    y: snapValue(bounds.y, snap),
+    width: Math.max(120, Math.round(bounds.width)),
+    height: Math.max(100, Math.round(bounds.height)),
   };
 }
 
@@ -927,17 +813,11 @@ export function bundleNodesIntoCustomBlock(
   const customDef = getNodeDefinition(tempNodeForMeasure);
   const customId = generateId('custom');
 
-  const clampedCustom = clampNodePosition(
-    snapValue(origCenterX - customDef.width / 2, snap),
-    snapValue(origCenterY - customDef.height / 2, snap),
-    customDef.width,
-    customDef.height,
-  );
   const customNode: CircuitNode = {
     id: customId,
     type: 'CUSTOM',
-    x: clampedCustom.x,
-    y: clampedCustom.y,
+    x: snapValue(origCenterX - customDef.width / 2, snap),
+    y: snapValue(origCenterY - customDef.height / 2, snap),
     custom: customData,
   };
 
@@ -979,20 +859,13 @@ export function unpackCustomBlock(
   const idMap = new Map<string, string>();
   const unpackedNodes: CircuitNode[] = customNode.custom.nodes.map((inner) => {
     const cloned = cloneNode(inner);
-    const innerDef = getNodeDefinition(cloned);
     const newId = generateId('node');
     idMap.set(inner.id, newId);
-    const clamped = clampNodePosition(
-      snapValue(blockCenterX + cloned.x, snap),
-      snapValue(blockCenterY + cloned.y, snap),
-      innerDef.width,
-      innerDef.height,
-    );
     return {
       ...cloned,
       id: newId,
-      x: clamped.x,
-      y: clamped.y,
+      x: snapValue(blockCenterX + cloned.x, snap),
+      y: snapValue(blockCenterY + cloned.y, snap),
     };
   });
 
@@ -1766,17 +1639,11 @@ export function instantiateCustomBlockNode(
     custom: clonedBlock,
   };
   const def = getNodeDefinition(temp);
-  const clamped = clampNodePosition(
-    snapValue(worldX - def.width / 2, snap),
-    snapValue(worldY - def.height / 2, snap),
-    def.width,
-    def.height,
-  );
   return {
     id: generateId('custom'),
     type: 'CUSTOM',
-    x: clamped.x,
-    y: clamped.y,
+    x: snapValue(worldX - def.width / 2, snap),
+    y: snapValue(worldY - def.height / 2, snap),
     custom: clonedBlock,
   };
 }

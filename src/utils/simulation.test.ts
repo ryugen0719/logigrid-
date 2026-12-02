@@ -15,13 +15,12 @@ import {
   buildStraightPath,
   buildWirePath,
   bundleNodesIntoCustomBlock,
-  clampGroupRect,
-  clampNodePosition,
-  clampViewport,
   computeCircuitMetrics,
   connectPorts,
   copySelectionToClipboard,
+  createEmptyGroupAt,
   createGroupForNodes,
+  createNode,
   deleteNodesAndWires,
   evaluateWirePoint,
   fitGroupToNodes,
@@ -35,7 +34,6 @@ import {
   serializeCircuitJson,
   unpackCustomBlock,
   validateConnection,
-  WORLD_BOUNDS,
 } from './circuitOps';
 import { createStarterCircuits } from './storage';
 import type {
@@ -836,7 +834,7 @@ test('straight wire routing, node alignment, custom IC instantiation, and circui
   assert.equal(metrics.expandedGateCount, 2);
 });
 
-test('all gate definitions, custom blocks, and starter circuits align strictly to 20px grid and obey WORLD_BOUNDS', () => {
+test('all gate definitions, custom blocks, and starter circuits align strictly to 20px grid on infinite canvas', () => {
   for (const type of GATE_ORDER) {
     const def = GATE_DEFINITIONS[type];
     assert.equal(def.width % GRID_SIZE, 0, `${type} width (${def.width}) must be multiple of ${GRID_SIZE}`);
@@ -881,31 +879,26 @@ test('all gate definitions, custom blocks, and starter circuits align strictly t
     assert.equal(p.dy % GRID_SIZE, 0);
   }
 
-  // Every starter circuit node sits on exact 20px grid inside WORLD_BOUNDS
+  // Every starter circuit node sits on exact 20px grid
   for (const doc of createStarterCircuits()) {
     for (const node of doc.nodes) {
       assert.equal(node.x % GRID_SIZE, 0, `${doc.id}:${node.id} x=${node.x}`);
       assert.equal(node.y % GRID_SIZE, 0, `${doc.id}:${node.id} y=${node.y}`);
-      assert.ok(node.x >= WORLD_BOUNDS.minX && node.x <= WORLD_BOUNDS.maxX);
-      assert.ok(node.y >= WORLD_BOUNDS.minY && node.y <= WORLD_BOUNDS.maxY);
     }
   }
 
-  // World bounds clamping prevents runaway node, group, and viewport positions
-  const clampedNode = clampNodePosition(999999, -999999, 120, 80);
-  assert.equal(clampedNode.x, WORLD_BOUNDS.maxX - 120);
-  assert.equal(clampedNode.y, WORLD_BOUNDS.minY);
+  // Infinite canvas allows unbounded node and group coordinates far outside legacy bounds
+  const farNegative = createNode('AND', -8400, -5200, true);
+  assert.equal(Math.abs(farNegative.x % GRID_SIZE), 0);
+  assert.equal(Math.abs(farNegative.y % GRID_SIZE), 0);
+  assert.ok(farNegative.x < -8000, 'far negative X should not be clamped');
+  assert.ok(farNegative.y < -5000, 'far negative Y should not be clamped');
 
-  const clampedGroup = clampGroupRect({ x: -50000, y: 50000, width: 300, height: 200 });
-  assert.equal(clampedGroup.x, WORLD_BOUNDS.minX);
-  assert.equal(clampedGroup.y, WORLD_BOUNDS.maxY - 200);
-
-  const clampedFarVp = clampViewport({ x: -999999, y: 999999, zoom: 1 }, { width: 1200, height: 800 });
-  const visibleLeft = -clampedFarVp.x / clampedFarVp.zoom;
-  const visibleTop = -clampedFarVp.y / clampedFarVp.zoom;
-  assert.ok(visibleLeft <= WORLD_BOUNDS.maxX + 120);
-  assert.ok(visibleTop >= WORLD_BOUNDS.minY - 120);
+  const farPositiveGroup = createEmptyGroupAt(12000, 9600, true);
+  assert.ok(farPositiveGroup.x > 11000, 'far positive group X should not be clamped');
+  assert.ok(farPositiveGroup.y > 9000, 'far positive group Y should not be clamped');
 });
+
 
 
 

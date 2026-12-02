@@ -63,7 +63,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   animateSignals: true,
   showPortLabels: true,
   wireStyle: 'bezier',
-  showMinimap: true,
+  showMinimap: false,
+  theme: 'dark',
 };
 
 function getBrowserStorage(): StorageLike | null {
@@ -1131,10 +1132,18 @@ export function loadSettings(
     const rawStyle = parsed.wireStyle;
     const wireStyle: AppSettings['wireStyle'] =
       rawStyle === 'straight' || rawStyle === 'orthogonal' ? 'straight' : 'bezier';
+    const theme: AppSettings['theme'] =
+      parsed.theme === 'light' ? 'light' : 'dark';
+    const showMinimap =
+      typeof parsed.showMinimap === 'boolean'
+        ? parsed.showMinimap
+        : DEFAULT_SETTINGS.showMinimap;
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
       wireStyle,
+      theme,
+      showMinimap,
     };
   } catch {
     return DEFAULT_SETTINGS;

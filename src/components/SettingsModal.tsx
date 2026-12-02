@@ -1,6 +1,6 @@
-import { RotateCcw, Trash2, X } from 'lucide-react';
-import SquishSwitch from '@/components/SquishSwitch';
-import type { AppSettings } from '../types/circuit';
+import { useEffect } from 'react';
+import { Moon, RotateCcw, Sun, Trash2, X } from 'lucide-react';
+import type { AppSettings, ThemeMode, WireStyle } from '../types/circuit';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -19,104 +19,152 @@ export function SettingsModal({
   onClearCanvas,
   onRestoreSamples,
 }: SettingsModalProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
-  const ToggleRow = ({
-    id,
-    label,
-    description,
-    checked,
-    onChange,
-  }: {
-    id: string;
-    label: string;
-    description: string;
-    checked: boolean;
-    onChange: (val: boolean) => void;
-  }) => (
-    <div className="flex items-center justify-between gap-4 py-3">
-      <div className="min-w-0">
-        <label htmlFor={id} className="block text-sm font-medium text-zinc-100">
-          {label}
-        </label>
-        <p className="text-xs text-zinc-500 mt-0.5">{description}</p>
-      </div>
-      <div className="shrink-0">
-        <SquishSwitch
-          id={id}
-          checked={checked}
-          onChange={onChange}
-          width={48}
-          height={26}
-          radius={13}
-          trackColor="#2E2E34"
-          trackOnColor="#F59E0B"
-          thumbColor="#D4D4D8"
-          thumbOnColor="#18181B"
-          speed={62}
-          stretch={38}
-          ariaLabel={label}
-        />
-      </div>
-    </div>
-  );
+  const toggle = (
+    key: 'snapToGrid' | 'animateSignals' | 'showPortLabels' | 'showMinimap',
+  ) => {
+    onUpdateSettings({ ...settings, [key]: !settings[key] });
+  };
+
+  const setWireStyle = (wireStyle: WireStyle) => {
+    onUpdateSettings({ ...settings, wireStyle });
+  };
+
+  const setTheme = (theme: ThemeMode) => {
+    onUpdateSettings({ ...settings, theme });
+  };
+
+  const toggleItems: {
+    key: 'snapToGrid' | 'animateSignals' | 'showPortLabels' | 'showMinimap';
+    title: string;
+    desc: string;
+  }[] = [
+    {
+      key: 'snapToGrid',
+      title: 'グリッドに吸着',
+      desc: '部品を動かしたときに方眼へきれいに揃えます',
+    },
+    {
+      key: 'animateSignals',
+      title: '信号フローアニメーション',
+      desc: '信号が 1 の配線に流れを表示します',
+    },
+    {
+      key: 'showPortLabels',
+      title: '端子名を表示 (A / B / Y)',
+      desc: 'ゲートの入力・出力ラベルを常時表示します',
+    },
+    {
+      key: 'showMinimap',
+      title: '全体マップを表示',
+      desc: 'キャンバスの左下に回路全体のナビゲーションマップを表示します',
+    },
+  ];
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-[var(--scrim)] flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
       onClick={onClose}
-      data-testid="settings-modal"
     >
       <div
-        className="w-full sm:max-w-md max-h-[88vh] surface-floating border border-[#27272A] rounded-t-2xl sm:rounded-xl flex flex-col overflow-hidden"
+        className="w-full sm:max-w-md max-h-[88vh] surface-floating border border-[var(--border-subtle)] rounded-t-2xl sm:rounded-xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-3.5 border-b border-[#27272A] flex items-center justify-between gap-4 shrink-0">
-          <h2 id="settings-modal-title" className="text-[15px] font-semibold text-zinc-100">
-            設定
+        <div className="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
+          <h2
+            id="settings-modal-title"
+            className="text-[15px] font-semibold text-[var(--text-primary)]"
+          >
+            表示・キャンバス設定
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="h-8 w-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] transition-colors cursor-pointer"
+            className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="px-5 py-4 overflow-y-auto space-y-5">
-          {/* Tier 1: Wire routing style */}
+        <div className="p-5 overflow-y-auto space-y-5">
+          {/* Theme selector */}
           <div className="space-y-2">
-            <div className="text-xs font-semibold text-zinc-200">配線スタイル</div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="text-xs font-medium text-[var(--text-primary)]">外観テーマ</div>
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[var(--surface-recessed)] border border-[var(--border-subtle)]">
+              <button
+                type="button"
+                data-testid="theme-dark-btn"
+                onClick={() => setTheme('dark')}
+                aria-pressed={settings.theme === 'dark'}
+                className={`h-8 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  settings.theme === 'dark'
+                    ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs border border-[var(--border-strong)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
+                }`}
+              >
+                <Moon className="w-3.5 h-3.5" />
+                <span>ダーク</span>
+              </button>
+              <button
+                type="button"
+                data-testid="theme-light-btn"
+                onClick={() => setTheme('light')}
+                aria-pressed={settings.theme === 'light'}
+                className={`h-8 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  settings.theme === 'light'
+                    ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs border border-[var(--border-strong)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
+                }`}
+              >
+                <Sun className="w-3.5 h-3.5" />
+                <span>ライト</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Wire Style Selector */}
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-[var(--text-primary)]">配線スタイル</div>
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[var(--surface-recessed)] border border-[var(--border-subtle)]">
               <button
                 type="button"
                 data-testid="wire-style-bezier"
-                onClick={() =>
-                  onUpdateSettings({ ...settings, wireStyle: 'bezier' })
-                }
-                className={`h-9 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
+                onClick={() => setWireStyle('bezier')}
+                aria-pressed={settings.wireStyle === 'bezier'}
+                className={`h-8 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                   settings.wireStyle === 'bezier'
-                    ? 'bg-[#F4F4F5] border-[#F4F4F5] text-zinc-950 font-semibold'
-                    : 'bg-[#121215] border-[#27272A] text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs border border-[var(--border-strong)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
                 }`}
               >
-                滑らか (ベジェ曲線)
+                なめらか曲線
               </button>
               <button
                 type="button"
                 data-testid="wire-style-straight"
-                onClick={() =>
-                  onUpdateSettings({ ...settings, wireStyle: 'straight' })
-                }
-                className={`h-9 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
+                onClick={() => setWireStyle('straight')}
+                aria-pressed={settings.wireStyle === 'straight'}
+                className={`h-8 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                   settings.wireStyle === 'straight'
-                    ? 'bg-[#F4F4F5] border-[#F4F4F5] text-zinc-950 font-semibold'
-                    : 'bg-[#121215] border-[#27272A] text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs border border-[var(--border-strong)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
                 }`}
               >
                 直線
@@ -124,69 +172,72 @@ export function SettingsModal({
             </div>
           </div>
 
-          {/* Tier 2: Preferences */}
-          <div className="divide-y divide-[#232327] border-y border-[#27272A]">
-            <ToggleRow
-              id="setting-snap"
-              label="グリッドに合わせる"
-              description="部品を20pxグリッドに沿って整列します"
-              checked={settings.snapToGrid}
-              onChange={(snapToGrid) =>
-                onUpdateSettings({ ...settings, snapToGrid })
-              }
-            />
-            <ToggleRow
-              id="setting-minimap"
-              label="全体マップを表示"
-              description="大規模回路の全体俯瞰とジャンプ移動用マップを表示します"
-              checked={settings.showMinimap}
-              onChange={(showMinimap) =>
-                onUpdateSettings({ ...settings, showMinimap })
-              }
-            />
-            <ToggleRow
-              id="setting-animate"
-              label="信号の流れをアニメーション"
-              description="値が 1 の配線に信号の進行アニメーションを表示します"
-              checked={settings.animateSignals}
-              onChange={(animateSignals) =>
-                onUpdateSettings({ ...settings, animateSignals })
-              }
-            />
-            <ToggleRow
-              id="setting-labels"
-              label="端子名 (A / B / Y) を表示"
-              description="各部品の入出力ポートの横に端子記号を表示します"
-              checked={settings.showPortLabels}
-              onChange={(showPortLabels) =>
-                onUpdateSettings({ ...settings, showPortLabels })
-              }
-            />
+          {/* Toggles */}
+          <div className="divide-y divide-[var(--border-divider)] border-y border-[var(--border-subtle)]">
+            {toggleItems.map((item) => {
+              const checked = settings[item.key];
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  data-testid={`setting-toggle-${item.key}`}
+                  onClick={() => toggle(item.key)}
+                  role="switch"
+                  aria-checked={checked}
+                  className="w-full py-3 text-left flex items-center justify-between gap-4 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-medium text-[var(--text-primary)]">
+                      {item.title}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
+                      {item.desc}
+                    </div>
+                  </div>
+                  <span
+                    className={`w-9 h-5 rounded-full relative transition-colors shrink-0 ${
+                      checked
+                        ? 'bg-[var(--btn-primary-bg)]'
+                        : 'bg-[var(--border-strong)]'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full transition-transform ${
+                        checked
+                          ? 'translate-x-4 bg-[var(--btn-primary-text)]'
+                          : 'translate-x-0 bg-[var(--surface-panel)]'
+                      }`}
+                    />
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Tier 3: Canvas Reset Actions */}
-          <div className="flex flex-col sm:flex-row gap-2">
+          {/* Secondary Maintenance Actions */}
+          <div className="space-y-2">
             <button
               type="button"
               onClick={() => {
                 onRestoreSamples();
                 onClose();
               }}
-              className="flex-1 h-9 px-3 rounded-md bg-[#232327] hover:bg-[#2C2C32] border border-[#323238] text-xs font-medium text-zinc-200 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+              className="w-full h-9 px-3 rounded-md bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5 text-zinc-400" />
-              <span>サンプル回路を追加</span>
+              <RotateCcw className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+              サンプル回路を再追加
             </button>
+
             <button
               type="button"
               onClick={() => {
                 onClearCanvas();
                 onClose();
               }}
-              className="flex-1 h-9 px-3 rounded-md bg-transparent hover:bg-red-500/12 border border-[#2E2E33] hover:border-red-500/35 text-xs font-medium text-zinc-300 hover:text-red-300 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+              className="w-full h-9 px-3 rounded-md bg-transparent hover:bg-[var(--danger-bg)] border border-[var(--border-subtle)] hover:border-[var(--danger-border)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--danger-text)] flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>キャンバスをクリア</span>
+              現在のキャンバスを空にする
             </button>
           </div>
         </div>

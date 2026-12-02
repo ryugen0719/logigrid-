@@ -17,27 +17,24 @@ import type {
   CircuitNode,
   CircuitWire,
   GateType,
-  GroupColor,
   PendingConnection,
   PortRef,
   SimulationResult,
+  ThemeMode,
   ViewportState,
   WireStyle,
 } from '../types/circuit';
+import SquishSwitch from '@/components/SquishSwitch';
+import WarmTooltip, { WarmTooltipGroup } from '@/components/WarmTooltip';
 import { GATE_DEFINITIONS, getNodeDefinition, GRID_SIZE } from '../utils/gates';
 import {
   buildWirePath,
-  clampGroupRect,
-  clampNodePosition,
-  clampViewport,
   evaluateWirePoint,
   getNodesInsideGroup,
   getPortWorldPosition,
   snapValue,
-  WORLD_BOUNDS,
-  WORLD_HEIGHT,
-  WORLD_WIDTH,
 } from '../utils/circuitOps';
+import { CANVAS_THEMES } from '../utils/theme';
 import { CircuitMinimap } from './CircuitMinimap';
 import { CircuitNodeView } from './CircuitNodeView';
 
@@ -55,40 +52,6 @@ export interface ContextMenuTarget {
   isCustomNode?: boolean;
 }
 
-const GROUP_COLOR_TOKENS: Record<
-  GroupColor,
-  { fill: string; headerFill: string; stroke: string; activeStroke: string; text: string }
-> = {
-  sky: {
-    fill: 'rgba(96, 165, 250, 0.04)',
-    headerFill: 'rgba(96, 165, 250, 0.10)',
-    stroke: 'rgba(96, 165, 250, 0.28)',
-    activeStroke: '#60A5FA',
-    text: '#BFDBFE',
-  },
-  emerald: {
-    fill: 'rgba(134, 239, 172, 0.035)',
-    headerFill: 'rgba(134, 239, 172, 0.09)',
-    stroke: 'rgba(134, 239, 172, 0.26)',
-    activeStroke: '#86EFAC',
-    text: '#BBF7D0',
-  },
-  amber: {
-    fill: 'rgba(245, 158, 11, 0.045)',
-    headerFill: 'rgba(245, 158, 11, 0.11)',
-    stroke: 'rgba(245, 158, 11, 0.30)',
-    activeStroke: '#F59E0B',
-    text: '#FDE68A',
-  },
-  violet: {
-    fill: 'rgba(244, 244, 245, 0.035)',
-    headerFill: 'rgba(244, 244, 245, 0.08)',
-    stroke: 'rgba(244, 244, 245, 0.24)',
-    activeStroke: '#D4D4D8',
-    text: '#E4E4E7',
-  },
-};
-
 interface CircuitCanvasProps {
   nodes: CircuitNode[];
   wires: CircuitWire[];
@@ -101,6 +64,7 @@ interface CircuitCanvasProps {
   showPortLabels: boolean;
   wireStyle: WireStyle;
   showMinimap: boolean;
+  theme: ThemeMode;
   clockLevel: 0 | 1;
   clockRunning: boolean;
   clockHz: number;
@@ -243,6 +207,7 @@ export function CircuitCanvas({
   showPortLabels,
   wireStyle,
   showMinimap,
+  theme,
   clockLevel,
   clockRunning,
   clockHz,
@@ -682,20 +647,15 @@ export function CircuitCanvas({
       if (!rect) return;
 
       const scale = dist / drag.startDist;
-      const nextZoom = Math.min(2.2, Math.max(0.25, drag.startVp.zoom * scale));
+      const nextZoom = Math.min(2.4, Math.max(0.15, drag.startVp.zoom * scale));
       const worldMidX = (drag.startMidX - rect.left - drag.startVp.x) / drag.startVp.zoom;
       const worldMidY = (drag.startMidY - rect.top - drag.startVp.y) / drag.startVp.zoom;
 
-      onViewportChange(
-        clampViewport(
-          {
-            zoom: nextZoom,
-            x: midX - rect.left - worldMidX * nextZoom,
-            y: midY - rect.top - worldMidY * nextZoom,
-          },
-          canvasSize,
-        ),
-      );
+      onViewportChange({
+        zoom: nextZoom,
+        x: midX - rect.left - worldMidX * nextZoom,
+        y: midY - rect.top - worldMidY * nextZoom,
+      });
       return;
     }
 
@@ -707,16 +667,11 @@ export function CircuitCanvas({
         clearLongPress();
       }
       if (drag.moved) {
-        onViewportChange(
-          clampViewport(
-            {
-              ...viewport,
-              x: drag.startVpX + dx,
-              y: drag.startVpY + dy,
-            },
-            canvasSize,
-          ),
-        );
+        onViewportChange({
+          ...viewport,
+          x: drag.startVpX + dx,
+          y: drag.startVpY + dy,
+        });
       }
       return;
     }
@@ -752,17 +707,10 @@ export function CircuitCanvas({
         const dy = curWorldY - drag.startWorldY;
         const updates = new Map<string, { x: number; y: number }>();
         for (const [id, initPos] of drag.initialPositions.entries()) {
-          const targetNode = nodes.find((n) => n.id === id);
-          const def = targetNode ? getNodeDefinition(targetNode) : { width: 120, height: 80 };
-          updates.set(
-            id,
-            clampNodePosition(
-              snapValue(initPos.x + dx, snapToGrid),
-              snapValue(initPos.y + dy, snapToGrid),
-              def.width,
-              def.height,
-            ),
-          );
+          updates.set(id, {
+            x: snapValue(initPos.x + dx, snapToGrid),
+            y: snapValue(initPos.y + dy, snapToGrid),
+          });
         }
         onMoveNodesPreview(updates);
       }
@@ -783,29 +731,18 @@ export function CircuitCanvas({
         const { x: curWorldX, y: curWorldY } = screenToWorld(e.clientX, e.clientY);
         const dx = curWorldX - drag.startWorldX;
         const dy = curWorldY - drag.startWorldY;
-        const grp = groups.find((g) => g.id === drag.groupId);
-        const clampedGroup = clampGroupRect({
+        const nextPos = {
           x: snapValue(drag.initialGroupPos.x + dx, snapToGrid),
           y: snapValue(drag.initialGroupPos.y + dy, snapToGrid),
-          width: grp?.width ?? 320,
-          height: grp?.height ?? 220,
-        });
-        const nextPos = { x: clampedGroup.x, y: clampedGroup.y };
+        };
         const snappedDx = nextPos.x - drag.initialGroupPos.x;
         const snappedDy = nextPos.y - drag.initialGroupPos.y;
         const nodeUpdates = new Map<string, { x: number; y: number }>();
         for (const [id, initPos] of drag.initialNodePositions.entries()) {
-          const targetNode = nodes.find((n) => n.id === id);
-          const def = targetNode ? getNodeDefinition(targetNode) : { width: 120, height: 80 };
-          nodeUpdates.set(
-            id,
-            clampNodePosition(
-              initPos.x + snappedDx,
-              initPos.y + snappedDy,
-              def.width,
-              def.height,
-            ),
-          );
+          nodeUpdates.set(id, {
+            x: initPos.x + snappedDx,
+            y: initPos.y + snappedDy,
+          });
         }
         onMoveGroupPreview(drag.groupId, nextPos, nodeUpdates);
       }
@@ -824,12 +761,9 @@ export function CircuitCanvas({
         const { x: curWorldX, y: curWorldY } = screenToWorld(e.clientX, e.clientY);
         const dx = curWorldX - drag.startWorldX;
         const dy = curWorldY - drag.startWorldY;
-        const grp = groups.find((g) => g.id === drag.groupId);
-        const maxW = grp ? WORLD_BOUNDS.maxX - grp.x : WORLD_WIDTH;
-        const maxH = grp ? WORLD_BOUNDS.maxY - grp.y : WORLD_HEIGHT;
         const nextSize = {
-          width: Math.min(maxW, Math.max(160, snapValue(drag.initialWidth + dx, snapToGrid))),
-          height: Math.min(maxH, Math.max(120, snapValue(drag.initialHeight + dy, snapToGrid))),
+          width: Math.max(160, snapValue(drag.initialWidth + dx, snapToGrid)),
+          height: Math.max(120, snapValue(drag.initialHeight + dy, snapToGrid)),
         };
         onResizeGroupPreview(drag.groupId, nextSize);
       }
@@ -938,29 +872,18 @@ export function CircuitCanvas({
         const { x: curWorldX, y: curWorldY } = screenToWorld(e.clientX, e.clientY);
         const dx = curWorldX - drag.startWorldX;
         const dy = curWorldY - drag.startWorldY;
-        const grp = groups.find((g) => g.id === drag.groupId);
-        const clampedGroup = clampGroupRect({
+        const nextPos = {
           x: snapValue(drag.initialGroupPos.x + dx, snapToGrid),
           y: snapValue(drag.initialGroupPos.y + dy, snapToGrid),
-          width: grp?.width ?? 320,
-          height: grp?.height ?? 220,
-        });
-        const nextPos = { x: clampedGroup.x, y: clampedGroup.y };
+        };
         const snappedDx = nextPos.x - drag.initialGroupPos.x;
         const snappedDy = nextPos.y - drag.initialGroupPos.y;
         const nodeUpdates = new Map<string, { x: number; y: number }>();
         for (const [id, initPos] of drag.initialNodePositions.entries()) {
-          const targetNode = nodes.find((n) => n.id === id);
-          const def = targetNode ? getNodeDefinition(targetNode) : { width: 120, height: 80 };
-          nodeUpdates.set(
-            id,
-            clampNodePosition(
-              initPos.x + snappedDx,
-              initPos.y + snappedDy,
-              def.width,
-              def.height,
-            ),
-          );
+          nodeUpdates.set(id, {
+            x: initPos.x + snappedDx,
+            y: initPos.y + snappedDy,
+          });
         }
         onMoveGroupCommit(drag.groupId, nextPos, nodeUpdates);
       } else {
@@ -974,12 +897,9 @@ export function CircuitCanvas({
         const { x: curWorldX, y: curWorldY } = screenToWorld(e.clientX, e.clientY);
         const dx = curWorldX - drag.startWorldX;
         const dy = curWorldY - drag.startWorldY;
-        const grp = groups.find((g) => g.id === drag.groupId);
-        const maxW = grp ? WORLD_BOUNDS.maxX - grp.x : WORLD_WIDTH;
-        const maxH = grp ? WORLD_BOUNDS.maxY - grp.y : WORLD_HEIGHT;
         const nextSize = {
-          width: Math.min(maxW, Math.max(160, snapValue(drag.initialWidth + dx, snapToGrid))),
-          height: Math.min(maxH, Math.max(120, snapValue(drag.initialHeight + dy, snapToGrid))),
+          width: Math.max(160, snapValue(drag.initialWidth + dx, snapToGrid)),
+          height: Math.max(120, snapValue(drag.initialHeight + dy, snapToGrid)),
         };
         onResizeGroupCommit(drag.groupId, nextSize);
       } else {
@@ -995,17 +915,10 @@ export function CircuitCanvas({
         const dy = curWorldY - drag.startWorldY;
         const updates = new Map<string, { x: number; y: number }>();
         for (const [id, initPos] of drag.initialPositions.entries()) {
-          const targetNode = nodes.find((n) => n.id === id);
-          const def = targetNode ? getNodeDefinition(targetNode) : { width: 120, height: 80 };
-          updates.set(
-            id,
-            clampNodePosition(
-              snapValue(initPos.x + dx, snapToGrid),
-              snapValue(initPos.y + dy, snapToGrid),
-              def.width,
-              def.height,
-            ),
-          );
+          updates.set(id, {
+            x: snapValue(initPos.x + dx, snapToGrid),
+            y: snapValue(initPos.y + dy, snapToGrid),
+          });
         }
         onMoveNodesCommit(updates);
       } else {
@@ -1109,22 +1022,17 @@ export function CircuitCanvas({
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) return;
     const factor = e.deltaY < 0 ? 1.09 : 0.92;
-    const nextZoom = Math.min(2.2, Math.max(0.25, viewport.zoom * factor));
+    const nextZoom = Math.min(2.4, Math.max(0.15, viewport.zoom * factor));
     const localX = e.clientX - rect.left;
     const localY = e.clientY - rect.top;
     const worldX = (localX - viewport.x) / viewport.zoom;
     const worldY = (localY - viewport.y) / viewport.zoom;
 
-    onViewportChange(
-      clampViewport(
-        {
-          zoom: nextZoom,
-          x: localX - worldX * nextZoom,
-          y: localY - worldY * nextZoom,
-        },
-        canvasSize,
-      ),
-    );
+    onViewportChange({
+      zoom: nextZoom,
+      x: localX - worldX * nextZoom,
+      y: localY - worldY * nextZoom,
+    });
   };
 
   const handleDragOver = (e: React.DragEvent<SVGSVGElement>) => {
@@ -1171,17 +1079,12 @@ export function CircuitCanvas({
     const cy = rect.height / 2;
     const worldX = (cx - viewport.x) / viewport.zoom;
     const worldY = (cy - viewport.y) / viewport.zoom;
-    const nextZoom = Math.min(2.2, Math.max(0.25, viewport.zoom * multiplier));
-    onViewportChange(
-      clampViewport(
-        {
-          zoom: nextZoom,
-          x: cx - worldX * nextZoom,
-          y: cy - worldY * nextZoom,
-        },
-        canvasSize,
-      ),
-    );
+    const nextZoom = Math.min(2.4, Math.max(0.15, viewport.zoom * multiplier));
+    onViewportChange({
+      zoom: nextZoom,
+      x: cx - worldX * nextZoom,
+      y: cy - worldY * nextZoom,
+    });
   };
 
   const hasSequentialNodes = nodes.some(
@@ -1198,8 +1101,31 @@ export function CircuitCanvas({
     dragRef.current.moved &&
     hoveredPort === null;
 
+  const inputNodes = nodes.filter((n) => n.type === 'INPUT');
+  const palette = CANVAS_THEMES[theme];
+  const tip = palette.tooltip;
+
+  const minorStep = GRID_SIZE * viewport.zoom;
+  const majorStep = GRID_SIZE * 5 * viewport.zoom;
+  const showMinorDots = minorStep >= 7;
+  const dotRadius = Math.max(0.75, Math.min(1.35, 0.95 * viewport.zoom));
+  const gridBgStyle: React.CSSProperties = {
+    backgroundColor: palette.canvasBg,
+    backgroundImage: showMinorDots
+      ? `radial-gradient(circle, ${palette.gridDot} ${dotRadius}px, transparent ${dotRadius}px), linear-gradient(to right, ${palette.gridMajor} 1px, transparent 1px), linear-gradient(to bottom, ${palette.gridMajor} 1px, transparent 1px)`
+      : `linear-gradient(to right, ${palette.gridMajor} 1px, transparent 1px), linear-gradient(to bottom, ${palette.gridMajor} 1px, transparent 1px)`,
+    backgroundSize: showMinorDots
+      ? `${minorStep}px ${minorStep}px, ${majorStep}px ${majorStep}px, ${majorStep}px ${majorStep}px`
+      : `${majorStep}px ${majorStep}px, ${majorStep}px ${majorStep}px`,
+    backgroundPosition: `${viewport.x}px ${viewport.y}px`,
+  };
+
   return (
-    <div className="relative flex-1 w-full h-full overflow-hidden bg-[#0B0B0D]">
+    <div
+      data-testid="workspace-grid-infinite"
+      className="relative flex-1 w-full h-full overflow-hidden"
+      style={gridBgStyle}
+    >
       <svg
         ref={svgRef}
         data-testid="circuit-canvas"
@@ -1223,64 +1149,11 @@ export function CircuitCanvas({
           });
         }}
       >
-        <defs>
-          <pattern
-            id="logigrid-dots"
-            width={GRID_SIZE}
-            height={GRID_SIZE}
-            patternUnits="userSpaceOnUse"
-          >
-            <circle cx={0.75} cy={0.75} r={0.95} fill="rgba(255, 255, 255, 0.13)" />
-          </pattern>
-          <pattern
-            id="logigrid-major"
-            width={GRID_SIZE * 5}
-            height={GRID_SIZE * 5}
-            patternUnits="userSpaceOnUse"
-          >
-            <path
-              d={`M ${GRID_SIZE * 5} 0 L 0 0 0 ${GRID_SIZE * 5}`}
-              fill="none"
-              stroke="rgba(255, 255, 255, 0.032)"
-              strokeWidth={1}
-            />
-          </pattern>
-        </defs>
-
         {/* World Space Transform */}
         <g transform={`translate(${viewport.x}, ${viewport.y}) scale(${viewport.zoom})`}>
-          {/* Finite bounded workspace grid */}
-          <g pointerEvents="none" data-testid="workspace-grid-bounds">
-            <rect
-              x={WORLD_BOUNDS.minX}
-              y={WORLD_BOUNDS.minY}
-              width={WORLD_WIDTH}
-              height={WORLD_HEIGHT}
-              rx={12}
-              fill="#111113"
-            />
-            <rect
-              x={WORLD_BOUNDS.minX}
-              y={WORLD_BOUNDS.minY}
-              width={WORLD_WIDTH}
-              height={WORLD_HEIGHT}
-              rx={12}
-              fill="url(#logigrid-major)"
-            />
-            <rect
-              x={WORLD_BOUNDS.minX}
-              y={WORLD_BOUNDS.minY}
-              width={WORLD_WIDTH}
-              height={WORLD_HEIGHT}
-              rx={12}
-              fill="url(#logigrid-dots)"
-              stroke="#27272A"
-              strokeWidth={1.5}
-            />
-          </g>
           {/* Group Memo Frames layer (behind wires and nodes) */}
           {groups.map((group) => {
-            const tokens = GROUP_COLOR_TOKENS[group.color] ?? GROUP_COLOR_TOKENS.sky;
+            const tokens = palette.groupTokens[group.color] ?? palette.groupTokens.sky;
             const isSelected = selectedGroupId === group.id;
             const strokeColor = isSelected ? tokens.activeStroke : tokens.stroke;
             const memoPreview = group.memo.trim()
@@ -1356,7 +1229,7 @@ export function CircuitCanvas({
                   <text
                     x={12}
                     y={49}
-                    fill="rgba(212, 212, 216, 0.78)"
+                    fill={palette.groupMemoText}
                     fontSize="11"
                     pointerEvents="none"
                   >
@@ -1451,10 +1324,10 @@ export function CircuitCanvas({
                   <path
                     d={path}
                     fill="none"
-                    stroke="#60A5FA"
+                    stroke={palette.wireSelected}
                     strokeWidth={7}
                     strokeLinecap="round"
-                    opacity={0.35}
+                    opacity={0.32}
                     pointerEvents="none"
                   />
                 )}
@@ -1463,7 +1336,13 @@ export function CircuitCanvas({
                 <path
                   d={path}
                   fill="none"
-                  stroke={isSelected ? '#60A5FA' : val === 1 ? '#F59E0B' : '#52525B'}
+                  stroke={
+                    isSelected
+                      ? palette.wireSelected
+                      : val === 1
+                        ? palette.signalHigh
+                        : palette.wireLow
+                  }
                   strokeWidth={val === 1 ? 3 : 2.25}
                   strokeLinecap="round"
                   pointerEvents="none"
@@ -1474,7 +1353,7 @@ export function CircuitCanvas({
                   <path
                     d={path}
                     fill="none"
-                    stroke="#FDE68A"
+                    stroke={palette.signalHighPulse}
                     strokeWidth={2.1}
                     strokeDasharray="6 18"
                     strokeLinecap="round"
@@ -1523,11 +1402,11 @@ export function CircuitCanvas({
                       <circle r={18} fill="transparent" />
                       <circle
                         r={9.5}
-                        fill="#18181B"
-                        stroke="#60A5FA"
+                        fill={palette.wireHandleFill}
+                        stroke={palette.wireSelected}
                         strokeWidth={2}
                       />
-                      <circle r={3.5} fill="#60A5FA" />
+                      <circle r={3.5} fill={palette.wireSelected} />
                     </g>
 
                     {/* Midpoint delete handle */}
@@ -1545,13 +1424,13 @@ export function CircuitCanvas({
                       <circle r={18} fill="transparent" />
                       <circle
                         r={12}
-                        fill="#18181B"
-                        stroke="#EF4444"
+                        fill={palette.wireHandleFill}
+                        stroke={palette.wirePeel}
                         strokeWidth={1.75}
                       />
                       <path
                         d="M -4 -4 L 4 4 M 4 -4 L -4 4"
-                        stroke="#FCA5A5"
+                        stroke={palette.wirePeelText}
                         strokeWidth={2}
                         strokeLinecap="round"
                       />
@@ -1585,11 +1464,11 @@ export function CircuitCanvas({
                       <circle r={18} fill="transparent" />
                       <circle
                         r={9.5}
-                        fill="#18181B"
-                        stroke="#60A5FA"
+                        fill={palette.wireHandleFill}
+                        stroke={palette.wireSelected}
                         strokeWidth={2}
                       />
-                      <circle r={3.5} fill="#60A5FA" />
+                      <circle r={3.5} fill={palette.wireSelected} />
                     </g>
                   </g>
                 )}
@@ -1619,8 +1498,8 @@ export function CircuitCanvas({
                       )
                 }
                 fill="none"
-                stroke={isPeelingToDelete ? '#EF4444' : '#60A5FA'}
-                strokeWidth={2.5}
+                stroke={isPeelingToDelete ? palette.wirePeel : palette.wirePreview}
+                strokeWidth={2.4}
                 strokeDasharray="6 5"
                 strokeLinecap="round"
               />
@@ -1628,13 +1507,13 @@ export function CircuitCanvas({
                 <g transform={`translate(${wirePreviewEnd.x}, ${wirePreviewEnd.y})`}>
                   <circle
                     r={9}
-                    fill="#18181B"
-                    stroke="#EF4444"
+                    fill={palette.wireHandleFill}
+                    stroke={palette.wirePeel}
                     strokeWidth={1.75}
                   />
                   <path
                     d="M -3.5 -3.5 L 3.5 3.5 M 3.5 -3.5 L -3.5 3.5"
-                    stroke="#FCA5A5"
+                    stroke={palette.wirePeelText}
                     strokeWidth={1.8}
                     strokeLinecap="round"
                   />
@@ -1655,7 +1534,9 @@ export function CircuitCanvas({
               zoom={viewport.zoom}
               pendingPort={activePreviewSource}
               hoveredPort={hoveredPort}
+              wireTipWorld={wirePreviewEnd ?? pendingStartPos}
               showPortLabels={showPortLabels}
+              theme={theme}
               onNodePointerDown={handleNodePointerDown}
               onNodeContextMenu={(e, targetNode) => {
                 e.preventDefault();
@@ -1682,8 +1563,8 @@ export function CircuitCanvas({
               y={marqueeRect.y}
               width={marqueeRect.width}
               height={marqueeRect.height}
-              fill="rgba(59, 130, 246, 0.10)"
-              stroke="#60A5FA"
+              fill={palette.marqueeFill}
+              stroke={palette.marqueeStroke}
               strokeWidth={1.5 / viewport.zoom}
               strokeDasharray="4 3"
               pointerEvents="none"
@@ -1695,12 +1576,12 @@ export function CircuitCanvas({
       {/* Empty Canvas Beginner Guide */}
       {nodes.length === 0 && groups.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 z-10">
-          <div className="pointer-events-auto max-w-sm w-full surface-floating border border-[#27272A] rounded-xl p-5 text-center space-y-4">
+          <div className="pointer-events-auto max-w-sm w-full surface-floating border border-[var(--border-subtle)] rounded-xl p-5 text-center space-y-4">
             <div className="space-y-1.5">
-              <h2 className="text-sm font-semibold text-zinc-100">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
                 回路を組み立ててみましょう
               </h2>
-              <p className="text-xs text-zinc-400 leading-relaxed">
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                 下のパレットから部品をタップして配置し、端子（○）同士をつなぐとすぐに計算が始まります。
               </p>
             </div>
@@ -1708,7 +1589,7 @@ export function CircuitCanvas({
               <button
                 type="button"
                 onClick={onCreateStarterAndCircuit}
-                className="h-9 px-4 rounded-md bg-[#F4F4F5] hover:bg-white text-xs font-semibold text-zinc-950 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                className="h-9 px-4 rounded-md bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-xs font-semibold text-[var(--btn-primary-text)] flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>基本のAND回路を置く</span>
@@ -1716,9 +1597,9 @@ export function CircuitCanvas({
               <button
                 type="button"
                 onClick={onOpenHelp}
-                className="h-9 px-4 rounded-md bg-[#232327] hover:bg-[#2C2C32] border border-[#323238] text-xs font-medium text-zinc-200 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                className="h-9 px-4 rounded-md bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <HelpCircle className="w-3.5 h-3.5 text-zinc-400" />
+                <HelpCircle className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
                 <span>使い方を見る</span>
               </button>
             </div>
@@ -1728,8 +1609,8 @@ export function CircuitCanvas({
 
       {/* Tap-to-Wire / Tap-to-Rewire Guidance */}
       {pendingConnection && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 surface-floating border border-[#3B82F6]/50 rounded-lg px-3.5 py-2 max-w-[calc(100vw-24px)]">
-          <span className="text-xs font-medium text-zinc-100 truncate">
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 surface-floating border border-[var(--border-strong)] rounded-lg px-3.5 py-2 max-w-[calc(100vw-24px)]">
+          <span className="text-xs font-medium text-[var(--text-primary)] truncate">
             {pendingConnection.replacingWireId
               ? 'つなぎ変え先の部品または端子（○）をタップ'
               : 'つなぎたい部品または端子（○）をタップ'}
@@ -1742,7 +1623,7 @@ export function CircuitCanvas({
               setHoveredPort(null);
             }}
             aria-label="配線をキャンセル"
-            className="h-7 px-2 rounded-md text-xs font-medium text-zinc-300 hover:text-white hover:bg-[#27272A] flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="h-7 px-2 rounded-md text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
             やめる
@@ -1752,178 +1633,323 @@ export function CircuitCanvas({
 
       {/* Cycle / Oscillation subtle notice */}
       {simulation.hasCycle && !pendingConnection && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 surface-floating border border-amber-500/40 rounded-lg px-3.5 py-2 text-xs text-amber-300 whitespace-nowrap">
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 surface-floating border border-[var(--signal-high-border)] rounded-lg px-3.5 py-2 text-xs text-[var(--signal-high-text)] whitespace-nowrap">
           <span>循環・発振回路を検出（安定上限で停止中）</span>
+        </div>
+      )}
+
+      {/* Frame-locked HTML overlay for SquishSwitch toggles (avoids iOS/Safari SVG foreignObject top-left stacking bug) */}
+      {inputNodes.length > 0 && (
+        <div
+          data-testid="input-switches-layer"
+          className="pointer-events-none select-none absolute inset-0 overflow-hidden z-[1]"
+        >
+          <div
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              transformOrigin: '0 0',
+              transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
+            }}
+          >
+            {inputNodes.map((node) => {
+              const isHigh = (simulation.nodeValues[node.id] ?? 0) === 1;
+              return (
+                <div
+                  key={node.id}
+                  data-testid={`input-switch-${node.id}`}
+                  className="flex items-center"
+                  style={{
+                    position: 'absolute',
+                    left: node.x + 12,
+                    top: node.y + 34,
+                    width: 60,
+                    height: 30,
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <SquishSwitch
+                    checked={isHigh}
+                    onChange={() => onToggleInput(node.id)}
+                    width={60}
+                    height={30}
+                    radius={15}
+                    trackColor={palette.squishSwitch.trackOff}
+                    trackOnColor={palette.squishSwitch.trackOn}
+                    thumbColor={palette.squishSwitch.thumbOff}
+                    thumbOnColor={palette.squishSwitch.thumbOn}
+                    speed={62}
+                    stretch={42}
+                    hoverScale={1.03}
+                    colorDuration={200}
+                    ariaLabel={node.label || '入力スイッチ'}
+                  />
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
       {/* Sequential Clock Controller (shown when CLOCK or DFF is present) */}
       {hasSequentialNodes && (
-        <div
-          data-testid="clock-controller"
-          className="absolute top-3 left-3 z-20 flex items-center gap-1 surface-floating border border-[#27272A] rounded-lg px-1.5 py-1"
-        >
-          <button
-            type="button"
-            data-testid="clock-play-toggle"
-            onClick={onToggleClockRunning}
-            aria-label={clockRunning ? 'クロック一時停止' : 'クロック再生'}
-            title={clockRunning ? 'クロック一時停止' : 'クロック自動再生'}
-            className={`h-8 px-2.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
-              clockRunning
-                ? 'bg-amber-500/18 text-amber-300 border border-amber-500/35'
-                : 'bg-[#232327] text-zinc-200 hover:bg-[#2C2C32] border border-[#323238]'
-            }`}
+        <WarmTooltipGroup delay={240} warmWindow={400} travel={200} lean={3}>
+          <div
+            data-testid="clock-controller"
+            className="absolute top-3 left-3 z-20 flex items-center gap-1 surface-floating border border-[var(--border-subtle)] rounded-lg px-1.5 py-1"
           >
-            {clockRunning ? (
-              <Pause className="w-3.5 h-3.5 shrink-0" />
-            ) : (
-              <Play className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>{clockRunning ? '稼働中' : '再生'}</span>
-          </button>
+            <WarmTooltip
+              content={clockRunning ? 'クロックを一時停止' : 'クロックを自動再生'}
+              side="bottom"
+              size="sm"
+              surfaceColor={tip.surfaceColor}
+              inkColor={tip.inkColor}
+            >
+              <button
+                type="button"
+                data-testid="clock-play-toggle"
+                onClick={onToggleClockRunning}
+                aria-label={clockRunning ? 'クロック一時停止' : 'クロック再生'}
+                className={`h-8 px-2.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                  clockRunning
+                    ? 'bg-[var(--signal-high-bg)] text-[var(--signal-high-text)] border border-[var(--signal-high-border)]'
+                    : 'bg-[var(--surface-elevated)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)]'
+                }`}
+              >
+                {clockRunning ? (
+                  <Pause className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{clockRunning ? '稼働中' : '再生'}</span>
+              </button>
+            </WarmTooltip>
 
-          <button
-            type="button"
-            data-testid="clock-step-button"
-            onClick={onStepClock}
-            aria-label="クロックを1パルス進める"
-            title="クロックを1パルス進める (CLK↑)"
-            className="h-8 px-2.5 rounded-md bg-[#232327] hover:bg-[#2C2C32] border border-[#323238] text-xs font-medium text-zinc-200 flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <StepForward className="w-3.5 h-3.5 shrink-0 text-zinc-400" />
-            <span>1ステップ</span>
-          </button>
+            <WarmTooltip
+              content="1パルス進める"
+              shortcut="CLK↑"
+              side="bottom"
+              size="sm"
+              surfaceColor={tip.surfaceColor}
+              inkColor={tip.inkColor}
+            >
+              <button
+                type="button"
+                data-testid="clock-step-button"
+                onClick={onStepClock}
+                aria-label="クロックを1パルス進める"
+                className="h-8 px-2.5 rounded-md bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <StepForward className="w-3.5 h-3.5 shrink-0 text-[var(--text-secondary)]" />
+                <span>1ステップ</span>
+              </button>
+            </WarmTooltip>
 
-          <button
-            type="button"
-            data-testid="clock-hz-button"
-            onClick={onCycleClockHz}
-            title="クロック周波数を切替"
-            className="h-8 px-2 rounded-md text-xs font-mono-tabular text-zinc-300 hover:text-white hover:bg-[#232327] transition-colors whitespace-nowrap cursor-pointer"
-          >
-            {clockHz}Hz
-          </button>
+            <WarmTooltip
+              content="クロック周波数を切替"
+              side="bottom"
+              size="sm"
+              surfaceColor={tip.surfaceColor}
+              inkColor={tip.inkColor}
+            >
+              <button
+                type="button"
+                data-testid="clock-hz-button"
+                onClick={onCycleClockHz}
+                className="h-8 px-2 rounded-md text-xs font-mono-tabular text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {clockHz}Hz
+              </button>
+            </WarmTooltip>
 
-          <span
-            className={`px-1.5 text-[11px] font-mono-tabular font-semibold ${
-              clockLevel === 1 ? 'text-amber-400' : 'text-zinc-500'
-            }`}
-          >
-            CLK:{clockLevel}
-          </span>
+            <span
+              className={`px-1.5 text-[11px] font-mono-tabular font-semibold ${
+                clockLevel === 1
+                  ? 'text-[var(--signal-high-text)]'
+                  : 'text-[var(--text-muted)]'
+              }`}
+            >
+              CLK:{clockLevel}
+            </span>
 
-          <button
-            type="button"
-            data-testid="clock-reset-button"
-            onClick={onResetSequential}
-            aria-label="順序回路をリセット"
-            title="全D-FFを0にリセット"
-            className="h-8 w-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-        </div>
+            <WarmTooltip
+              content="全D-FFを0にリセット"
+              side="bottom"
+              size="sm"
+              surfaceColor={tip.surfaceColor}
+              inkColor={tip.inkColor}
+            >
+              <button
+                type="button"
+                data-testid="clock-reset-button"
+                onClick={onResetSequential}
+                aria-label="順序回路をリセット"
+                className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            </WarmTooltip>
+          </div>
+        </WarmTooltipGroup>
       )}
 
-      {/* Corner Minimap for large circuits */}
+      {/* Corner Minimap for large circuits (hidden by default; opt-in via Settings) */}
       {showMinimap && (nodes.length > 0 || groups.length > 0) && (
         <CircuitMinimap
           nodes={nodes}
+          wires={wires}
           groups={groups}
           nodeValues={simulation.nodeValues}
+          wireValues={simulation.wireValues}
           selectedNodeIds={selectedNodeIds}
           viewport={viewport}
           canvasSize={canvasSize}
+          theme={theme}
           onPanToWorld={(wx, wy) => {
-            onViewportChange(
-              clampViewport(
-                {
-                  ...viewport,
-                  x: canvasSize.width / 2 - wx * viewport.zoom,
-                  y: canvasSize.height / 2 - wy * viewport.zoom,
-                },
-                canvasSize,
-              ),
-            );
+            onViewportChange({
+              ...viewport,
+              x: canvasSize.width / 2 - wx * viewport.zoom,
+              y: canvasSize.height / 2 - wy * viewport.zoom,
+            });
           }}
+          onFitView={onFitView}
+          onZoomStep={zoomStep}
         />
       )}
 
       {/* Floating Canvas Controls (Mode + Zoom + Help) */}
-      <div className="absolute right-3 bottom-3 z-20 flex items-center gap-0.5 surface-floating border border-[#27272A] rounded-lg p-1">
-        <button
-          type="button"
-          onClick={() => onModeChange('pan')}
-          aria-label="移動モード"
-          aria-pressed={mode === 'pan'}
-          title="キャンバス移動 / 単一操作"
-          className={`h-8 px-2.5 rounded-md flex items-center justify-center gap-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-            mode === 'pan'
-              ? 'bg-[#2B2B30] text-zinc-100'
-              : 'text-zinc-400 hover:text-zinc-200 hover:bg-[#232327]'
-          }`}
+      <WarmTooltipGroup delay={240} warmWindow={400} travel={200} lean={3}>
+        <div
+          data-testid="canvas-controls-toolbar"
+          className="absolute right-3 bottom-3 z-20 flex items-center gap-0.5 surface-floating border border-[var(--border-subtle)] rounded-lg p-1"
         >
-          <Hand className="w-3.5 h-3.5 shrink-0" />
-          <span className="hidden sm:inline">操作</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onModeChange('select')}
-          aria-label="範囲選択モード"
-          aria-pressed={mode === 'select'}
-          title="複数選択 (囲み選択 / タップ追加)"
-          className={`h-8 px-2.5 rounded-md flex items-center justify-center gap-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-            mode === 'select'
-              ? 'bg-[#2B2B30] text-zinc-100'
-              : 'text-zinc-400 hover:text-zinc-200 hover:bg-[#232327]'
-          }`}
-        >
-          <SquareDashedMousePointer className="w-3.5 h-3.5 shrink-0" />
-          <span className="hidden sm:inline">複数選択</span>
-        </button>
+          <WarmTooltip
+            content="キャンバス移動・操作"
+            side="top"
+            size="sm"
+            surfaceColor={tip.surfaceColor}
+            inkColor={tip.inkColor}
+          >
+            <button
+              type="button"
+              onClick={() => onModeChange('pan')}
+              aria-label="移動モード"
+              aria-pressed={mode === 'pan'}
+              className={`h-8 px-2.5 rounded-md flex items-center justify-center gap-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                mode === 'pan'
+                  ? 'bg-[var(--surface-active)] text-[var(--text-primary)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+              }`}
+            >
+              <Hand className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">操作</span>
+            </button>
+          </WarmTooltip>
 
-        <div className="w-px h-4 bg-[#27272A] mx-1" aria-hidden="true" />
+          <WarmTooltip
+            content="囲み選択・複数選択"
+            side="top"
+            size="sm"
+            surfaceColor={tip.surfaceColor}
+            inkColor={tip.inkColor}
+          >
+            <button
+              type="button"
+              onClick={() => onModeChange('select')}
+              aria-label="範囲選択モード"
+              aria-pressed={mode === 'select'}
+              className={`h-8 px-2.5 rounded-md flex items-center justify-center gap-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                mode === 'select'
+                  ? 'bg-[var(--surface-active)] text-[var(--text-primary)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+              }`}
+            >
+              <SquareDashedMousePointer className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">複数選択</span>
+            </button>
+          </WarmTooltip>
 
-        <button
-          type="button"
-          onClick={() => zoomStep(0.85)}
-          aria-label="縮小"
-          className="h-8 w-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] transition-colors cursor-pointer"
-        >
-          <Minus className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={onFitView}
-          aria-label="全体を表示"
-          title="全体表示にリセット"
-          className="h-8 px-2 rounded-md flex items-center justify-center gap-1 text-xs font-mono-tabular text-zinc-300 hover:text-zinc-100 hover:bg-[#232327] transition-colors whitespace-nowrap cursor-pointer"
-        >
-          <span>{Math.round(viewport.zoom * 100)}%</span>
-          <Maximize2 className="w-3 h-3 text-zinc-500 hidden sm:inline" />
-        </button>
-        <button
-          type="button"
-          onClick={() => zoomStep(1.18)}
-          aria-label="拡大"
-          className="h-8 w-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] transition-colors cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-        </button>
+          <div
+            className="w-px h-4 bg-[var(--border-subtle)] mx-1"
+            aria-hidden="true"
+          />
 
-        <div className="w-px h-4 bg-[#27272A] mx-1" aria-hidden="true" />
+          <WarmTooltip
+            content="縮小"
+            side="top"
+            size="sm"
+            surfaceColor={tip.surfaceColor}
+            inkColor={tip.inkColor}
+          >
+            <button
+              type="button"
+              onClick={() => zoomStep(0.85)}
+              aria-label="縮小"
+              className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+          </WarmTooltip>
 
-        <button
-          type="button"
-          onClick={onOpenHelp}
-          aria-label="使い方ガイド"
-          title="はじめての使い方ガイド"
-          className="h-8 w-8 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-[#232327] transition-colors cursor-pointer"
-        >
-          <HelpCircle className="w-3.5 h-3.5" />
-        </button>
-      </div>
+          <WarmTooltip
+            content="回路全体を画面に収める"
+            side="top"
+            size="sm"
+            surfaceColor={tip.surfaceColor}
+            inkColor={tip.inkColor}
+          >
+            <button
+              type="button"
+              onClick={onFitView}
+              aria-label="全体を表示"
+              className="h-8 px-2 rounded-md flex items-center justify-center gap-1 text-xs font-mono-tabular text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <span>{Math.round(viewport.zoom * 100)}%</span>
+              <Maximize2 className="w-3 h-3 text-[var(--text-muted)] hidden sm:inline" />
+            </button>
+          </WarmTooltip>
+
+          <WarmTooltip
+            content="拡大"
+            side="top"
+            size="sm"
+            surfaceColor={tip.surfaceColor}
+            inkColor={tip.inkColor}
+          >
+            <button
+              type="button"
+              onClick={() => zoomStep(1.18)}
+              aria-label="拡大"
+              className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </WarmTooltip>
+
+          <div
+            className="w-px h-4 bg-[var(--border-subtle)] mx-1"
+            aria-hidden="true"
+          />
+
+          <WarmTooltip
+            content="使い方ガイド"
+            side="top"
+            size="sm"
+            surfaceColor={tip.surfaceColor}
+            inkColor={tip.inkColor}
+          >
+            <button
+              type="button"
+              onClick={onOpenHelp}
+              aria-label="使い方ガイド"
+              className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+            </button>
+          </WarmTooltip>
+        </div>
+      </WarmTooltipGroup>
     </div>
   );
 }

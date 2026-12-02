@@ -302,4 +302,26 @@ test('loadSettings migrates legacy orthogonal wireStyle to straight and preserve
   assert.equal(loadSettings(storage).wireStyle, 'bezier');
 });
 
+test('loadSettings defaults showMinimap to false and theme to dark, and persists light mode cleanly', () => {
+  const storage = new MemoryStorage();
+  const initial = loadSettings(storage);
+  assert.equal(initial.showMinimap, false);
+  assert.equal(initial.theme, 'dark');
+
+  storage.setItem(
+    SETTINGS_STORAGE_KEY,
+    JSON.stringify({ showMinimap: true, theme: 'light' }),
+  );
+  const updated = loadSettings(storage);
+  assert.equal(updated.showMinimap, true);
+  assert.equal(updated.theme, 'light');
+
+  // Invalid theme falls back safely to dark
+  storage.setItem(
+    SETTINGS_STORAGE_KEY,
+    JSON.stringify({ theme: 'neon-invalid' }),
+  );
+  assert.equal(loadSettings(storage).theme, 'dark');
+});
+
 

@@ -13,6 +13,7 @@ import { ContextMenu } from './components/ContextMenu';
 import { GateInspector } from './components/GateInspector';
 import { GroupInspector } from './components/GroupInspector';
 import { HelpModal } from './components/HelpModal';
+import { HomeScreen } from './components/HomeScreen';
 import { SelectionToolbar } from './components/SelectionToolbar';
 import { SettingsModal } from './components/SettingsModal';
 import { TopBar } from './components/TopBar';
@@ -42,7 +43,6 @@ import type {
 import {
   alignSelectedNodes,
   bundleNodesIntoCustomBlock,
-  clampViewport,
   cloneNode,
   connectPorts,
   copySelectionToClipboard,
@@ -105,8 +105,18 @@ import {
   type SnapshotMap,
 } from './utils/storage';
 
+import {
+  buildStarterFingerprintMap,
+  computeCircuitFingerprint,
+  computeCustomBlockFingerprint,
+  planCircuitUploads,
+  planCustomBlockUploads,
+  shouldUploadCircuit,
+} from './utils/syncDiff';
+
 const MAX_HISTORY = 60;
-const AUTOSAVE_DELAY_MS = 450;
+const AUTOSAVE_DELAY_MS = 500;
+const CLOUD_SYNC_DEBOUNCE_MS = 4500;
 const CLOCK_HZ_STEPS = [0.5, 1, 2, 4] as const;
 
 interface BootstrapData {
@@ -235,7 +245,14 @@ export default function App() {
     errorMessage: boot.initialWriteError,
   });
 
-  const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+  const [activeView, setActiveView] = useState<'home' | 'editor'>('home');
+  const [settings, setSettings] = useState<AppSettings>(() => {
+    const loaded = loadSettings();
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.theme = loaded.theme;
+    }
+    return loaded;
+  });
   const [viewport, setViewport] = useState<ViewportState>({ x: 40, y: 40, zoom: 1 });
   const [mode, setMode] = useState<InteractionMode>('pan');
   const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
@@ -279,9 +296,10 @@ export default function App() {
 
   const toastTimerRef = useRef<number | null>(null);
   const autosaveTimerRef = useRef<number | null>(null);
+  const cloudSyncTimerRef = useRef<number | null>(null);
   const isDirtyRef = useRef(false);
 
-  // Refs for synchronous flush / cloud sync without stale closures
+  // Refs for synchronous flush / diff cloud sync without stale closures
   const circuitsRef = useRef(circuits);
   const activeIdRef = useRef(activeId);
   const presentRef = useRef(present);
@@ -289,14 +307,20 @@ export default function App() {
   const snapshotsRef = useRef(snapshots);
   const customLibraryRef = useRef(customLibrary);
   const cloudUserRef = useRef<CloudUserProfile | null>(null);
+  const wireStyleRef = useRef(settings.wireStyle);
   const workspaceReadyUidRef = useRef<string | null>(null);
   const workspaceInitPromiseRef = useRef<Promise<void> | null>(null);
   const knownCloudCircuitIdsRef = useRef<Set<string>>(new Set());
   const knownCloudBlockIdsRef = useRef<Set<string>>(new Set());
   const inFlightCircuitUploadsRef = useRef<Set<string>>(new Set());
   const inFlightBlockUploadsRef = useRef<Set<string>>(new Set());
-  const uploadedCircuitAtRef = useRef<Map<string, number>>(new Map());
-  const uploadedBlockAtRef = useRef<Map<string, number>>(new Map());
+  const syncedCircuitFpRef = useRef<Map<string, string>>(new Map());
+  const syncedBlockFpRef = useRef<Map<string, string>>(new Map());
+  const pendingCloudCircuitIdsRef = useRef<Set<string>>(new Set());
+  const starterFingerprintsRef = useRef<Map<string, string> | null>(null);
+  if (!starterFingerprintsRef.current) {
+    starterFingerprintsRef.current = buildStarterFingerprintMap(createStarterCircuits());
+  }
   circuitsRef.current = circuits;
   activeIdRef.current = activeId;
   presentRef.current = present;
@@ -304,6 +328,7 @@ export default function App() {
   snapshotsRef.current = snapshots;
   customLibraryRef.current = customLibrary;
   cloudUserRef.current = cloudUser;
+  wireStyleRef.current = settings.wireStyle;
 
   const showToast = useCallback(
     (msg: string, action?: { label: string; onClick: () => void }) => {
@@ -391,7 +416,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [present.nodes, present.wires, clockLevel, clockStepSeq]);
 
-  // Cloud sync helpers (safe no-ops when signed out)
+  // Cloud sync helpers (safe no-ops when signed out; diff-based to minimize Firestore reads/writes)
   const ensureCloudWorkspaceReady = useCallback(async (user: CloudUserProfile) => {
     if (workspaceReadyUidRef.current === user.uid) return;
     if (workspaceInitPromiseRef.current) {
@@ -401,7 +426,7 @@ export default function App() {
     const initPromise = ensureUserWorkspace(user.uid, {
       displayName: user.displayName,
       activeCircuitId: activeIdRef.current,
-      wireStyle: settings.wireStyle,
+      wireStyle: wireStyleRef.current,
     })
       .then(() => {
         workspaceReadyUidRef.current = user.uid;
@@ -413,18 +438,33 @@ export default function App() {
       });
     workspaceInitPromiseRef.current = initPromise;
     await initPromise;
-  }, [settings.wireStyle]);
+  }, []);
 
   const pushCircuitToCloud = useCallback(
-    async (docToSync: CircuitDocument) => {
+    async (docToSync: CircuitDocument, options?: { force?: boolean }) => {
       const user = cloudUserRef.current;
       if (!user) return;
+      if (inFlightCircuitUploadsRef.current.has(docToSync.id)) return;
+
+      const decision = shouldUploadCircuit(
+        docToSync,
+        syncedCircuitFpRef.current,
+        starterFingerprintsRef.current!,
+        knownCloudCircuitIdsRef.current,
+      );
+      if (!options?.force && !decision.upload) {
+        return;
+      }
+
+      inFlightCircuitUploadsRef.current.add(docToSync.id);
       try {
         setCloudSyncStatus('syncing');
         await ensureCloudWorkspaceReady(user);
         const known = knownCloudCircuitIdsRef.current.has(docToSync.id);
         await upsertCloudCircuit(user.uid, docToSync, known);
         knownCloudCircuitIdsRef.current.add(docToSync.id);
+        syncedCircuitFpRef.current.set(docToSync.id, decision.fingerprint);
+        pendingCloudCircuitIdsRef.current.delete(docToSync.id);
         setCloudSyncStatus('synced');
         setCloudSyncError(null);
         setLastCloudSyncedAt(Date.now());
@@ -433,18 +473,66 @@ export default function App() {
         setCloudSyncError(
           err instanceof Error ? 'クラウド同期に失敗しました' : '同期エラー',
         );
+      } finally {
+        inFlightCircuitUploadsRef.current.delete(docToSync.id);
       }
     },
     [ensureCloudWorkspaceReady],
   );
 
+  const flushPendingCloudSync = useCallback(async () => {
+    if (cloudSyncTimerRef.current !== null) {
+      window.clearTimeout(cloudSyncTimerRef.current);
+      cloudSyncTimerRef.current = null;
+    }
+    const user = cloudUserRef.current;
+    if (!user || pendingCloudCircuitIdsRef.current.size === 0) return;
+
+    const queuedIds = Array.from(pendingCloudCircuitIdsRef.current);
+    pendingCloudCircuitIdsRef.current.clear();
+
+    const docsToSync = queuedIds
+      .map((id) => circuitsRef.current.find((c) => c.id === id))
+      .filter((c): c is CircuitDocument => Boolean(c));
+
+    if (docsToSync.length === 0) return;
+    await Promise.all(docsToSync.map((docItem) => pushCircuitToCloud(docItem)));
+  }, [pushCircuitToCloud]);
+
+  const scheduleCloudCircuitSync = useCallback(
+    (docToSync: CircuitDocument) => {
+      if (!cloudUserRef.current) return;
+      const decision = shouldUploadCircuit(
+        docToSync,
+        syncedCircuitFpRef.current,
+        starterFingerprintsRef.current!,
+        knownCloudCircuitIdsRef.current,
+      );
+      if (!decision.upload) {
+        pendingCloudCircuitIdsRef.current.delete(docToSync.id);
+        return;
+      }
+      pendingCloudCircuitIdsRef.current.add(docToSync.id);
+      if (cloudSyncTimerRef.current !== null) {
+        window.clearTimeout(cloudSyncTimerRef.current);
+      }
+      cloudSyncTimerRef.current = window.setTimeout(() => {
+        cloudSyncTimerRef.current = null;
+        void flushPendingCloudSync();
+      }, CLOUD_SYNC_DEBOUNCE_MS);
+    },
+    [flushPendingCloudSync],
+  );
+
   const removeCircuitFromCloud = useCallback(async (circuitId: string) => {
     const user = cloudUserRef.current;
     if (!user) return;
+    pendingCloudCircuitIdsRef.current.delete(circuitId);
     try {
       setCloudSyncStatus('syncing');
       await deleteCloudCircuit(user.uid, circuitId);
       knownCloudCircuitIdsRef.current.delete(circuitId);
+      syncedCircuitFpRef.current.delete(circuitId);
       setCloudSyncStatus('synced');
       setCloudSyncError(null);
       setLastCloudSyncedAt(Date.now());
@@ -458,12 +546,15 @@ export default function App() {
     async (item: CustomBlockLibraryItem) => {
       const user = cloudUserRef.current;
       if (!user) return;
+      const fp = computeCustomBlockFingerprint(item);
+      if (syncedBlockFpRef.current.get(item.id) === fp) return;
       try {
         setCloudSyncStatus('syncing');
         await ensureCloudWorkspaceReady(user);
         const known = knownCloudBlockIdsRef.current.has(item.id);
         await upsertCloudCustomBlock(user.uid, item, known);
         knownCloudBlockIdsRef.current.add(item.id);
+        syncedBlockFpRef.current.set(item.id, fp);
         setCloudSyncStatus('synced');
         setCloudSyncError(null);
         setLastCloudSyncedAt(Date.now());
@@ -482,6 +573,7 @@ export default function App() {
       setCloudSyncStatus('syncing');
       await deleteCloudCustomBlock(user.uid, blockId);
       knownCloudBlockIdsRef.current.delete(blockId);
+      syncedBlockFpRef.current.delete(blockId);
       setCloudSyncStatus('synced');
       setCloudSyncError(null);
       setLastCloudSyncedAt(Date.now());
@@ -505,6 +597,10 @@ export default function App() {
         cloudUserRef.current = profile;
         setCloudUser(profile);
       } else {
+        if (cloudSyncTimerRef.current !== null) {
+          window.clearTimeout(cloudSyncTimerRef.current);
+          cloudSyncTimerRef.current = null;
+        }
         cloudUserRef.current = null;
         workspaceReadyUidRef.current = null;
         workspaceInitPromiseRef.current = null;
@@ -512,8 +608,9 @@ export default function App() {
         knownCloudBlockIdsRef.current = new Set();
         inFlightCircuitUploadsRef.current.clear();
         inFlightBlockUploadsRef.current.clear();
-        uploadedCircuitAtRef.current.clear();
-        uploadedBlockAtRef.current.clear();
+        syncedCircuitFpRef.current.clear();
+        syncedBlockFpRef.current.clear();
+        pendingCloudCircuitIdsRef.current.clear();
         setCloudUser(null);
         setCloudSyncStatus('disconnected');
         setCloudSyncError(null);
@@ -523,7 +620,7 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // Real-time Firestore synchronization when signed in
+  // Real-time Firestore synchronization when signed in (subscribes once per uid)
   useEffect(() => {
     if (!cloudUser) return;
     let cancelled = false;
@@ -543,6 +640,16 @@ export default function App() {
             if (cancelled) return;
             knownCloudCircuitIdsRef.current = new Set(cloudIds);
 
+            // Record confirmed server fingerprints so unchanged echoes never re-upload
+            if (!meta.hasPendingWrites) {
+              for (const cDoc of cloudDocs) {
+                syncedCircuitFpRef.current.set(
+                  cDoc.id,
+                  computeCircuitFingerprint(cDoc),
+                );
+              }
+            }
+
             const { merged, toUpload } = mergeCloudAndLocalCircuits(
               circuitsRef.current,
               cloudDocs,
@@ -554,7 +661,11 @@ export default function App() {
 
             // Refresh active canvas if remote version is strictly newer and no local unsaved edits exist
             const remoteActive = cloudDocs.find((c) => c.id === activeIdRef.current);
-            if (remoteActive && !isDirtyRef.current) {
+            if (
+              remoteActive &&
+              !isDirtyRef.current &&
+              !pendingCloudCircuitIdsRef.current.has(remoteActive.id)
+            ) {
               const localActive = circuitsRef.current.find(
                 (c) => c.id === activeIdRef.current,
               );
@@ -571,34 +682,37 @@ export default function App() {
               }
             }
 
-            // Skip auto-upload on local cache / latency-compensated snapshots to prevent duplicate writes
+            // Skip auto-upload on local cache / latency-compensated snapshots
             if (meta.fromCache || meta.hasPendingWrites) {
               return;
             }
 
-            const pendingUploads = toUpload.filter((docItem) => {
-              if (inFlightCircuitUploadsRef.current.has(docItem.id)) return false;
-              const prevUploadedAt = uploadedCircuitAtRef.current.get(docItem.id);
-              return prevUploadedAt === undefined || docItem.updatedAt > prevUploadedAt;
-            });
+            // Diff-plan uploads: skips unchanged docs & untouched built-in starter samples
+            const plannedUploads = planCircuitUploads(
+              toUpload,
+              syncedCircuitFpRef.current,
+              starterFingerprintsRef.current!,
+              cloudIds,
+            ).filter((item) => !inFlightCircuitUploadsRef.current.has(item.doc.id));
 
-            if (pendingUploads.length > 0) {
-              for (const docItem of pendingUploads) {
-                inFlightCircuitUploadsRef.current.add(docItem.id);
+            if (plannedUploads.length > 0) {
+              for (const item of plannedUploads) {
+                inFlightCircuitUploadsRef.current.add(item.doc.id);
               }
               void Promise.all(
-                pendingUploads.map((docItem) =>
+                plannedUploads.map((item) =>
                   upsertCloudCircuit(
                     cloudUser.uid,
-                    docItem,
-                    cloudIds.has(docItem.id),
+                    item.doc,
+                    cloudIds.has(item.doc.id),
                   )
                     .then(() => {
-                      knownCloudCircuitIdsRef.current.add(docItem.id);
-                      uploadedCircuitAtRef.current.set(docItem.id, docItem.updatedAt);
+                      knownCloudCircuitIdsRef.current.add(item.doc.id);
+                      syncedCircuitFpRef.current.set(item.doc.id, item.fingerprint);
+                      pendingCloudCircuitIdsRef.current.delete(item.doc.id);
                     })
                     .finally(() => {
-                      inFlightCircuitUploadsRef.current.delete(docItem.id);
+                      inFlightCircuitUploadsRef.current.delete(item.doc.id);
                     }),
                 ),
               )
@@ -635,6 +749,15 @@ export default function App() {
             if (cancelled) return;
             knownCloudBlockIdsRef.current = new Set(blockIds);
 
+            if (!meta.hasPendingWrites) {
+              for (const bItem of cloudBlocks) {
+                syncedBlockFpRef.current.set(
+                  bItem.id,
+                  computeCustomBlockFingerprint(bItem),
+                );
+              }
+            }
+
             const { merged, toUpload } = mergeCloudAndLocalBlocks(
               customLibraryRef.current,
               cloudBlocks,
@@ -647,29 +770,28 @@ export default function App() {
               return;
             }
 
-            const pendingUploads = toUpload.filter((item) => {
-              if (inFlightBlockUploadsRef.current.has(item.id)) return false;
-              const prevUploadedAt = uploadedBlockAtRef.current.get(item.id);
-              return prevUploadedAt === undefined || item.updatedAt > prevUploadedAt;
-            });
+            const plannedBlocks = planCustomBlockUploads(
+              toUpload,
+              syncedBlockFpRef.current,
+            ).filter((entry) => !inFlightBlockUploadsRef.current.has(entry.item.id));
 
-            if (pendingUploads.length > 0) {
-              for (const item of pendingUploads) {
-                inFlightBlockUploadsRef.current.add(item.id);
+            if (plannedBlocks.length > 0) {
+              for (const entry of plannedBlocks) {
+                inFlightBlockUploadsRef.current.add(entry.item.id);
               }
               void Promise.all(
-                pendingUploads.map((item) =>
+                plannedBlocks.map((entry) =>
                   upsertCloudCustomBlock(
                     cloudUser.uid,
-                    item,
-                    blockIds.has(item.id),
+                    entry.item,
+                    blockIds.has(entry.item.id),
                   )
                     .then(() => {
-                      knownCloudBlockIdsRef.current.add(item.id);
-                      uploadedBlockAtRef.current.set(item.id, item.updatedAt);
+                      knownCloudBlockIdsRef.current.add(entry.item.id);
+                      syncedBlockFpRef.current.set(entry.item.id, entry.fingerprint);
                     })
                     .finally(() => {
-                      inFlightBlockUploadsRef.current.delete(item.id);
+                      inFlightBlockUploadsRef.current.delete(entry.item.id);
                     }),
                 ),
               ).catch(() => {
@@ -758,7 +880,7 @@ export default function App() {
   );
 
   const flushActiveCircuit = useCallback(
-    (options?: { forceWrite?: boolean }): CircuitDocument[] => {
+    (options?: { forceWrite?: boolean; immediateCloud?: boolean }): CircuitDocument[] => {
       if (autosaveTimerRef.current !== null) {
         window.clearTimeout(autosaveTimerRef.current);
         autosaveTimerRef.current = null;
@@ -769,6 +891,9 @@ export default function App() {
       const currentList = circuitsRef.current;
 
       if (!isDirtyRef.current && !options?.forceWrite) {
+        if (options?.immediateCloud) {
+          void flushPendingCloudSync();
+        }
         return currentList;
       }
 
@@ -801,11 +926,16 @@ export default function App() {
       }
       const updatedActive = nextList.find((c) => c.id === currentId);
       if (updatedActive && cloudUserRef.current) {
-        void pushCircuitToCloud(updatedActive);
+        if (options?.immediateCloud || options?.forceWrite) {
+          pendingCloudCircuitIdsRef.current.add(updatedActive.id);
+          void flushPendingCloudSync();
+        } else {
+          scheduleCloudCircuitSync(updatedActive);
+        }
       }
       return nextList;
     },
-    [persistWorkspace, pushCircuitToCloud],
+    [flushPendingCloudSync, persistWorkspace, scheduleCloudCircuitSync],
   );
 
   const markDirtyAndScheduleAutosave = useCallback(
@@ -908,7 +1038,9 @@ export default function App() {
   useEffect(() => {
     const flushIfNeeded = () => {
       if (isDirtyRef.current) {
-        flushActiveCircuit();
+        flushActiveCircuit({ immediateCloud: true });
+      } else if (pendingCloudCircuitIdsRef.current.size > 0) {
+        void flushPendingCloudSync();
       }
     };
     const handleVisibility = () => {
@@ -927,11 +1059,17 @@ export default function App() {
       if (autosaveTimerRef.current !== null) {
         window.clearTimeout(autosaveTimerRef.current);
       }
+      if (cloudSyncTimerRef.current !== null) {
+        window.clearTimeout(cloudSyncTimerRef.current);
+      }
     };
-  }, [flushActiveCircuit]);
+  }, [flushActiveCircuit, flushPendingCloudSync]);
 
   useEffect(() => {
     saveSettings(settings);
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.theme = settings.theme;
+    }
   }, [settings]);
 
   const commitState = useCallback(
@@ -1040,16 +1178,11 @@ export default function App() {
     const cy = (minY + maxY) / 2;
     const targetCenterY = topPad + usableH / 2;
 
-    setViewport(
-      clampViewport(
-        {
-          zoom,
-          x: width / 2 - cx * zoom,
-          y: targetCenterY - cy * zoom,
-        },
-        { width, height },
-      ),
-    );
+    setViewport({
+      zoom,
+      x: width / 2 - cx * zoom,
+      y: targetCenterY - cy * zoom,
+    });
   }, [settings.showMinimap]);
 
   const handleFocusNode = useCallback(
@@ -1064,16 +1197,11 @@ export default function App() {
       const cx = target.x + def.width / 2;
       const cy = target.y + def.height / 2;
       const nextZoom = Math.max(0.85, Math.min(1.35, viewport.zoom));
-      setViewport(
-        clampViewport(
-          {
-            zoom: nextZoom,
-            x: width / 2 - cx * nextZoom,
-            y: height / 2 - cy * nextZoom,
-          },
-          { width, height },
-        ),
-      );
+      setViewport({
+        zoom: nextZoom,
+        x: width / 2 - cx * nextZoom,
+        y: height / 2 - cy * nextZoom,
+      });
       setSelectedNodeIds(new Set([nodeId]));
       setSelectedWireIds(new Set());
       setSelectedGroupId(null);
@@ -1096,16 +1224,11 @@ export default function App() {
         1.1,
         Math.max(0.45, Math.min((width - 100) / group.width, (height - 100) / group.height)),
       );
-      setViewport(
-        clampViewport(
-          {
-            zoom: nextZoom,
-            x: width / 2 - cx * nextZoom,
-            y: height / 2 - cy * nextZoom,
-          },
-          { width, height },
-        ),
-      );
+      setViewport({
+        zoom: nextZoom,
+        x: width / 2 - cx * nextZoom,
+        y: height / 2 - cy * nextZoom,
+      });
       setSelectedGroupId(groupId);
       setSelectedNodeIds(new Set());
       setSelectedWireIds(new Set());
@@ -1767,9 +1890,23 @@ export default function App() {
     [commitState, present, selectedGroupId, selectedNodeIds, selectedWireIds],
   );
 
-  // Keyboard shortcuts for desktop users
+  // Keyboard shortcuts for desktop users (only active in circuit editor)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (isSettingsOpen || isCircuitsOpen || isAccountOpen || isHelpOpen || isSearchOpen) {
+          e.preventDefault();
+          setIsSettingsOpen(false);
+          setIsCircuitsOpen(false);
+          setIsAccountOpen(false);
+          setIsHelpOpen(false);
+          setIsSearchOpen(false);
+          return;
+        }
+      }
+
+      if (activeView !== 'editor') return;
+
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
@@ -1819,6 +1956,12 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    activeView,
+    isAccountOpen,
+    isCircuitsOpen,
+    isHelpOpen,
+    isSearchOpen,
+    isSettingsOpen,
     handleCopySelection,
     handleDeleteSelection,
     handleDuplicateSelection,
@@ -1890,10 +2033,11 @@ export default function App() {
   );
 
   const handleCreateNewCircuit = () => {
-    const latestList = flushActiveCircuit();
+    const latestList = flushActiveCircuit({ immediateCloud: true });
+    const userCount = latestList.filter((c) => !c.id.startsWith('sample_')).length;
     const newDoc: CircuitDocument = {
       id: generateId('circuit'),
-      name: `無題の回路 ${latestList.length + 1}`,
+      name: `無題の回路 ${userCount + 1}`,
       updatedAt: Date.now(),
       nodes: [],
       wires: [],
@@ -1902,12 +2046,39 @@ export default function App() {
     circuitsRef.current = nextList;
     setCircuits(nextList);
     switchToCircuit(newDoc);
+    setActiveView('editor');
     persistWorkspace(nextList, trashRef.current, snapshotsRef.current, newDoc.id);
     if (cloudUserRef.current) void pushCircuitToCloud(newDoc);
   };
 
+  const handleOpenCircuitFromHome = (id: string) => {
+    const found = circuitsRef.current.find((c) => c.id === id);
+    if (!found) return;
+    if (found.id !== activeIdRef.current) {
+      switchToCircuit(found);
+      persistWorkspace(
+        circuitsRef.current,
+        trashRef.current,
+        snapshotsRef.current,
+        found.id,
+      );
+    } else {
+      recordCircuitOpened(found.id);
+      window.setTimeout(() => handleFitView(), 0);
+    }
+    setActiveView('editor');
+  };
+
+  const handleGoHome = () => {
+    flushActiveCircuit({ immediateCloud: true });
+    setClockRunning(false);
+    setPendingConnection(null);
+    setContextMenuTarget(null);
+    setActiveView('home');
+  };
+
   const handleSaveAsNew = (name: string) => {
-    const latestList = flushActiveCircuit();
+    const latestList = flushActiveCircuit({ immediateCloud: true });
     const newDoc: CircuitDocument = {
       id: generateId('circuit'),
       name,
@@ -1938,11 +2109,12 @@ export default function App() {
     }
   };
 
-  const handleRenameActive = (name: string) => {
-    if (!activeDoc) return;
-    const latestList = flushActiveCircuit();
+  const handleRenameCircuitById = (id: string, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const latestList = flushActiveCircuit({ immediateCloud: true });
     const nextList = latestList.map((c) =>
-      c.id === activeDoc.id ? { ...c, name, updatedAt: Date.now() } : c,
+      c.id === id ? { ...c, name: trimmed, updatedAt: Date.now() } : c,
     );
     circuitsRef.current = nextList;
     setCircuits(nextList);
@@ -1950,18 +2122,23 @@ export default function App() {
       nextList,
       trashRef.current,
       snapshotsRef.current,
-      activeDoc.id,
+      activeIdRef.current,
     );
-    const renamed = nextList.find((c) => c.id === activeDoc.id);
+    const renamed = nextList.find((c) => c.id === id);
     if (renamed && cloudUserRef.current) void pushCircuitToCloud(renamed);
     if (res.ok) {
       showToast('回路名を更新しました');
     }
   };
 
+  const handleRenameActive = (name: string) => {
+    if (!activeDoc) return;
+    handleRenameCircuitById(activeDoc.id, name);
+  };
+
   const handleLoadCircuit = (id: string) => {
     if (id === activeIdRef.current) return;
-    const latestList = flushActiveCircuit();
+    const latestList = flushActiveCircuit({ immediateCloud: true });
     const found = latestList.find((c) => c.id === id);
     if (found) {
       switchToCircuit(found);
@@ -2255,7 +2432,8 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
-    flushActiveCircuit();
+    flushActiveCircuit({ immediateCloud: true });
+    await flushPendingCloudSync();
     try {
       await signOutAccount();
       showToast('ログアウトしました（ローカルデータは保持されます）');
@@ -2267,28 +2445,49 @@ export default function App() {
   const handleSyncNow = async () => {
     const user = cloudUserRef.current;
     if (!user) return;
-    const latestList = flushActiveCircuit({ forceWrite: true });
+    const latestList = flushActiveCircuit({ forceWrite: false });
+    const plannedCircuits = planCircuitUploads(
+      latestList,
+      syncedCircuitFpRef.current,
+      starterFingerprintsRef.current!,
+      knownCloudCircuitIdsRef.current,
+    );
+    const plannedBlocks = planCustomBlockUploads(
+      customLibraryRef.current,
+      syncedBlockFpRef.current,
+    );
+
+    if (plannedCircuits.length === 0 && plannedBlocks.length === 0) {
+      setCloudSyncStatus('synced');
+      setLastCloudSyncedAt(Date.now());
+      showToast('すべて最新の状態です');
+      return;
+    }
+
     setCloudSyncStatus('syncing');
     setCloudSyncError(null);
     try {
       await ensureCloudWorkspaceReady(user);
       await Promise.all([
-        ...latestList.map((docItem) =>
+        ...plannedCircuits.map(({ doc: docItem, fingerprint }) =>
           upsertCloudCircuit(
             user.uid,
             docItem,
             knownCloudCircuitIdsRef.current.has(docItem.id),
           ).then(() => {
             knownCloudCircuitIdsRef.current.add(docItem.id);
+            syncedCircuitFpRef.current.set(docItem.id, fingerprint);
+            pendingCloudCircuitIdsRef.current.delete(docItem.id);
           }),
         ),
-        ...customLibraryRef.current.map((blockItem) =>
+        ...plannedBlocks.map(({ item: blockItem, fingerprint }) =>
           upsertCloudCustomBlock(
             user.uid,
             blockItem,
             knownCloudBlockIdsRef.current.has(blockItem.id),
           ).then(() => {
             knownCloudBlockIdsRef.current.add(blockItem.id);
+            syncedBlockFpRef.current.set(blockItem.id, fingerprint);
           }),
         ),
       ]);
@@ -2320,284 +2519,323 @@ export default function App() {
   }, [present.nodes, selectedGroup]);
 
   return (
-    <div className="h-[100dvh] w-screen flex flex-col overflow-hidden bg-[#111113] text-[#F4F4F5]">
-      <TopBar
-        circuitName={activeDoc?.name ?? '無題の回路'}
-        saveStatus={saveStatus}
-        saveError={storageHealth.errorMessage}
-        canUndo={past.length > 0}
-        canRedo={future.length > 0}
-        cloudUser={cloudUser}
-        cloudSyncStatus={cloudSyncStatus}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
-        onSave={handleSaveCurrent}
-        onOpenCircuits={() => {
-          flushActiveCircuit();
-          setIsCircuitsOpen(true);
-        }}
-        onOpenSearch={() => setIsSearchOpen(true)}
-        onOpenAccount={() => setIsAccountOpen(true)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-      />
-
-      <main className="relative flex-1 flex flex-col overflow-hidden">
-        <SelectionToolbar
-          selectedNodeCount={selectedNodeIds.size}
-          selectedWireCount={selectedWireIds.size}
-          selectedGroupId={selectedGroupId}
-          isSingleCustomSelected={selectedSingleNode?.type === 'CUSTOM'}
-          canEditSelectedNode={selectedSingleNode !== null}
-          isInspectorOpen={singleSelectedNode !== null}
-          hasClipboard={clipboard !== null && clipboard.nodes.length > 0}
-          onToggleInspector={() => setInspectorDismissed((prev) => !prev)}
-          onCopy={() => handleCopySelection()}
-          onPaste={() => handlePaste()}
-          onDuplicate={() => handleDuplicateSelection()}
-          onDelete={() => handleDeleteSelection()}
-          onGroupSelection={() => handleCreateGroupFromNodes()}
-          onBundleSelection={() => handleBundleNodes(selectedNodeIds)}
-          onUnpackSelectedCustom={() => {
-            if (selectedSingleNode?.type === 'CUSTOM') {
-              handleUnpackCustom(selectedSingleNode.id);
-            }
-          }}
-          onBundleSelectedGroup={() => {
-            if (selectedGroupId) handleBundleGroup(selectedGroupId);
-          }}
-          onDeleteSelectedGroup={() => {
-            if (selectedGroupId) handleDeleteGroupOnly(selectedGroupId);
-          }}
-          onAlignNodes={handleAlignNodes}
-          onRewireStart={() => {
-            const wireId = Array.from(selectedWireIds)[0];
-            const wire = present.wires.find((w) => w.id === wireId);
-            if (!wire) return;
-            setPendingConnection({
-              replacingWireId: wire.id,
-              anchorPort: {
-                nodeId: wire.toNodeId,
-                portId: wire.toPortId,
-                direction: 'in',
-              },
-            });
-          }}
-          onRewireEnd={() => {
-            const wireId = Array.from(selectedWireIds)[0];
-            const wire = present.wires.find((w) => w.id === wireId);
-            if (!wire) return;
-            setPendingConnection({
-              replacingWireId: wire.id,
-              anchorPort: {
-                nodeId: wire.fromNodeId,
-                portId: wire.fromPortId,
-                direction: 'out',
-              },
-            });
-          }}
-          onClearSelection={() => {
-            setSelectedNodeIds(new Set());
-            setSelectedWireIds(new Set());
-            setSelectedGroupId(null);
-          }}
-        />
-
-        <CircuitCanvas
-          nodes={present.nodes}
-          wires={present.wires}
-          groups={present.groups ?? []}
-          simulation={simulation}
-          viewport={viewport}
-          mode={mode}
-          snapToGrid={settings.snapToGrid}
-          animateSignals={settings.animateSignals}
-          showPortLabels={settings.showPortLabels}
-          wireStyle={settings.wireStyle}
-          showMinimap={settings.showMinimap}
-          clockLevel={clockLevel}
-          clockRunning={clockRunning}
-          clockHz={clockHz}
-          selectedNodeIds={selectedNodeIds}
-          selectedWireIds={selectedWireIds}
-          selectedGroupId={selectedGroupId}
-          pendingConnection={pendingConnection}
-          draggingPaletteGate={draggingPaletteGate}
-          onViewportChange={setViewport}
-          onModeChange={setMode}
-          onSelectNodes={(nodeIds, wireIds) => {
-            setSelectedNodeIds(nodeIds);
-            setSelectedWireIds(wireIds ?? new Set());
-            setSelectedGroupId(null);
-            if (nodeIds.size === 1) {
-              const onlyId = Array.from(nodeIds)[0];
-              const target = present.nodes.find((n) => n.id === onlyId);
-              setInspectorDismissed(target?.type === 'INPUT');
-            } else {
-              setInspectorDismissed(false);
-            }
-          }}
-          onSelectGroup={(groupId) => {
-            setSelectedGroupId(groupId);
-            if (groupId) {
-              setSelectedNodeIds(new Set());
-              setSelectedWireIds(new Set());
-              setInspectorDismissed(false);
-            }
-          }}
-          onToggleInput={handleToggleInput}
-          onToggleClockRunning={handleToggleClockRunning}
-          onStepClock={handleStepClock}
-          onCycleClockHz={handleCycleClockHz}
-          onResetSequential={handleResetSequential}
-          onMoveNodesPreview={handleMoveNodesPreview}
-          onMoveNodesCommit={handleMoveNodesCommit}
-          onMoveGroupPreview={handleMoveGroupPreview}
-          onMoveGroupCommit={handleMoveGroupCommit}
-          onResizeGroupPreview={handleResizeGroupPreview}
-          onResizeGroupCommit={handleResizeGroupCommit}
-          onPendingConnectionChange={setPendingConnection}
-          onConnectPorts={handleConnectPorts}
-          onRewirePorts={handleRewirePorts}
-          onPeelWire={handlePeelWire}
-          onDropGateAt={handleDropGateAt}
-          onOpenContextMenu={setContextMenuTarget}
-          onFitView={handleFitView}
-          onDeleteWire={(wireId) =>
-            handleDeleteSelection(new Set(), new Set([wireId]))
+    <div className="h-[100dvh] w-screen flex flex-col overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+      {activeView === 'home' ? (
+        <HomeScreen
+          circuits={circuits}
+          activeCircuitId={activeId}
+          openedAtMap={openedAtMap}
+          mainCircuitId={mainCircuitId}
+          cloudUser={cloudUser}
+          cloudSyncStatus={cloudSyncStatus}
+          theme={settings.theme}
+          onToggleTheme={() =>
+            setSettings((prev) => ({
+              ...prev,
+              theme: prev.theme === 'dark' ? 'light' : 'dark',
+            }))
           }
-          onCreateStarterAndCircuit={handleCreateStarterAndCircuit}
-          onOpenHelp={() => setIsHelpOpen(true)}
+          onOpenCircuit={handleOpenCircuitFromHome}
+          onCreateNew={handleCreateNewCircuit}
+          onRenameCircuit={handleRenameCircuitById}
+          onDuplicateCircuit={handleDuplicateCircuit}
+          onDeleteCircuit={handleDeleteCircuit}
+          onSetMainCircuit={handleSetMainCircuit}
+          onImportJson={(jsonText) => {
+            const res = handleImportJson(jsonText);
+            if (res.ok) setActiveView('editor');
+            return res;
+          }}
+          onOpenAccount={() => setIsAccountOpen(true)}
+          onOpenSettings={() => setIsSettingsOpen(true)}
         />
-
-        {singleSelectedNode && (
-          <GateInspector
-            node={singleSelectedNode}
-            value={simulation.nodeValues[singleSelectedNode.id] ?? 0}
-            portValues={simulation.portValues[singleSelectedNode.id] ?? {}}
-            onToggleInput={handleToggleInput}
-            onStepClock={handleStepClock}
-            onUpdateLabel={handleUpdateNodeLabel}
-            onUpdateCustomMeta={handleUpdateCustomMeta}
-            onSaveCustomToLibrary={handleSaveCustomToLibrary}
-            onUnpackCustom={handleUnpackCustom}
-            onDismiss={() => setInspectorDismissed(true)}
+      ) : (
+        <>
+          <TopBar
+            circuitName={activeDoc?.name ?? '無題の回路'}
+            saveStatus={saveStatus}
+            saveError={storageHealth.errorMessage}
+            canUndo={past.length > 0}
+            canRedo={future.length > 0}
+            cloudUser={cloudUser}
+            cloudSyncStatus={cloudSyncStatus}
+            theme={settings.theme}
+            onGoHome={handleGoHome}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onSave={handleSaveCurrent}
+            onOpenCircuits={() => {
+              flushActiveCircuit();
+              setIsCircuitsOpen(true);
+            }}
+            onOpenSearch={() => setIsSearchOpen(true)}
+            onOpenAccount={() => setIsAccountOpen(true)}
+            onOpenSettings={() => setIsSettingsOpen(true)}
           />
-        )}
 
-        {selectedGroup && (
-          <GroupInspector
-            group={selectedGroup}
-            insideNodeCount={selectedGroupInsideCount}
-            onUpdateGroup={handleUpdateGroup}
-            onFitToNodes={handleFitGroupToNodes}
-            onBundleGroup={handleBundleGroup}
-            onDeleteGroupOnly={handleDeleteGroupOnly}
-            onDismiss={() => setInspectorDismissed(true)}
-          />
-        )}
+          <main className="relative flex-1 flex flex-col overflow-hidden">
+            <SelectionToolbar
+              selectedNodeCount={selectedNodeIds.size}
+              selectedWireCount={selectedWireIds.size}
+              selectedGroupId={selectedGroupId}
+              isSingleCustomSelected={selectedSingleNode?.type === 'CUSTOM'}
+              canEditSelectedNode={selectedSingleNode !== null}
+              isInspectorOpen={singleSelectedNode !== null}
+              hasClipboard={clipboard !== null && clipboard.nodes.length > 0}
+              theme={settings.theme}
+              onToggleInspector={() => setInspectorDismissed((prev) => !prev)}
+              onCopy={() => handleCopySelection()}
+              onPaste={() => handlePaste()}
+              onDuplicate={() => handleDuplicateSelection()}
+              onDelete={() => handleDeleteSelection()}
+              onGroupSelection={() => handleCreateGroupFromNodes()}
+              onBundleSelection={() => handleBundleNodes(selectedNodeIds)}
+              onUnpackSelectedCustom={() => {
+                if (selectedSingleNode?.type === 'CUSTOM') {
+                  handleUnpackCustom(selectedSingleNode.id);
+                }
+              }}
+              onBundleSelectedGroup={() => {
+                if (selectedGroupId) handleBundleGroup(selectedGroupId);
+              }}
+              onDeleteSelectedGroup={() => {
+                if (selectedGroupId) handleDeleteGroupOnly(selectedGroupId);
+              }}
+              onAlignNodes={handleAlignNodes}
+              onRewireStart={() => {
+                const wireId = Array.from(selectedWireIds)[0];
+                const wire = present.wires.find((w) => w.id === wireId);
+                if (!wire) return;
+                setPendingConnection({
+                  replacingWireId: wire.id,
+                  anchorPort: {
+                    nodeId: wire.toNodeId,
+                    portId: wire.toPortId,
+                    direction: 'in',
+                  },
+                });
+              }}
+              onRewireEnd={() => {
+                const wireId = Array.from(selectedWireIds)[0];
+                const wire = present.wires.find((w) => w.id === wireId);
+                if (!wire) return;
+                setPendingConnection({
+                  replacingWireId: wire.id,
+                  anchorPort: {
+                    nodeId: wire.fromNodeId,
+                    portId: wire.fromPortId,
+                    direction: 'out',
+                  },
+                });
+              }}
+              onClearSelection={() => {
+                setSelectedNodeIds(new Set());
+                setSelectedWireIds(new Set());
+                setSelectedGroupId(null);
+              }}
+            />
 
-        {/* Subtle non-intrusive feedback toast */}
-        {toastState && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-lg surface-floating border border-[#2E2E33] text-xs font-medium text-zinc-100 flex items-center gap-3 whitespace-nowrap"
-          >
-            <span>{toastState.message}</span>
-            {toastState.actionLabel && toastState.onAction && (
-              <button
-                type="button"
-                onClick={() => {
-                  const fn = toastState.onAction;
-                  setToastState(null);
-                  fn?.();
-                }}
-                className="px-2 py-0.5 rounded bg-zinc-100 hover:bg-white text-zinc-950 font-semibold transition-colors cursor-pointer"
-              >
-                {toastState.actionLabel}
-              </button>
+            <CircuitCanvas
+              nodes={present.nodes}
+              wires={present.wires}
+              groups={present.groups ?? []}
+              simulation={simulation}
+              viewport={viewport}
+              mode={mode}
+              snapToGrid={settings.snapToGrid}
+              animateSignals={settings.animateSignals}
+              showPortLabels={settings.showPortLabels}
+              wireStyle={settings.wireStyle}
+              showMinimap={settings.showMinimap}
+              theme={settings.theme}
+              clockLevel={clockLevel}
+              clockRunning={clockRunning}
+              clockHz={clockHz}
+              selectedNodeIds={selectedNodeIds}
+              selectedWireIds={selectedWireIds}
+              selectedGroupId={selectedGroupId}
+              pendingConnection={pendingConnection}
+              draggingPaletteGate={draggingPaletteGate}
+              onViewportChange={setViewport}
+              onModeChange={setMode}
+              onSelectNodes={(nodeIds, wireIds) => {
+                setSelectedNodeIds(nodeIds);
+                setSelectedWireIds(wireIds ?? new Set());
+                setSelectedGroupId(null);
+                if (nodeIds.size === 1) {
+                  const onlyId = Array.from(nodeIds)[0];
+                  const target = present.nodes.find((n) => n.id === onlyId);
+                  setInspectorDismissed(target?.type === 'INPUT');
+                } else {
+                  setInspectorDismissed(false);
+                }
+              }}
+              onSelectGroup={(groupId) => {
+                setSelectedGroupId(groupId);
+                if (groupId) {
+                  setSelectedNodeIds(new Set());
+                  setSelectedWireIds(new Set());
+                  setInspectorDismissed(false);
+                }
+              }}
+              onToggleInput={handleToggleInput}
+              onToggleClockRunning={handleToggleClockRunning}
+              onStepClock={handleStepClock}
+              onCycleClockHz={handleCycleClockHz}
+              onResetSequential={handleResetSequential}
+              onMoveNodesPreview={handleMoveNodesPreview}
+              onMoveNodesCommit={handleMoveNodesCommit}
+              onMoveGroupPreview={handleMoveGroupPreview}
+              onMoveGroupCommit={handleMoveGroupCommit}
+              onResizeGroupPreview={handleResizeGroupPreview}
+              onResizeGroupCommit={handleResizeGroupCommit}
+              onPendingConnectionChange={setPendingConnection}
+              onConnectPorts={handleConnectPorts}
+              onRewirePorts={handleRewirePorts}
+              onPeelWire={handlePeelWire}
+              onDropGateAt={handleDropGateAt}
+              onOpenContextMenu={setContextMenuTarget}
+              onFitView={handleFitView}
+              onDeleteWire={(wireId) =>
+                handleDeleteSelection(new Set(), new Set([wireId]))
+              }
+              onCreateStarterAndCircuit={handleCreateStarterAndCircuit}
+              onOpenHelp={() => setIsHelpOpen(true)}
+            />
+
+            {singleSelectedNode && (
+              <GateInspector
+                node={singleSelectedNode}
+                value={simulation.nodeValues[singleSelectedNode.id] ?? 0}
+                portValues={simulation.portValues[singleSelectedNode.id] ?? {}}
+                theme={settings.theme}
+                onToggleInput={handleToggleInput}
+                onStepClock={handleStepClock}
+                onUpdateLabel={handleUpdateNodeLabel}
+                onUpdateCustomMeta={handleUpdateCustomMeta}
+                onSaveCustomToLibrary={handleSaveCustomToLibrary}
+                onUnpackCustom={handleUnpackCustom}
+                onDismiss={() => setInspectorDismissed(true)}
+              />
             )}
-          </div>
-        )}
-      </main>
 
-      <ComponentPalette
-        customLibrary={customLibrary}
-        onAddGate={(type) => {
-          handleAddGateAtViewportCenter(type);
-          setInspectorDismissed(type === 'INPUT');
-        }}
-        onAddCustomBlock={handleAddCustomBlockFromLibrary}
-        onDeleteCustomBlock={handleDeleteCustomBlock}
-        onDragStartGate={setDraggingPaletteGate}
-        onPointerDropGate={handlePointerDropGate}
-      />
+            {selectedGroup && (
+              <GroupInspector
+                group={selectedGroup}
+                insideNodeCount={selectedGroupInsideCount}
+                onUpdateGroup={handleUpdateGroup}
+                onFitToNodes={handleFitGroupToNodes}
+                onBundleGroup={handleBundleGroup}
+                onDeleteGroupOnly={handleDeleteGroupOnly}
+                onDismiss={() => setInspectorDismissed(true)}
+              />
+            )}
+          </main>
 
-      <ContextMenu
-        target={contextMenuTarget}
-        hasClipboard={clipboard !== null && clipboard.nodes.length > 0}
-        selectedNodeCount={selectedNodeIds.size}
-        onClose={() => setContextMenuTarget(null)}
-        onEditNode={(nodeId) => {
-          setSelectedNodeIds(new Set([nodeId]));
-          setSelectedWireIds(new Set());
-          setSelectedGroupId(null);
-          setInspectorDismissed(false);
-        }}
-        onCopyNode={(nodeId) => {
-          const targetSet = selectedNodeIds.has(nodeId)
-            ? selectedNodeIds
-            : new Set([nodeId]);
-          handleCopySelection(targetSet);
-        }}
-        onDuplicateNode={(nodeId) => {
-          const targetSet = selectedNodeIds.has(nodeId)
-            ? selectedNodeIds
-            : new Set([nodeId]);
-          handleDuplicateSelection(targetSet);
-        }}
-        onDisconnectNode={(nodeId) => {
-          const remainingWires = present.wires.filter(
-            (w) => w.fromNodeId !== nodeId && w.toNodeId !== nodeId,
-          );
-          if (remainingWires.length !== present.wires.length) {
-            commitState({
-              nodes: present.nodes,
-              wires: remainingWires,
-              ...(present.groups ? { groups: present.groups } : {}),
-            });
-            showToast('配線を解除しました');
-          }
-        }}
-        onDeleteNode={(nodeId) => {
-          handleDeleteSelection(new Set([nodeId]), new Set(), new Set());
-        }}
-        onGroupFromNode={(nodeId) => {
-          const targetSet = selectedNodeIds.has(nodeId)
-            ? selectedNodeIds
-            : new Set([nodeId]);
-          handleCreateGroupFromNodes(targetSet);
-        }}
-        onBundleFromNode={(nodeId) => {
-          const targetSet = selectedNodeIds.has(nodeId)
-            ? selectedNodeIds
-            : new Set([nodeId]);
-          handleBundleNodes(targetSet);
-        }}
-        onUnpackNode={(nodeId) => handleUnpackCustom(nodeId)}
-        onBundleGroup={(groupId) => handleBundleGroup(groupId)}
-        onDeleteGroup={(groupId) => handleDeleteGroupOnly(groupId)}
-        onAddGroupAt={(wx, wy) => handleAddEmptyGroupAt(wx, wy)}
-        onDeleteWire={(wireId) => {
-          handleDeleteSelection(new Set(), new Set([wireId]), new Set());
-        }}
-        onPasteAt={(wx, wy) => handlePaste({ x: wx, y: wy })}
-        onSelectAll={() => {
-          setSelectedNodeIds(new Set(present.nodes.map((n) => n.id)));
-          setSelectedGroupId(null);
-        }}
-        onFitView={handleFitView}
-      />
+          <ComponentPalette
+            customLibrary={customLibrary}
+            theme={settings.theme}
+            onAddGate={(type) => {
+              handleAddGateAtViewportCenter(type);
+              setInspectorDismissed(type === 'INPUT');
+            }}
+            onAddCustomBlock={handleAddCustomBlockFromLibrary}
+            onDeleteCustomBlock={handleDeleteCustomBlock}
+            onDragStartGate={setDraggingPaletteGate}
+            onPointerDropGate={handlePointerDropGate}
+          />
+
+          <ContextMenu
+            target={contextMenuTarget}
+            hasClipboard={clipboard !== null && clipboard.nodes.length > 0}
+            selectedNodeCount={selectedNodeIds.size}
+            onClose={() => setContextMenuTarget(null)}
+            onEditNode={(nodeId) => {
+              setSelectedNodeIds(new Set([nodeId]));
+              setSelectedWireIds(new Set());
+              setSelectedGroupId(null);
+              setInspectorDismissed(false);
+            }}
+            onCopyNode={(nodeId) => {
+              const targetSet = selectedNodeIds.has(nodeId)
+                ? selectedNodeIds
+                : new Set([nodeId]);
+              handleCopySelection(targetSet);
+            }}
+            onDuplicateNode={(nodeId) => {
+              const targetSet = selectedNodeIds.has(nodeId)
+                ? selectedNodeIds
+                : new Set([nodeId]);
+              handleDuplicateSelection(targetSet);
+            }}
+            onDisconnectNode={(nodeId) => {
+              const remainingWires = present.wires.filter(
+                (w) => w.fromNodeId !== nodeId && w.toNodeId !== nodeId,
+              );
+              if (remainingWires.length !== present.wires.length) {
+                commitState({
+                  nodes: present.nodes,
+                  wires: remainingWires,
+                  ...(present.groups ? { groups: present.groups } : {}),
+                });
+                showToast('配線を解除しました');
+              }
+            }}
+            onDeleteNode={(nodeId) => {
+              handleDeleteSelection(new Set([nodeId]), new Set(), new Set());
+            }}
+            onGroupFromNode={(nodeId) => {
+              const targetSet = selectedNodeIds.has(nodeId)
+                ? selectedNodeIds
+                : new Set([nodeId]);
+              handleCreateGroupFromNodes(targetSet);
+            }}
+            onBundleFromNode={(nodeId) => {
+              const targetSet = selectedNodeIds.has(nodeId)
+                ? selectedNodeIds
+                : new Set([nodeId]);
+              handleBundleNodes(targetSet);
+            }}
+            onUnpackNode={(nodeId) => handleUnpackCustom(nodeId)}
+            onBundleGroup={(groupId) => handleBundleGroup(groupId)}
+            onDeleteGroup={(groupId) => handleDeleteGroupOnly(groupId)}
+            onAddGroupAt={(wx, wy) => handleAddEmptyGroupAt(wx, wy)}
+            onDeleteWire={(wireId) => {
+              handleDeleteSelection(new Set(), new Set([wireId]), new Set());
+            }}
+            onPasteAt={(wx, wy) => handlePaste({ x: wx, y: wy })}
+            onSelectAll={() => {
+              setSelectedNodeIds(new Set(present.nodes.map((n) => n.id)));
+              setSelectedGroupId(null);
+            }}
+            onFitView={handleFitView}
+          />
+        </>
+      )}
+
+      {/* Subtle non-intrusive feedback toast (visible on both Home & Editor) */}
+      {toastState && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-lg surface-floating border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-3 whitespace-nowrap"
+        >
+          <span>{toastState.message}</span>
+          {toastState.actionLabel && toastState.onAction && (
+            <button
+              type="button"
+              onClick={() => {
+                const fn = toastState.onAction;
+                setToastState(null);
+                fn?.();
+              }}
+              className="px-2 py-0.5 rounded bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] font-semibold transition-colors cursor-pointer"
+            >
+              {toastState.actionLabel}
+            </button>
+          )}
+        </div>
+      )}
 
       <CircuitsModal
         key={`${activeId}-${isCircuitsOpen}`}
@@ -2612,6 +2850,7 @@ export default function App() {
         activeCircuitName={activeDoc?.name ?? '無題の回路'}
         openedAtMap={openedAtMap}
         mainCircuitId={mainCircuitId}
+        theme={settings.theme}
         onClose={() => setIsCircuitsOpen(false)}
         onOpenAccount={() => {
           setIsCircuitsOpen(false);
@@ -2676,6 +2915,7 @@ export default function App() {
 
       <HelpModal
         isOpen={isHelpOpen}
+        theme={settings.theme}
         onClose={() => setIsHelpOpen(false)}
       />
     </div>

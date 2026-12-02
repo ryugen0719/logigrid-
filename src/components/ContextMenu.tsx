@@ -91,16 +91,16 @@ export function ContextMenu({
   );
 
   const itemClass =
-    'h-9 px-2.5 rounded-md text-xs font-medium text-zinc-200 hover:text-white hover:bg-[#27272C] flex items-center gap-2.5 text-left transition-colors cursor-pointer';
+    'h-9 px-2.5 rounded-md text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-2.5 text-left transition-colors cursor-pointer';
   const dangerClass =
-    'h-9 px-2.5 rounded-md text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-500/12 flex items-center gap-2.5 text-left transition-colors cursor-pointer';
+    'h-9 px-2.5 rounded-md text-xs font-medium text-[var(--danger-text)] hover:text-[var(--danger-text-hover)] hover:bg-[var(--danger-bg)] flex items-center gap-2.5 text-left transition-colors cursor-pointer';
 
   return (
     <div
       ref={menuRef}
       role="menu"
       style={{ left, top }}
-      className="fixed z-50 w-[204px] surface-floating border border-[#2E2E34] rounded-lg p-1 flex flex-col gap-0.5"
+      className="fixed z-50 w-[204px] surface-floating border border-[var(--border-strong)] rounded-lg p-1 flex flex-col gap-0.5"
     >
       {target.type === 'node' && target.nodeId && (
         <>
@@ -115,7 +115,7 @@ export function ContextMenu({
               }}
               className={itemClass}
             >
-              <Pencil className="w-3.5 h-3.5 text-zinc-400" />
+              <Pencil className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
               <span>名前・詳細を編集</span>
             </button>
           )}
@@ -128,7 +128,7 @@ export function ContextMenu({
             }}
             className={itemClass}
           >
-            <StickyNote className="w-3.5 h-3.5 text-zinc-400" />
+            <StickyNote className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
             <span>メモ枠で囲む</span>
           </button>
           {selectedNodeCount >= 2 && (
@@ -141,7 +141,7 @@ export function ContextMenu({
               }}
               className={itemClass}
             >
-              <Box className="w-3.5 h-3.5 text-zinc-400" />
+              <Box className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
               <span>1ブロック化</span>
             </button>
           )}
@@ -155,11 +155,11 @@ export function ContextMenu({
               }}
               className={itemClass}
             >
-              <FolderOutput className="w-3.5 h-3.5 text-zinc-400" />
+              <FolderOutput className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
               <span>元の部品に展開</span>
             </button>
           )}
-          <div className="h-px bg-[#27272A] my-1" />
+          <div className="h-px bg-[var(--border-subtle)] my-1" />
           <button
             type="button"
             role="menuitem"
@@ -169,7 +169,7 @@ export function ContextMenu({
             }}
             className={itemClass}
           >
-            <Copy className="w-3.5 h-3.5 text-zinc-500" />
+            <Copy className="w-3.5 h-3.5 text-[var(--text-muted)]" />
             <span>コピー</span>
           </button>
           <button
@@ -181,7 +181,7 @@ export function ContextMenu({
             }}
             className={itemClass}
           >
-            <CopyPlus className="w-3.5 h-3.5 text-zinc-500" />
+            <CopyPlus className="w-3.5 h-3.5 text-[var(--text-muted)]" />
             <span>複製</span>
           </button>
           <button
@@ -193,10 +193,10 @@ export function ContextMenu({
             }}
             className={itemClass}
           >
-            <Unlink className="w-3.5 h-3.5 text-zinc-500" />
+            <Unlink className="w-3.5 h-3.5 text-[var(--text-muted)]" />
             <span>配線を解除</span>
           </button>
-          <div className="h-px bg-[#27272A] my-1" />
+          <div className="h-px bg-[var(--border-subtle)] my-1" />
           <button
             type="button"
             role="menuitem"
@@ -223,7 +223,7 @@ export function ContextMenu({
             }}
             className={itemClass}
           >
-            <Box className="w-3.5 h-3.5 text-zinc-400" />
+            <Box className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
             <span>中の部品を1ブロック化</span>
           </button>
           <button
@@ -268,7 +268,7 @@ export function ContextMenu({
               }}
               className={itemClass}
             >
-              <ClipboardPaste className="w-3.5 h-3.5 text-zinc-400" />
+              <ClipboardPaste className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
               <span>ここに貼り付け</span>
             </button>
           )}
@@ -281,7 +281,7 @@ export function ContextMenu({
             }}
             className={itemClass}
           >
-            <StickyNote className="w-3.5 h-3.5 text-zinc-400" />
+            <StickyNote className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
             <span>メモ枠を追加</span>
           </button>
           <button
@@ -293,7 +293,7 @@ export function ContextMenu({
             }}
             className={itemClass}
           >
-            <CheckSquare className="w-3.5 h-3.5 text-zinc-500" />
+            <CheckSquare className="w-3.5 h-3.5 text-[var(--text-muted)]" />
             <span>すべて選択</span>
           </button>
           <button
@@ -305,7 +305,7 @@ export function ContextMenu({
             }}
             className={itemClass}
           >
-            <Maximize2 className="w-3.5 h-3.5 text-zinc-500" />
+            <Maximize2 className="w-3.5 h-3.5 text-[var(--text-muted)]" />
             <span>全体を表示</span>
           </button>
         </>

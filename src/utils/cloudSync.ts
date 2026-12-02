@@ -2,10 +2,12 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   onSnapshot,
   query,
-  runTransaction,
   serverTimestamp,
+  setDoc,
+  updateDoc,
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -55,6 +57,17 @@ function stripUndefinedDeep<T>(value: T): T {
   return value;
 }
 
+function getFirestoreErrorCode(error: unknown): string {
+  if (error && typeof error === 'object' && 'code' in error) {
+    return String((error as { code?: unknown }).code ?? '');
+  }
+  return '';
+}
+
+/**
+ * Ensures the parent `/users/{uid}` workspace document exists with minimal reads/writes.
+ * If the document already exists and displayName is unchanged, performs 0 writes.
+ */
 export async function ensureUserWorkspace(
   uid: string,
   options: {
@@ -76,35 +89,41 @@ export async function ensureUserWorkspace(
     options.wireStyle === 'straight' ? 'straight' : 'bezier';
 
   try {
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(ref);
-      if (!snap.exists()) {
-        tx.set(ref, {
-          uid,
-          displayName: safeDisplayName,
-          activeCircuitId: safeActiveId,
-          wireStyle: safeWireStyle,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        tx.update(ref, {
-          displayName: safeDisplayName,
-          activeCircuitId: safeActiveId,
-          wireStyle: safeWireStyle,
-          updatedAt: serverTimestamp(),
-        });
-      }
-    });
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        uid,
+        displayName: safeDisplayName,
+        activeCircuitId: safeActiveId,
+        wireStyle: safeWireStyle,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    const existing = snap.data();
+    const needsProfileUpdate =
+      safeDisplayName.length > 0 && existing.displayName !== safeDisplayName;
+    if (needsProfileUpdate) {
+      await updateDoc(ref, {
+        displayName: safeDisplayName,
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
+/**
+ * Writes a circuit document using direct updateDoc/setDoc (0 reads + 1 write)
+ * instead of a read-before-write transaction, with safe fallback if existence changed.
+ */
 export async function upsertCloudCircuit(
   uid: string,
   circuit: CircuitDocument,
-  _existsInCloud?: boolean,
+  existsInCloud?: boolean,
 ): Promise<void> {
   if (!isFirestoreSafeId(uid) || !isFirestoreSafeId(circuit.id)) return;
   const path = `users/${uid}/circuits/${circuit.id}`;
@@ -115,41 +134,61 @@ export async function upsertCloudCircuit(
   const cleanWires = stripUndefinedDeep(circuit.wires.slice(0, 1500));
   const cleanGroups = stripUndefinedDeep((circuit.groups ?? []).slice(0, 100));
   const clientUpdatedAt =
-    typeof circuit.updatedAt === 'number' && Number.isFinite(circuit.updatedAt) && circuit.updatedAt >= 0
+    typeof circuit.updatedAt === 'number' &&
+    Number.isFinite(circuit.updatedAt) &&
+    circuit.updatedAt >= 0
       ? circuit.updatedAt
       : Date.now();
 
-  let attemptedOp = OperationType.WRITE;
-  try {
-    await runTransaction(db, async (tx) => {
-      const existingSnap = await tx.get(ref);
-      if (existingSnap.exists()) {
-        attemptedOp = OperationType.UPDATE;
-        tx.update(ref, {
-          name: cleanName,
-          nodes: cleanNodes,
-          wires: cleanWires,
-          groups: cleanGroups,
-          clientUpdatedAt,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        attemptedOp = OperationType.CREATE;
-        tx.set(ref, {
-          id: circuit.id,
-          ownerId: uid,
-          name: cleanName,
-          nodes: cleanNodes,
-          wires: cleanWires,
-          groups: cleanGroups,
-          clientUpdatedAt,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+  const updatePayload = {
+    name: cleanName,
+    nodes: cleanNodes,
+    wires: cleanWires,
+    groups: cleanGroups,
+    clientUpdatedAt,
+    updatedAt: serverTimestamp(),
+  };
+
+  const createPayload = {
+    id: circuit.id,
+    ownerId: uid,
+    ...updatePayload,
+    createdAt: serverTimestamp(),
+  };
+
+  if (existsInCloud) {
+    try {
+      await updateDoc(ref, updatePayload);
+      return;
+    } catch (error) {
+      const code = getFirestoreErrorCode(error);
+      if (code === 'not-found') {
+        try {
+          await setDoc(ref, createPayload);
+          return;
+        } catch (createErr) {
+          handleFirestoreError(createErr, OperationType.CREATE, path);
+        }
       }
-    });
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+    return;
+  }
+
+  try {
+    await setDoc(ref, createPayload);
   } catch (error) {
-    handleFirestoreError(error, attemptedOp, path);
+    const code = getFirestoreErrorCode(error);
+    // If document already existed remotely, `setDoc` fails update rule because createdAt != existing.createdAt
+    if (code === 'permission-denied' || code === 'already-exists') {
+      try {
+        await updateDoc(ref, updatePayload);
+        return;
+      } catch (updateErr) {
+        handleFirestoreError(updateErr, OperationType.UPDATE, path);
+      }
+    }
+    handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
 
@@ -166,10 +205,14 @@ export async function deleteCloudCircuit(
   }
 }
 
+/**
+ * Writes a custom IC library item using direct updateDoc/setDoc (0 reads + 1 write)
+ * with safe existence fallback.
+ */
 export async function upsertCloudCustomBlock(
   uid: string,
   item: CustomBlockLibraryItem,
-  _existsInCloud?: boolean,
+  existsInCloud?: boolean,
 ): Promise<void> {
   if (!isFirestoreSafeId(uid) || !isFirestoreSafeId(item.id)) return;
   const path = `users/${uid}/customBlocks/${item.id}`;
@@ -186,39 +229,59 @@ export async function upsertCloudCustomBlock(
     outputs: item.block.outputs.slice(0, 32),
   });
   const clientUpdatedAt =
-    typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) && item.updatedAt >= 0
+    typeof item.updatedAt === 'number' &&
+    Number.isFinite(item.updatedAt) &&
+    item.updatedAt >= 0
       ? item.updatedAt
       : Date.now();
 
-  let attemptedOp = OperationType.WRITE;
-  try {
-    await runTransaction(db, async (tx) => {
-      const existingSnap = await tx.get(ref);
-      if (existingSnap.exists()) {
-        attemptedOp = OperationType.UPDATE;
-        tx.update(ref, {
-          title: cleanTitle,
-          memo: cleanMemo,
-          block: cleanBlock,
-          clientUpdatedAt,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        attemptedOp = OperationType.CREATE;
-        tx.set(ref, {
-          id: item.id,
-          ownerId: uid,
-          title: cleanTitle,
-          memo: cleanMemo,
-          block: cleanBlock,
-          clientUpdatedAt,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+  const updatePayload = {
+    title: cleanTitle,
+    memo: cleanMemo,
+    block: cleanBlock,
+    clientUpdatedAt,
+    updatedAt: serverTimestamp(),
+  };
+
+  const createPayload = {
+    id: item.id,
+    ownerId: uid,
+    ...updatePayload,
+    createdAt: serverTimestamp(),
+  };
+
+  if (existsInCloud) {
+    try {
+      await updateDoc(ref, updatePayload);
+      return;
+    } catch (error) {
+      const code = getFirestoreErrorCode(error);
+      if (code === 'not-found') {
+        try {
+          await setDoc(ref, createPayload);
+          return;
+        } catch (createErr) {
+          handleFirestoreError(createErr, OperationType.CREATE, path);
+        }
       }
-    });
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+    return;
+  }
+
+  try {
+    await setDoc(ref, createPayload);
   } catch (error) {
-    handleFirestoreError(error, attemptedOp, path);
+    const code = getFirestoreErrorCode(error);
+    if (code === 'permission-denied' || code === 'already-exists') {
+      try {
+        await updateDoc(ref, updatePayload);
+        return;
+      } catch (updateErr) {
+        handleFirestoreError(updateErr, OperationType.UPDATE, path);
+      }
+    }
+    handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
 

@@ -1,7 +1,8 @@
 import type React from 'react';
-import SquishSwitch from '@/components/SquishSwitch';
-import type { CircuitNode, PortRef } from '../types/circuit';
+import type { CircuitNode, PortRef, ThemeMode } from '../types/circuit';
 import { computeSevenSeg, getNodeDefinition } from '../utils/gates';
+import { CANVAS_THEMES } from '../utils/theme';
+import { computePortHighlight } from '../utils/wiringProximity';
 import { GateSymbol } from './GateSymbol';
 
 interface CircuitNodeViewProps {
@@ -13,7 +14,9 @@ interface CircuitNodeViewProps {
   zoom: number;
   pendingPort: PortRef | null;
   hoveredPort: PortRef | null;
+  wireTipWorld: { x: number; y: number } | null;
   showPortLabels: boolean;
+  theme: ThemeMode;
   onNodePointerDown: (e: React.PointerEvent, node: CircuitNode) => void;
   onNodeContextMenu: (e: React.MouseEvent, node: CircuitNode) => void;
   onPortPointerDown: (e: React.PointerEvent, port: PortRef) => void;
@@ -28,12 +31,15 @@ export function CircuitNodeView({
   zoom,
   pendingPort,
   hoveredPort,
+  wireTipWorld,
   showPortLabels,
+  theme,
   onNodePointerDown,
   onNodeContextMenu,
   onPortPointerDown,
 }: CircuitNodeViewProps) {
   const def = getNodeDefinition(node);
+  const palette = CANVAS_THEMES[theme];
   const isHigh = value === 1;
   const portHitRadius =
     def.ports.length >= 4
@@ -51,26 +57,25 @@ export function CircuitNodeView({
     node.type === 'ADDER' ||
     node.type === 'CUSTOM';
 
+  // Keep node borders calm while wiring — only individual nearby ports highlight subtly
   const borderStroke = isSelected
-    ? '#60A5FA'
+    ? palette.cardBorderSelected
     : isOscillating
-      ? '#EF4444'
-      : isCompatibleTargetNode
-        ? 'rgba(96, 165, 250, 0.65)'
-        : isHigh
-          ? '#D97706'
-          : isIcStyle
-            ? '#38383E'
-            : '#2E2E34';
+      ? palette.cardBorderOscillating
+      : isHigh
+        ? palette.cardBorderHigh
+        : isIcStyle
+          ? palette.cardBorderIc
+          : palette.cardBorder;
 
   const cardFill =
     node.type === 'INPUT' || node.type === 'OUTPUT' || node.type === 'CLOCK'
       ? isHigh
-        ? '#201A12'
-        : '#1A1A1E'
+        ? palette.cardFillIoHigh
+        : palette.cardFill
       : isIcStyle
-        ? '#18181C'
-        : '#1A1A1E';
+        ? palette.cardFillIc
+        : palette.cardFill;
 
   return (
     <g
@@ -96,8 +101,8 @@ export function CircuitNodeView({
           width={def.width + 8}
           height={def.height + 8}
           rx={12}
-          fill="rgba(59, 130, 246, 0.06)"
-          stroke="#60A5FA"
+          fill={palette.selectionRingFill}
+          stroke={palette.selectionRingStroke}
           strokeWidth={1.5}
           strokeDasharray="4 3"
           opacity={0.95}
@@ -123,43 +128,18 @@ export function CircuitNodeView({
           <text
             x={14}
             y={21}
-            fill="#A1A1AA"
+            fill={palette.textSecondary}
             fontSize="10.5"
             fontWeight="600"
             letterSpacing="0.02em"
           >
             {(node.label || '入力 IN').slice(0, 10)}
           </text>
-          <foreignObject
-            x={12}
-            y={32}
-            width={66}
-            height={34}
-            style={{ pointerEvents: 'none', overflow: 'visible' }}
-          >
-            <div className="w-full h-full flex items-center pointer-events-none">
-              <SquishSwitch
-                checked={isHigh}
-                width={60}
-                height={30}
-                radius={15}
-                trackColor="#121215"
-                trackOnColor="#F59E0B"
-                thumbColor="#71717A"
-                thumbOnColor="#FFFBEB"
-                speed={62}
-                stretch={42}
-                hoverScale={1.03}
-                colorDuration={200}
-                ariaLabel={node.label || '入力スイッチ'}
-              />
-            </div>
-          </foreignObject>
           <text
             x={94}
             y={53}
             textAnchor="middle"
-            fill={isHigh ? '#FBBF24' : '#A1A1AA'}
+            fill={isHigh ? palette.signalHighText : palette.textSecondary}
             fontSize="16"
             fontWeight="700"
             style={{ fontFamily: 'var(--font-mono)' }}
@@ -175,7 +155,7 @@ export function CircuitNodeView({
           <text
             x={14}
             y={21}
-            fill={isHigh ? '#FBBF24' : '#A1A1AA'}
+            fill={isHigh ? palette.signalHighText : palette.textSecondary}
             fontSize="10.5"
             fontWeight="600"
             letterSpacing="0.04em"
@@ -189,14 +169,14 @@ export function CircuitNodeView({
             width={88}
             height={34}
             rx={6}
-            fill="#121215"
-            stroke={isHigh ? '#D97706' : '#2E2E34'}
+            fill={palette.cardRecessedFill}
+            stroke={isHigh ? palette.cardBorderHigh : palette.cardBorder}
             strokeWidth={1.1}
           />
           <path
             d="M22 55 H30 V41 H42 V55 H54 V41 H66 V55 H73"
             fill="none"
-            stroke={isHigh ? '#FBBF24' : '#71717A'}
+            stroke={isHigh ? palette.signalHigh : palette.textMuted}
             strokeWidth={2}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -205,7 +185,7 @@ export function CircuitNodeView({
             x={87}
             y={53}
             textAnchor="middle"
-            fill={isHigh ? '#FBBF24' : '#A1A1AA'}
+            fill={isHigh ? palette.signalHighText : palette.textSecondary}
             fontSize="13"
             fontWeight="700"
             style={{ fontFamily: 'var(--font-mono)' }}
@@ -222,7 +202,7 @@ export function CircuitNodeView({
             x={def.width - 14}
             y={21}
             textAnchor="end"
-            fill="#A1A1AA"
+            fill={palette.textSecondary}
             fontSize="10.5"
             fontWeight="600"
             letterSpacing="0.02em"
@@ -230,21 +210,21 @@ export function CircuitNodeView({
             {(node.label || '出力 OUT').slice(0, 10)}
           </text>
           {isHigh && (
-            <circle cx={40} cy={48} r={17} fill="rgba(245, 158, 11, 0.16)" />
+            <circle cx={40} cy={48} r={17} fill={palette.signalHighGlow} />
           )}
           <circle
             cx={40}
             cy={48}
             r={12}
-            fill={isHigh ? '#F59E0B' : '#121215'}
-            stroke={isHigh ? '#FDE68A' : '#323238'}
+            fill={isHigh ? palette.signalHigh : palette.ledOffFill}
+            stroke={isHigh ? palette.signalHighStroke : palette.ledOffStroke}
             strokeWidth={1.6}
           />
           <text
             x={84}
             y={53.5}
             textAnchor="middle"
-            fill={isHigh ? '#FBBF24' : '#A1A1AA'}
+            fill={isHigh ? palette.signalHighText : palette.textSecondary}
             fontSize="17"
             fontWeight="700"
             style={{ fontFamily: 'var(--font-mono)' }}
@@ -262,8 +242,8 @@ export function CircuitNodeView({
           portValues['in1'] ?? 0,
           portValues['in0'] ?? 0,
         );
-        const onColor = '#F59E0B';
-        const offColor = '#222227';
+        const onColor = palette.signalHigh;
+        const offColor = palette.segOffFill;
         const s = segState.segments;
         return (
           <g pointerEvents="none">
@@ -271,7 +251,7 @@ export function CircuitNodeView({
               x={def.width - 12}
               y={18}
               textAnchor="end"
-              fill="#A1A1AA"
+              fill={palette.textSecondary}
               fontSize="10"
               fontWeight="600"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -284,8 +264,8 @@ export function CircuitNodeView({
               width={74}
               height={80}
               rx={6}
-              fill="#111113"
-              stroke="#27272A"
+              fill={palette.segBgFill}
+              stroke={palette.segBgStroke}
               strokeWidth={1.2}
             />
             <g transform="translate(47, 34)">
@@ -310,13 +290,20 @@ export function CircuitNodeView({
           <g pointerEvents="none">
             <path
               d={`M 0 10 Q 0 0 10 0 H ${def.width - 10} Q ${def.width} 0 ${def.width} 10 V 22 H 0 Z`}
-              fill="#222227"
+              fill={palette.cardHeaderFill}
             />
-            <line x1={0} y1={22} x2={def.width} y2={22} stroke="#2E2E34" strokeWidth={1} />
+            <line
+              x1={0}
+              y1={22}
+              x2={def.width}
+              y2={22}
+              stroke={palette.cardHeaderDivider}
+              strokeWidth={1}
+            />
             <text
               x={10}
               y={14.5}
-              fill="#F4F4F5"
+              fill={palette.textPrimary}
               fontSize="9.5"
               fontWeight="700"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -327,7 +314,7 @@ export function CircuitNodeView({
               x={def.width - 10}
               y={14.5}
               textAnchor="end"
-              fill={rstVal === 1 ? '#EF4444' : '#71717A'}
+              fill={rstVal === 1 ? palette.cardBorderOscillating : palette.textMuted}
               fontSize="8.5"
               fontWeight="600"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -337,7 +324,7 @@ export function CircuitNodeView({
             <path
               d="M 1 54 L 8 60 L 1 66"
               fill="none"
-              stroke={clkVal === 1 ? '#FBBF24' : '#71717A'}
+              stroke={clkVal === 1 ? palette.signalHigh : palette.textMuted}
               strokeWidth={1.6}
               strokeLinejoin="round"
             />
@@ -347,15 +334,15 @@ export function CircuitNodeView({
               width={44}
               height={46}
               rx={6}
-              fill="#121215"
-              stroke={qVal === 1 ? '#D97706' : '#2E2E34'}
+              fill={palette.cardRecessedFill}
+              stroke={qVal === 1 ? palette.cardBorderHigh : palette.cardBorder}
               strokeWidth={1.2}
             />
             <text
               x={70}
               y={49}
               textAnchor="middle"
-              fill="#71717A"
+              fill={palette.textMuted}
               fontSize="8.5"
               fontWeight="600"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -366,7 +353,7 @@ export function CircuitNodeView({
               x={70}
               y={72}
               textAnchor="middle"
-              fill={qVal === 1 ? '#FBBF24' : '#D4D4D8'}
+              fill={qVal === 1 ? palette.signalHighText : palette.textPrimary}
               fontSize="18"
               fontWeight="700"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -384,13 +371,20 @@ export function CircuitNodeView({
           <g pointerEvents="none">
             <path
               d={`M 0 10 Q 0 0 10 0 H ${def.width - 10} Q ${def.width} 0 ${def.width} 10 V 22 H 0 Z`}
-              fill="#222227"
+              fill={palette.cardHeaderFill}
             />
-            <line x1={0} y1={22} x2={def.width} y2={22} stroke="#2E2E34" strokeWidth={1} />
+            <line
+              x1={0}
+              y1={22}
+              x2={def.width}
+              y2={22}
+              stroke={palette.cardHeaderDivider}
+              strokeWidth={1}
+            />
             <text
               x={10}
               y={14.5}
-              fill="#F4F4F5"
+              fill={palette.textPrimary}
               fontSize="9.5"
               fontWeight="700"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -400,7 +394,7 @@ export function CircuitNodeView({
             <path
               d={sel === 0 ? 'M 32 40 C 58 40, 68 60, 104 60' : 'M 32 60 L 104 60'}
               fill="none"
-              stroke={isHigh ? '#F59E0B' : '#A1A1AA'}
+              stroke={isHigh ? palette.signalHigh : palette.textSecondary}
               strokeWidth={2}
               strokeLinecap="round"
             />
@@ -410,15 +404,15 @@ export function CircuitNodeView({
               width={44}
               height={20}
               rx={5}
-              fill="#121215"
-              stroke="#2E2E34"
+              fill={palette.cardRecessedFill}
+              stroke={palette.cardBorder}
               strokeWidth={1}
             />
             <text
               x={70}
               y={83.5}
               textAnchor="middle"
-              fill="#D4D4D8"
+              fill={palette.textPrimary}
               fontSize="10"
               fontWeight="700"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -437,13 +431,20 @@ export function CircuitNodeView({
           <g pointerEvents="none">
             <path
               d={`M 0 10 Q 0 0 10 0 H ${def.width - 10} Q ${def.width} 0 ${def.width} 10 V 22 H 0 Z`}
-              fill="#222227"
+              fill={palette.cardHeaderFill}
             />
-            <line x1={0} y1={22} x2={def.width} y2={22} stroke="#2E2E34" strokeWidth={1} />
+            <line
+              x1={0}
+              y1={22}
+              x2={def.width}
+              y2={22}
+              stroke={palette.cardHeaderDivider}
+              strokeWidth={1}
+            />
             <text
               x={10}
               y={14.5}
-              fill="#F4F4F5"
+              fill={palette.textPrimary}
               fontSize="9.5"
               fontWeight="700"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -454,7 +455,7 @@ export function CircuitNodeView({
               x={def.width - 10}
               y={14.5}
               textAnchor="end"
-              fill="#71717A"
+              fill={palette.textMuted}
               fontSize="8.5"
               fontWeight="600"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -467,15 +468,15 @@ export function CircuitNodeView({
               width={48}
               height={46}
               rx={6}
-              fill="#121215"
-              stroke={sumVal === 1 || coutVal === 1 ? '#D97706' : '#2E2E34'}
+              fill={palette.cardRecessedFill}
+              stroke={sumVal === 1 || coutVal === 1 ? palette.cardBorderHigh : palette.cardBorder}
               strokeWidth={1.1}
             />
             <text
               x={70}
               y={57}
               textAnchor="middle"
-              fill={sumVal === 1 || coutVal === 1 ? '#FBBF24' : '#A1A1AA'}
+              fill={sumVal === 1 || coutVal === 1 ? palette.signalHighText : palette.textSecondary}
               fontSize="16"
               fontWeight="700"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -486,7 +487,7 @@ export function CircuitNodeView({
               x={70}
               y={73}
               textAnchor="middle"
-              fill="#A1A1AA"
+              fill={palette.textSecondary}
               fontSize="9.5"
               fontWeight="600"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -507,24 +508,24 @@ export function CircuitNodeView({
           <g pointerEvents="none">
             <path
               d={`M 0 10 Q 0 0 10 0 H ${def.width - 10} Q ${def.width} 0 ${def.width} 10 V 22 H 0 Z`}
-              fill="#222227"
+              fill={palette.cardHeaderFill}
             />
             <line
               x1={0}
               y1={22}
               x2={def.width}
               y2={22}
-              stroke="#2E2E34"
+              stroke={palette.cardHeaderDivider}
               strokeWidth={1}
             />
-            <text x={10} y={14.5} fill="#F4F4F5" fontSize="10" fontWeight="700">
+            <text x={10} y={14.5} fill={palette.textPrimary} fontSize="10" fontWeight="700">
               {shortTitle}
             </text>
             <text
               x={def.width - 10}
               y={14.5}
               textAnchor="end"
-              fill="#71717A"
+              fill={palette.textMuted}
               fontSize="8.5"
               fontWeight="600"
               style={{ fontFamily: 'var(--font-mono)' }}
@@ -540,7 +541,7 @@ export function CircuitNodeView({
                 width={26}
                 height={16}
                 className="w-[26px] h-[16px]"
-                strokeColor={isHigh ? '#FBBF24' : '#A1A1AA'}
+                strokeColor={isHigh ? palette.signalHigh : palette.textSecondary}
               />
             </g>
             {isOscillating && (
@@ -548,7 +549,7 @@ export function CircuitNodeView({
                 x={def.width - 10}
                 y={def.height - 8}
                 textAnchor="end"
-                fill="#EF4444"
+                fill={palette.cardBorderOscillating}
                 fontSize="11"
                 fontWeight="700"
               >
@@ -575,14 +576,14 @@ export function CircuitNodeView({
                 width={56}
                 height={34}
                 className="w-[56px] h-[34px]"
-                strokeColor={isHigh ? '#FBBF24' : '#D4D4D8'}
+                strokeColor={isHigh ? palette.signalHigh : palette.gateSymbolIdle}
               />
             </g>
             <text
               x={def.width / 2}
               y={def.height - 11}
               textAnchor="middle"
-              fill={isHigh ? '#FBBF24' : '#A1A1AA'}
+              fill={isHigh ? palette.signalHighText : palette.textSecondary}
               fontSize="10.5"
               fontWeight="600"
               letterSpacing="0.06em"
@@ -595,7 +596,7 @@ export function CircuitNodeView({
                 x={def.width - 10}
                 y={16}
                 textAnchor="end"
-                fill="#EF4444"
+                fill={palette.cardBorderOscillating}
                 fontSize="11"
                 fontWeight="700"
               >
@@ -605,7 +606,7 @@ export function CircuitNodeView({
           </g>
         )}
 
-      {/* Ports */}
+      {/* Ports with subtle proximity-based highlighting */}
       {def.ports.map((port) => {
         const pVal = portValues[port.id] ?? 0;
         const isPendingSource =
@@ -617,28 +618,45 @@ export function CircuitNodeView({
         const isHovered =
           hoveredPort?.nodeId === node.id && hoveredPort?.portId === port.id;
 
-        const portFill = isPendingSource
-          ? '#60A5FA'
-          : pVal === 1
-            ? '#F59E0B'
-            : port.direction === 'in'
-              ? '#111113'
-              : '#3F3F46';
+        const highlight = computePortHighlight({
+          isPendingSource,
+          isValidCandidate,
+          isHovered,
+          portWorldPos: { x: node.x + port.dx, y: node.y + port.dy },
+          wireTipWorld,
+        });
+
+        const portFill =
+          highlight.level === 'source'
+            ? palette.portSnapStroke
+            : pVal === 1
+              ? palette.signalHigh
+              : port.direction === 'in'
+                ? palette.portInFill
+                : palette.portOutFill;
 
         const portStroke =
-          isPendingSource || isHovered
-            ? '#60A5FA'
-            : isValidCandidate
-              ? '#60A5FA'
+          highlight.level === 'source' || highlight.level === 'snap'
+            ? palette.portSnapStroke
+            : highlight.level === 'near'
+              ? palette.portProximityStroke
               : pVal === 1
-                ? '#FDE68A'
-                : '#A1A1AA';
+                ? palette.portStrokeHigh
+                : palette.portStrokeIdle;
+
+        const portRadius =
+          highlight.level === 'snap'
+            ? 6.8
+            : highlight.level === 'near'
+              ? 6.3
+              : 6;
 
         return (
           <g
             key={port.id}
             transform={`translate(${port.dx}, ${port.dy})`}
             data-testid={`port-${node.id}-${port.id}`}
+            data-port-highlight={highlight.level}
             className="cursor-crosshair"
             onPointerDown={(e) => {
               e.stopPropagation();
@@ -649,25 +667,43 @@ export function CircuitNodeView({
               });
             }}
           >
-            {(isValidCandidate || isPendingSource || isHovered) && (
+            {/* Subtle proximity or snap cue — never lit on distant ports */}
+            {highlight.level === 'source' && (
               <circle
-                r={13}
-                fill={
-                  isPendingSource
-                    ? 'rgba(96, 165, 250, 0.25)'
-                    : 'rgba(96, 165, 250, 0.14)'
-                }
-                stroke="#60A5FA"
+                r={9.5}
+                fill={palette.portSnapFill}
+                stroke={palette.portSnapStroke}
+                strokeWidth={1.3}
+                opacity={0.85}
+                pointerEvents="none"
+              />
+            )}
+            {highlight.level === 'snap' && (
+              <circle
+                r={10.5}
+                fill={palette.portSnapFill}
+                stroke={palette.portSnapStroke}
                 strokeWidth={1.5}
+                opacity={0.92}
+                pointerEvents="none"
+              />
+            )}
+            {highlight.level === 'near' && (
+              <circle
+                r={9}
+                fill={palette.portProximityFill}
+                stroke={palette.portProximityStroke}
+                strokeWidth={1.2}
+                opacity={Number((highlight.intensity * 0.68).toFixed(2))}
                 pointerEvents="none"
               />
             )}
 
             <circle
-              r={6}
+              r={portRadius}
               fill={portFill}
               stroke={portStroke}
-              strokeWidth={1.8}
+              strokeWidth={highlight.level === 'snap' ? 2 : 1.75}
               pointerEvents="none"
             />
 
@@ -679,7 +715,7 @@ export function CircuitNodeView({
                   x={port.direction === 'in' ? 11 : -11}
                   y={3.5}
                   textAnchor={port.direction === 'in' ? 'start' : 'end'}
-                  fill="#71717A"
+                  fill={palette.portLabelText}
                   fontSize="8.8"
                   fontWeight="600"
                   style={{ fontFamily: 'var(--font-mono)' }}

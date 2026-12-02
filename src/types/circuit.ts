@@ -140,12 +140,15 @@ export interface ViewportState {
   zoom: number;
 }
 
+export type ThemeMode = 'dark' | 'light';
+
 export interface AppSettings {
   snapToGrid: boolean;
   animateSignals: boolean;
   showPortLabels: boolean;
   wireStyle: WireStyle;
   showMinimap: boolean;
+  theme: ThemeMode;
 }
 
 export interface PortRef {
