@@ -1,0 +1,202 @@
+import type { GateType } from '../types/circuit';
+
+interface GateSymbolProps {
+  type: GateType;
+  className?: string;
+  strokeColor?: string;
+  width?: number | string;
+  height?: number | string;
+}
+
+/**
+ * Clean IEEE/ANSI logic gate vector symbols for both canvas nodes and palette buttons.
+ */
+export function GateSymbol({
+  type,
+  className = 'w-10 h-6',
+  strokeColor = 'currentColor',
+  width,
+  height,
+}: GateSymbolProps) {
+  switch (type) {
+    case 'INPUT':
+      return (
+        <svg viewBox="0 0 40 28" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <rect
+            x="4"
+            y="4"
+            width="24"
+            height="20"
+            rx="4"
+            stroke={strokeColor}
+            strokeWidth="2"
+          />
+          <line x1="28" y1="14" x2="38" y2="14" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <circle cx="16" cy="14" r="4" fill={strokeColor} />
+        </svg>
+      );
+    case 'OUTPUT':
+      return (
+        <svg viewBox="0 0 40 28" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <line x1="2" y1="14" x2="12" y2="14" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <circle cx="24" cy="14" r="10" stroke={strokeColor} strokeWidth="2" />
+          <circle cx="24" cy="14" r="4.5" stroke={strokeColor} strokeWidth="1.75" />
+        </svg>
+      );
+    case 'HEX7SEG':
+      return (
+        <svg viewBox="0 0 40 28" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <rect x="11" y="3" width="18" height="22" rx="3" stroke={strokeColor} strokeWidth="1.8" />
+          <line x1="3" y1="8" x2="11" y2="8" stroke={strokeColor} strokeWidth="1.6" strokeLinecap="round" />
+          <line x1="3" y1="14" x2="11" y2="14" stroke={strokeColor} strokeWidth="1.6" strokeLinecap="round" />
+          <line x1="3" y1="20" x2="11" y2="20" stroke={strokeColor} strokeWidth="1.6" strokeLinecap="round" />
+          <path
+            d="M17 7.5 H23 M16.5 8.5 V13 M23.5 8.5 V13 M17 14 H23 M16.5 15 V19.5 M23.5 15 V19.5 M17 20.5 H23"
+            stroke={strokeColor}
+            strokeWidth="1.7"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case 'AND':
+      return (
+        <svg viewBox="0 0 56 36" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <path
+            d="M12 5 H28 C38 5 44 10.5 44 18 C44 25.5 38 31 28 31 H12 Z"
+            stroke={strokeColor}
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <line x1="2" y1="12" x2="12" y2="12" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="2" y1="24" x2="12" y2="24" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="44" y1="18" x2="54" y2="18" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'NAND':
+      return (
+        <svg viewBox="0 0 56 36" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <path
+            d="M10 5 H25 C34 5 40 10.5 40 18 C40 25.5 34 31 25 31 H10 Z"
+            stroke={strokeColor}
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <circle cx="44" cy="18" r="3.4" stroke={strokeColor} strokeWidth="2" />
+          <line x1="2" y1="12" x2="10" y2="12" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="2" y1="24" x2="10" y2="24" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="47.5" y1="18" x2="54" y2="18" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'OR':
+      return (
+        <svg viewBox="0 0 56 36" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <path
+            d="M11 5 H24 C34 5 42 10.5 45 18 C42 25.5 34 31 24 31 H11 C15 24 15 12 11 5 Z"
+            stroke={strokeColor}
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <line x1="2" y1="12" x2="13" y2="12" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="2" y1="24" x2="13" y2="24" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="45" y1="18" x2="54" y2="18" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'NOR':
+      return (
+        <svg viewBox="0 0 56 36" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <path
+            d="M9 5 H21 C31 5 38 10.5 41 18 C38 25.5 31 31 21 31 H9 C13 24 13 12 9 5 Z"
+            stroke={strokeColor}
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <circle cx="45" cy="18" r="3.4" stroke={strokeColor} strokeWidth="2" />
+          <line x1="2" y1="12" x2="11" y2="12" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="2" y1="24" x2="11" y2="24" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="48.5" y1="18" x2="54" y2="18" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'XOR':
+      return (
+        <svg viewBox="0 0 56 36" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <path
+            d="M8 5 C12 12 12 24 8 31"
+            stroke={strokeColor}
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M14 5 H25 C34 5 42 10.5 45 18 C42 25.5 34 31 25 31 H14 C18 24 18 12 14 5 Z"
+            stroke={strokeColor}
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <line x1="2" y1="12" x2="9" y2="12" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="2" y1="24" x2="9" y2="24" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="45" y1="18" x2="54" y2="18" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'XNOR':
+      return (
+        <svg viewBox="0 0 56 36" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <path
+            d="M7 5 C11 12 11 24 7 31"
+            stroke={strokeColor}
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M13 5 H22 C31 5 38 10.5 41 18 C38 25.5 31 31 22 31 H13 C17 24 17 12 13 5 Z"
+            stroke={strokeColor}
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <circle cx="45" cy="18" r="3.4" stroke={strokeColor} strokeWidth="2" />
+          <line x1="2" y1="12" x2="8" y2="12" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="2" y1="24" x2="8" y2="24" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="48.5" y1="18" x2="54" y2="18" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'NOT':
+      return (
+        <svg viewBox="0 0 56 36" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <path
+            d="M13 6 L39 18 L13 30 Z"
+            stroke={strokeColor}
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          <circle cx="43.5" cy="18" r="3.4" stroke={strokeColor} strokeWidth="2" />
+          <line x1="2" y1="18" x2="13" y2="18" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="47" y1="18" x2="54" y2="18" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'CUSTOM':
+      return (
+        <svg viewBox="0 0 56 36" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <rect
+            x="14"
+            y="5"
+            width="28"
+            height="26"
+            rx="4"
+            stroke={strokeColor}
+            strokeWidth="2.2"
+          />
+          <rect
+            x="21"
+            y="12"
+            width="14"
+            height="12"
+            rx="2"
+            stroke={strokeColor}
+            strokeWidth="1.6"
+          />
+          <line x1="4" y1="12" x2="14" y2="12" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="4" y1="24" x2="14" y2="24" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="42" y1="12" x2="52" y2="12" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+          <line x1="42" y1="24" x2="52" y2="24" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+  }
+}

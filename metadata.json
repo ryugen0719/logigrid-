@@ -1,0 +1,8 @@
+{
+  "name": "LogiGrid",
+  "description": "スマートフォンやタブレットでも快適に操作できるシンプルで直感的な論理回路シミュレータ",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

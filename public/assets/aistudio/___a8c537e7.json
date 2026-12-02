@@ -1,0 +1,388 @@
+{
+  "version": 1,
+  "app": "LogiGrid",
+  "name": "審査",
+  "nodes": [
+    {
+      "id": "node_mx5no2k1_1_pc66",
+      "type": "INPUT",
+      "x": -20,
+      "y": 340,
+      "label": "A",
+      "value": 0
+    },
+    {
+      "id": "node_mx5no2uu_2_720n",
+      "type": "INPUT",
+      "x": -20,
+      "y": 420,
+      "label": "B",
+      "value": 0
+    },
+    {
+      "id": "node_mx5no37k_3_ws4y",
+      "type": "INPUT",
+      "x": -20,
+      "y": 500,
+      "label": "C",
+      "value": 0
+    },
+    {
+      "id": "node_mx5no3wg_4_e42e",
+      "type": "INPUT",
+      "x": -20,
+      "y": 580,
+      "label": "D",
+      "value": 0
+    },
+    {
+      "id": "node_mx5nop7k_5_nz6i",
+      "type": "XOR",
+      "x": 180,
+      "y": 420
+    },
+    {
+      "id": "node_mx5noqdo_6_avky",
+      "type": "AND",
+      "x": 180,
+      "y": 340
+    },
+    {
+      "id": "node_mx5noz86_b_wmf2",
+      "type": "XOR",
+      "x": 180,
+      "y": 600
+    },
+    {
+      "id": "node_mx5noz86_c_4y95",
+      "type": "AND",
+      "x": 180,
+      "y": 520
+    },
+    {
+      "id": "node_mx5ns0lq_4_ltij",
+      "type": "OUTPUT",
+      "x": 860,
+      "y": 340,
+      "label": "4"
+    },
+    {
+      "id": "node_mx5oj5ro_1_phni",
+      "type": "AND",
+      "x": 380,
+      "y": 340
+    },
+    {
+      "id": "node_mx5ojb8o_4_fcy5",
+      "type": "AND",
+      "x": 380,
+      "y": 420
+    },
+    {
+      "id": "node_mx5ojh5e_7_ch9i",
+      "type": "AND",
+      "x": 380,
+      "y": 500
+    },
+    {
+      "id": "node_mx5ojvgv_a_54md",
+      "type": "OR",
+      "x": 580,
+      "y": 460
+    },
+    {
+      "id": "node_mx5ojzk8_d_a0i0",
+      "type": "OR",
+      "x": 720,
+      "y": 400
+    },
+    {
+      "id": "node_mx5om03n_k_bima",
+      "type": "NOR",
+      "x": 440,
+      "y": 760
+    },
+    {
+      "id": "node_mx5om8yd_n_cqfi",
+      "type": "NOR",
+      "x": 440,
+      "y": 600
+    },
+    {
+      "id": "node_mx5on1wl_q_stc1",
+      "type": "AND",
+      "x": 640,
+      "y": 640
+    },
+    {
+      "id": "node_mx5oneo5_t_kaax",
+      "type": "AND",
+      "x": 640,
+      "y": 780
+    },
+    {
+      "id": "node_mx5oo1os_w_5zf2",
+      "type": "AND",
+      "x": 440,
+      "y": 920
+    },
+    {
+      "id": "node_mx5oognm_z_l32d",
+      "type": "OR",
+      "x": 840,
+      "y": 720
+    },
+    {
+      "id": "node_mx5oojti_12_b80j",
+      "type": "OR",
+      "x": 1000,
+      "y": 820
+    },
+    {
+      "id": "node_mx5opd4z_15_eq55",
+      "type": "OUTPUT",
+      "x": 1240,
+      "y": 820
+    }
+  ],
+  "wires": [
+    {
+      "id": "wire_mx5novaa_7_4yet",
+      "fromNodeId": "node_mx5no2k1_1_pc66",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5noqdo_6_avky",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5novsc_8_5vkw",
+      "fromNodeId": "node_mx5no2k1_1_pc66",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5nop7k_5_nz6i",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5nowbs_9_q5d9",
+      "fromNodeId": "node_mx5no2uu_2_720n",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5noqdo_6_avky",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5nowsg_a_08wm",
+      "fromNodeId": "node_mx5no2uu_2_720n",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5nop7k_5_nz6i",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5np23m_d_xs92",
+      "fromNodeId": "node_mx5no37k_3_ws4y",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5noz86_c_4y95",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5np2og_e_dzjj",
+      "fromNodeId": "node_mx5no37k_3_ws4y",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5noz86_b_wmf2",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5np39r_f_hn2w",
+      "fromNodeId": "node_mx5no3wg_4_e42e",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5noz86_c_4y95",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5np3ss_g_p457",
+      "fromNodeId": "node_mx5no3wg_4_e42e",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5noz86_b_wmf2",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5oj9jg_2_l1s5",
+      "fromNodeId": "node_mx5noz86_c_4y95",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5oj5ro_1_phni",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5oja66_3_2ps9",
+      "fromNodeId": "node_mx5noqdo_6_avky",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5oj5ro_1_phni",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5ojfdk_5_2jfh",
+      "fromNodeId": "node_mx5nop7k_5_nz6i",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5ojb8o_4_fcy5",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5ojgfm_6_d8qa",
+      "fromNodeId": "node_mx5noz86_c_4y95",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5ojb8o_4_fcy5",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5ojwx0_b_lwit",
+      "fromNodeId": "node_mx5ojb8o_4_fcy5",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5ojvgv_a_54md",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5ojxgg_c_7l1n",
+      "fromNodeId": "node_mx5ojh5e_7_ch9i",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5ojvgv_a_54md",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5ok2ik_e_n7qy",
+      "fromNodeId": "node_mx5ojvgv_a_54md",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5ojzk8_d_a0i0",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5ok3cx_f_qo3f",
+      "fromNodeId": "node_mx5oj5ro_1_phni",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5ojzk8_d_a0i0",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5ok40j_g_5jsb",
+      "fromNodeId": "node_mx5ojzk8_d_a0i0",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5ns0lq_4_ltij",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5okdpk_h_iivi",
+      "fromNodeId": "node_mx5noz86_b_wmf2",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5ojh5e_7_ch9i",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5okkwf_j_11f8",
+      "fromNodeId": "node_mx5noqdo_6_avky",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5ojh5e_7_ch9i",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5om46z_l_xzc1",
+      "fromNodeId": "node_mx5noz86_b_wmf2",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5om03n_k_bima",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5om6iq_m_xxy0",
+      "fromNodeId": "node_mx5noz86_c_4y95",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5om03n_k_bima",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5omexi_o_c7tx",
+      "fromNodeId": "node_mx5nop7k_5_nz6i",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5om8yd_n_cqfi",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5omg6e_p_jyc0",
+      "fromNodeId": "node_mx5noqdo_6_avky",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5om8yd_n_cqfi",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5on3jm_r_pb0t",
+      "fromNodeId": "node_mx5om8yd_n_cqfi",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5on1wl_q_stc1",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5on7ol_s_xe92",
+      "fromNodeId": "node_mx5noz86_c_4y95",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5on1wl_q_stc1",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5onh78_u_x33r",
+      "fromNodeId": "node_mx5om03n_k_bima",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5oneo5_t_kaax",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5onlba_v_ea4z",
+      "fromNodeId": "node_mx5noqdo_6_avky",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5oneo5_t_kaax",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5oo954_x_15pc",
+      "fromNodeId": "node_mx5noz86_b_wmf2",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5oo1os_w_5zf2",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5oobf1_y_n4t7",
+      "fromNodeId": "node_mx5nop7k_5_nz6i",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5oo1os_w_5zf2",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5ooiij_10_wg2x",
+      "fromNodeId": "node_mx5oneo5_t_kaax",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5oognm_z_l32d",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5ooj7l_11_6btr",
+      "fromNodeId": "node_mx5on1wl_q_stc1",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5oognm_z_l32d",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5oolcu_13_xxii",
+      "fromNodeId": "node_mx5oognm_z_l32d",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5oojti_12_b80j",
+      "toPortId": "in0"
+    },
+    {
+      "id": "wire_mx5oomj2_14_qg33",
+      "fromNodeId": "node_mx5oo1os_w_5zf2",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5oojti_12_b80j",
+      "toPortId": "in1"
+    },
+    {
+      "id": "wire_mx5opf8o_16_9mw9",
+      "fromNodeId": "node_mx5oojti_12_b80j",
+      "fromPortId": "out0",
+      "toNodeId": "node_mx5opd4z_15_eq55",
+      "toPortId": "in0"
+    }
+  ]
+}
