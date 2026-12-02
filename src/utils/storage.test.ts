@@ -3,17 +3,21 @@ import assert from 'node:assert/strict';
 import {
   CIRCUITS_BACKUP_KEY,
   CIRCUITS_STORAGE_KEY,
+  loadActiveDraft,
   loadCircuitsWithRecovery,
+  loadCustomBlockLibrary,
+  mergeCloudAndLocalBlocks,
+  mergeCloudAndLocalCircuits,
   moveCircuitToTrash,
   persistCircuits,
   pushCircuitSnapshot,
   reconcileDraftRecovery,
   restoreCircuitFromTrash,
   saveActiveDraft,
-  loadActiveDraft,
+  saveCustomBlockLibrary,
   type StorageLike,
 } from './storage';
-import type { CircuitDocument } from '../types/circuit';
+import type { CircuitDocument, CustomBlockLibraryItem } from '../types/circuit';
 
 class MemoryStorage implements StorageLike {
   map = new Map<string, string>();
@@ -169,3 +173,76 @@ test('loadCircuitsWithRecovery discards corrupted items and invalid backup grace
   assert.equal(res.repairedCount, 1);
   assert.equal(res.circuits[0].id, 'valid1');
 });
+
+test('custom IC library persists and reloads cleanly', () => {
+  const storage = new MemoryStorage();
+  const item: CustomBlockLibraryItem = {
+    id: 'ic_test_1',
+    title: '半加算器IC',
+    memo: '再利用テスト',
+    block: {
+      title: '半加算器IC',
+      memo: '再利用テスト',
+      nodes: [{ id: 'x1', type: 'XOR', x: 0, y: 0 }],
+      wires: [],
+      inputs: [
+        { portId: 'in0', direction: 'in', label: 'A', targetNodeId: 'x1', targetPortId: 'in0' },
+        { portId: 'in1', direction: 'in', label: 'B', targetNodeId: 'x1', targetPortId: 'in1' },
+      ],
+      outputs: [
+        { portId: 'out0', direction: 'out', label: 'S', targetNodeId: 'x1', targetPortId: 'out0' },
+      ],
+    },
+    updatedAt: 5000,
+  };
+
+  assert.equal(saveCustomBlockLibrary([item], storage), true);
+  const loaded = loadCustomBlockLibrary(storage);
+  assert.equal(loaded.length, 1);
+  assert.equal(loaded[0].id, 'ic_test_1');
+  assert.equal(loaded[0].title, '半加算器IC');
+});
+
+test('mergeCloudAndLocalCircuits & mergeCloudAndLocalBlocks reconcile newer versions and local-only items', () => {
+  const localOnly = makeDoc('loc1', 'ローカルのみ', 3000);
+  const localNewer = makeDoc('shared1', 'ローカル新しい', 8000);
+  const localOlder = makeDoc('shared2', 'ローカル古い', 2000);
+
+  const cloudOlder = makeDoc('shared1', 'クラウド古い', 4000);
+  const cloudNewer = makeDoc('shared2', 'クラウド新しい', 9000);
+  const cloudOnly = makeDoc('cld1', 'クラウドのみ', 5000);
+
+  const { merged, toUpload } = mergeCloudAndLocalCircuits(
+    [localOnly, localNewer, localOlder],
+    [cloudOlder, cloudNewer, cloudOnly],
+  );
+
+  assert.equal(merged.length, 4);
+  assert.equal(merged.find((c) => c.id === 'shared1')?.name, 'ローカル新しい');
+  assert.equal(merged.find((c) => c.id === 'shared2')?.name, 'クラウド新しい');
+  assert.deepEqual(
+    toUpload.map((c) => c.id).sort(),
+    ['loc1', 'shared1'],
+  );
+
+  const mkBlock = (id: string, title: string, updatedAt: number): CustomBlockLibraryItem => ({
+    id,
+    title,
+    block: {
+      title,
+      nodes: [{ id: 'n', type: 'NOT', x: 0, y: 0 }],
+      wires: [],
+      inputs: [{ portId: 'in0', direction: 'in', label: 'A', targetNodeId: 'n', targetPortId: 'in0' }],
+      outputs: [{ portId: 'out0', direction: 'out', label: 'Y', targetNodeId: 'n', targetPortId: 'out0' }],
+    },
+    updatedAt,
+  });
+
+  const blockMerge = mergeCloudAndLocalBlocks(
+    [mkBlock('b1', 'ローカルIC', 6000)],
+    [mkBlock('b2', 'クラウドIC', 7000)],
+  );
+  assert.equal(blockMerge.merged.length, 2);
+  assert.deepEqual(blockMerge.toUpload.map((b) => b.id), ['b1']);
+});
+

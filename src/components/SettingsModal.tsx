@@ -46,7 +46,7 @@ export function SettingsModal({
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+        className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer ${
           checked ? 'bg-emerald-500' : 'bg-slate-700'
         }`}
       >
@@ -61,13 +61,18 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-modal-title"
+      onClick={onClose}
+      data-testid="settings-modal"
     >
-      <div className="w-full sm:max-w-md max-h-[88vh] bg-[#131822] border border-white/12 rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-4 shrink-0">
+      <div
+        className="w-full sm:max-w-md max-h-[88vh] panel-glass border border-[#28364C] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-5 py-4 border-b border-[#1E293B] flex items-center justify-between gap-4 shrink-0">
           <h2 id="settings-modal-title" className="text-base font-bold text-slate-100">
             設定と操作ガイド
           </h2>
@@ -75,22 +80,66 @@ export function SettingsModal({
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+            className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="p-5 overflow-y-auto space-y-5">
+          {/* Wire routing style */}
+          <div className="space-y-2">
+            <div className="text-sm font-medium text-slate-100">配線スタイル</div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                data-testid="wire-style-bezier"
+                onClick={() =>
+                  onUpdateSettings({ ...settings, wireStyle: 'bezier' })
+                }
+                className={`h-10 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                  settings.wireStyle === 'bezier'
+                    ? 'bg-sky-500/15 border-sky-400/50 text-sky-200'
+                    : 'bg-[#111826] border-[#253349] text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                滑らか (ベジェ曲線)
+              </button>
+              <button
+                type="button"
+                data-testid="wire-style-orthogonal"
+                onClick={() =>
+                  onUpdateSettings({ ...settings, wireStyle: 'orthogonal' })
+                }
+                className={`h-10 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                  settings.wireStyle === 'orthogonal'
+                    ? 'bg-sky-500/15 border-sky-400/50 text-sky-200'
+                    : 'bg-[#111826] border-[#253349] text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                直角 (基板パターン)
+              </button>
+            </div>
+          </div>
+
           {/* Preferences */}
-          <div className="divide-y divide-white/8">
+          <div className="divide-y divide-[#1E293B]">
             <ToggleRow
               id="setting-snap"
               label="グリッドに合わせる"
-              description="部品を20pxドットグリッドに沿って整列します"
+              description="部品を20pxグリッドに沿って整列します"
               checked={settings.snapToGrid}
               onChange={(snapToGrid) =>
                 onUpdateSettings({ ...settings, snapToGrid })
+              }
+            />
+            <ToggleRow
+              id="setting-minimap"
+              label="ミニマップを表示"
+              description="大規模回路の全体俯瞰とジャンプ移動用マップを表示します"
+              checked={settings.showMinimap}
+              onChange={(showMinimap) =>
+                onUpdateSettings({ ...settings, showMinimap })
               }
             />
             <ToggleRow
@@ -113,17 +162,16 @@ export function SettingsModal({
             />
           </div>
 
-          {/* Touch & Desktop Quick Guide */}
-          <div className="rounded-2xl bg-[#0B0E14]/70 border border-white/8 p-4 space-y-2">
-            <h3 className="text-xs font-semibold text-slate-300">
-              基本操作
+          {/* Quick Guide */}
+          <div className="rounded-xl bg-[#0A0F18] border border-[#1D283B] p-4 space-y-2">
+            <h3 className="text-xs font-semibold text-slate-200">
+              大規模回路の便利な操作
             </h3>
             <ul className="text-xs text-slate-400 space-y-1.5 leading-relaxed">
-              <li>・部品パレットをタップ、またはキャンバスへドラッグして配置</li>
-              <li>・端子をドラッグ、または「端子タップ → 接続先タップ」で配線</li>
-              <li>・INPUT部品をタップすると 0 / 1 が即座に切り替わります</li>
-              <li>・長押し (PCは右クリック) でコピー・複製・削除メニュー表示</li>
-              <li>・2本指でキャンバス移動・ピンチで拡大縮小</li>
+              <li>・Ctrl+K で部品・エリアを検索して即座にフォーカス移動</li>
+              <li>・複数部品を「1ブロック化」→「マイICに保存」で再利用可能</li>
+              <li>・CLOCK と D-FF を使うとカウンタやレジスタ等の順序回路を動作可能</li>
+              <li>・複数選択ツールバーから左揃え・上揃え・等間隔整列を実行</li>
             </ul>
           </div>
 
@@ -135,7 +183,7 @@ export function SettingsModal({
                 onRestoreSamples();
                 onClose();
               }}
-              className="flex-1 min-h-[42px] px-3.5 rounded-xl bg-[#1A2130] hover:bg-[#232C3F] border border-white/10 text-xs font-medium text-slate-200 flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+              className="flex-1 min-h-[42px] px-3.5 rounded-xl bg-[#161F30] hover:bg-[#1E2A40] border border-[#28364C] text-xs font-medium text-slate-200 flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
             >
               <RotateCcw className="w-4 h-4 text-sky-400" />
               <span>サンプル回路を追加</span>
@@ -146,7 +194,7 @@ export function SettingsModal({
                 onClearCanvas();
                 onClose();
               }}
-              className="flex-1 min-h-[42px] px-3.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/20 border border-rose-500/25 text-xs font-medium text-rose-300 flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+              className="flex-1 min-h-[42px] px-3.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/20 border border-rose-500/30 text-xs font-medium text-rose-300 flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
               <span>キャンバスをクリア</span>

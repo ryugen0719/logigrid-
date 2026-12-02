@@ -6,10 +6,12 @@ import type {
   CircuitWire,
   ClipboardData,
   CustomBlockData,
+  CustomBlockLibraryItem,
   CustomPortMapping,
   GateType,
   GroupColor,
   PortRef,
+  WireStyle,
 } from '../types/circuit';
 import {
   GATE_DEFINITIONS,
@@ -1455,6 +1457,98 @@ export function buildBezierPath(
   return `M ${x1} ${y1} C ${cx1} ${y1}, ${cx2} ${y2}, ${x2} ${y2}`;
 }
 
+function getOrthogonalWaypoints(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): { x: number; y: number }[] {
+  const stub = 22;
+  if (x2 >= x1 + stub * 2) {
+    const midX = Math.round((x1 + x2) / 2);
+    if (Math.abs(y2 - y1) < 2) {
+      return [
+        { x: x1, y: y1 },
+        { x: x2, y: y2 },
+      ];
+    }
+    return [
+      { x: x1, y: y1 },
+      { x: midX, y: y1 },
+      { x: midX, y: y2 },
+      { x: x2, y: y2 },
+    ];
+  }
+
+  // Loopback / feedback path cleanly wraps above or below
+  const startOutX = x1 + stub;
+  const endInX = x2 - stub;
+  const midY = Math.abs(y2 - y1) >= 48 ? Math.round((y1 + y2) / 2) : y1 - 56;
+  return [
+    { x: x1, y: y1 },
+    { x: startOutX, y: y1 },
+    { x: startOutX, y: midY },
+    { x: endInX, y: midY },
+    { x: endInX, y: y2 },
+    { x: x2, y: y2 },
+  ];
+}
+
+export function buildOrthogonalPath(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): string {
+  const pts = getOrthogonalWaypoints(x1, y1, x2, y2);
+  if (pts.length <= 2) {
+    return `M ${x1} ${y1} L ${x2} ${y2}`;
+  }
+
+  const r = 8;
+  let d = `M ${pts[0].x} ${pts[0].y}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const prev = pts[i - 1];
+    const curr = pts[i];
+    const next = pts[i + 1];
+
+    const v1x = curr.x - prev.x;
+    const v1y = curr.y - prev.y;
+    const l1 = Math.hypot(v1x, v1y);
+
+    const v2x = next.x - curr.x;
+    const v2y = next.y - curr.y;
+    const l2 = Math.hypot(v2x, v2y);
+
+    if (l1 < 1 || l2 < 1) {
+      d += ` L ${curr.x} ${curr.y}`;
+      continue;
+    }
+
+    const corner = Math.min(r, l1 / 2, l2 / 2);
+    const beforeX = curr.x - (v1x / l1) * corner;
+    const beforeY = curr.y - (v1y / l1) * corner;
+    const afterX = curr.x + (v2x / l2) * corner;
+    const afterY = curr.y + (v2y / l2) * corner;
+    d += ` L ${beforeX} ${beforeY} Q ${curr.x} ${curr.y} ${afterX} ${afterY}`;
+  }
+  const last = pts[pts.length - 1];
+  d += ` L ${last.x} ${last.y}`;
+  return d;
+}
+
+export function buildWirePath(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  style: WireStyle = 'bezier',
+): string {
+  return style === 'orthogonal'
+    ? buildOrthogonalPath(x1, y1, x2, y2)
+    : buildBezierPath(x1, y1, x2, y2);
+}
+
 export function evaluateBezierPoint(
   x1: number,
   y1: number,
@@ -1477,3 +1571,218 @@ export function evaluateBezierPoint(
     y: uuu * y1 + 3 * uu * t * y1 + 3 * u * tt * y2 + ttt * y2,
   };
 }
+
+export function evaluateWirePoint(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  t: number,
+  style: WireStyle = 'bezier',
+): { x: number; y: number } {
+  if (style !== 'orthogonal') {
+    return evaluateBezierPoint(x1, y1, x2, y2, t);
+  }
+  const pts = getOrthogonalWaypoints(x1, y1, x2, y2);
+  let total = 0;
+  const segLens: number[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const len = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+    segLens.push(len);
+    total += len;
+  }
+  if (total === 0) return { x: x1, y: y1 };
+  let target = total * Math.max(0, Math.min(1, t));
+  for (let i = 0; i < segLens.length; i++) {
+    const len = segLens[i];
+    if (target <= len || i === segLens.length - 1) {
+      const ratio = len > 0 ? target / len : 0;
+      return {
+        x: pts[i].x + (pts[i + 1].x - pts[i].x) * ratio,
+        y: pts[i].y + (pts[i + 1].y - pts[i].y) * ratio,
+      };
+    }
+    target -= len;
+  }
+  return { x: x2, y: y2 };
+}
+
+export type NodeAlignment = 'left' | 'top' | 'distribute-v' | 'distribute-h';
+
+export function alignSelectedNodes(
+  state: CircuitState,
+  selectedNodeIds: Set<string>,
+  alignment: NodeAlignment,
+  snap = true,
+): CircuitState {
+  const targets = state.nodes.filter((n) => selectedNodeIds.has(n.id));
+  if (targets.length < 2) return state;
+
+  const updates = new Map<string, { x: number; y: number }>();
+
+  if (alignment === 'left') {
+    const minX = Math.min(...targets.map((n) => n.x));
+    for (const n of targets) {
+      updates.set(n.id, { x: snapValue(minX, snap), y: n.y });
+    }
+  } else if (alignment === 'top') {
+    const minY = Math.min(...targets.map((n) => n.y));
+    for (const n of targets) {
+      updates.set(n.id, { x: n.x, y: snapValue(minY, snap) });
+    }
+  } else if (alignment === 'distribute-v' && targets.length >= 3) {
+    const sorted = [...targets].sort((a, b) => a.y - b.y);
+    const firstY = sorted[0].y;
+    const lastY = sorted[sorted.length - 1].y;
+    const step = (lastY - firstY) / (sorted.length - 1);
+    sorted.forEach((n, idx) => {
+      updates.set(n.id, { x: n.x, y: snapValue(firstY + step * idx, snap) });
+    });
+  } else if (alignment === 'distribute-h' && targets.length >= 3) {
+    const sorted = [...targets].sort((a, b) => a.x - b.x);
+    const firstX = sorted[0].x;
+    const lastX = sorted[sorted.length - 1].x;
+    const step = (lastX - firstX) / (sorted.length - 1);
+    sorted.forEach((n, idx) => {
+      updates.set(n.id, { x: snapValue(firstX + step * idx, snap), y: n.y });
+    });
+  } else {
+    return state;
+  }
+
+  return {
+    ...state,
+    nodes: state.nodes.map((n) => {
+      const next = updates.get(n.id);
+      return next ? { ...n, x: next.x, y: next.y } : n;
+    }),
+  };
+}
+
+export function sanitizeCustomBlockLibraryItem(
+  raw: unknown,
+): CustomBlockLibraryItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Record<string, unknown>;
+  if (typeof item.id !== 'string' || !item.id.trim()) return null;
+  const sanBlock = sanitizeCustomBlockData(item.block, 0);
+  if (!sanBlock) return null;
+
+  const title =
+    typeof item.title === 'string' && item.title.trim()
+      ? item.title.trim().slice(0, 48)
+      : sanBlock.custom.title;
+  const memo =
+    typeof item.memo === 'string' && item.memo.trim()
+      ? item.memo.trim().slice(0, 300)
+      : sanBlock.custom.memo;
+  const updatedAt =
+    typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt) && item.updatedAt > 0
+      ? item.updatedAt
+      : Date.now();
+
+  return {
+    id: item.id.trim().slice(0, 128),
+    title,
+    ...(memo ? { memo } : {}),
+    block: {
+      ...sanBlock.custom,
+      title,
+      ...(memo ? { memo } : {}),
+    },
+    updatedAt,
+  };
+}
+
+export function instantiateCustomBlockNode(
+  item: CustomBlockLibraryItem,
+  worldX: number,
+  worldY: number,
+  snap = true,
+): CircuitNode {
+  const clonedBlock: CustomBlockData = {
+    title: item.title,
+    ...(item.memo ? { memo: item.memo } : {}),
+    nodes: item.block.nodes.map((n) => cloneNode(n)),
+    wires: item.block.wires.map((w) => ({ ...w })),
+    inputs: item.block.inputs.map((m) => ({
+      ...m,
+      ...(m.extraTargets
+        ? { extraTargets: m.extraTargets.map((t) => ({ ...t })) }
+        : {}),
+    })),
+    outputs: item.block.outputs.map((m) => ({
+      ...m,
+      ...(m.extraTargets
+        ? { extraTargets: m.extraTargets.map((t) => ({ ...t })) }
+        : {}),
+    })),
+  };
+
+  const temp: CircuitNode = {
+    id: 'temp',
+    type: 'CUSTOM',
+    x: 0,
+    y: 0,
+    custom: clonedBlock,
+  };
+  const def = getNodeDefinition(temp);
+  return {
+    id: generateId('custom'),
+    type: 'CUSTOM',
+    x: snapValue(worldX - def.width / 2, snap),
+    y: snapValue(worldY - def.height / 2, snap),
+    custom: clonedBlock,
+  };
+}
+
+export interface CircuitMetrics {
+  totalNodes: number;
+  totalWires: number;
+  gateCount: number;
+  sequentialCount: number;
+  customBlockCount: number;
+  expandedGateCount: number;
+}
+
+function countExpandedNodes(nodes: CircuitNode[], depth = 0): number {
+  if (depth > 8) return nodes.length;
+  let total = 0;
+  for (const n of nodes) {
+    if (n.type === 'CUSTOM' && n.custom) {
+      total += countExpandedNodes(n.custom.nodes, depth + 1);
+    } else {
+      total += 1;
+    }
+  }
+  return total;
+}
+
+export function computeCircuitMetrics(
+  nodes: CircuitNode[],
+  wires: CircuitWire[],
+): CircuitMetrics {
+  let gateCount = 0;
+  let sequentialCount = 0;
+  let customBlockCount = 0;
+
+  for (const n of nodes) {
+    if (n.type === 'DFF' || n.type === 'CLOCK') {
+      sequentialCount += 1;
+    } else if (n.type === 'CUSTOM') {
+      customBlockCount += 1;
+    } else if (n.type !== 'INPUT' && n.type !== 'OUTPUT' && n.type !== 'HEX7SEG') {
+      gateCount += 1;
+    }
+  }
+
+  return {
+    totalNodes: nodes.length,
+    totalWires: wires.length,
+    gateCount,
+    sequentialCount,
+    customBlockCount,
+    expandedGateCount: countExpandedNodes(nodes),
+  };
+}
+

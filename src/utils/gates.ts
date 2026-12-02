@@ -9,6 +9,7 @@ export const GRID_SIZE = 20;
 
 export const GATE_ORDER: GateType[] = [
   'INPUT',
+  'CLOCK',
   'OUTPUT',
   'HEX7SEG',
   'AND',
@@ -18,6 +19,9 @@ export const GATE_ORDER: GateType[] = [
   'NOR',
   'XOR',
   'XNOR',
+  'DFF',
+  'MUX2',
+  'ADDER',
 ];
 
 export const GATE_DEFINITIONS: Record<
@@ -31,9 +35,20 @@ export const GATE_DEFINITIONS: Record<
     shortHint: 'タップで0/1',
     category: 'io',
     description: 'タップして信号 0（OFF）と 1（ON）を切り替える入力スイッチです。',
-    width: 102,
+    width: 104,
     height: 64,
-    ports: [{ id: 'out0', direction: 'out', label: 'OUT', dx: 102, dy: 32 }],
+    ports: [{ id: 'out0', direction: 'out', label: 'OUT', dx: 104, dy: 32 }],
+  },
+  CLOCK: {
+    type: 'CLOCK',
+    label: 'CLOCK',
+    japaneseName: 'クロック発信器',
+    shortHint: '周期パルス',
+    category: 'io',
+    description: '一定周期またはステップ操作で 0 と 1 を交互に出力する同期クロック源です。順序回路の基準信号に使います。',
+    width: 108,
+    height: 64,
+    ports: [{ id: 'out0', direction: 'out', label: 'CLK', dx: 108, dy: 32 }],
   },
   OUTPUT: {
     type: 'OUTPUT',
@@ -42,7 +57,7 @@ export const GATE_DEFINITIONS: Record<
     shortHint: '結果を表示',
     category: 'io',
     description: '回路の計算結果（0 または 1）を光って表示する出力部品です。',
-    width: 102,
+    width: 104,
     height: 64,
     ports: [{ id: 'in0', direction: 'in', label: 'IN', dx: 0, dy: 32 }],
   },
@@ -53,7 +68,7 @@ export const GATE_DEFINITIONS: Record<
     shortHint: '0〜F表示',
     category: 'io',
     description: '4つの入力（8・4・2・1）の2進数を 0〜F の7セグメント数字で表示します。',
-    width: 112,
+    width: 114,
     height: 120,
     ports: [
       { id: 'in3', direction: 'in', label: '8', dx: 0, dy: 24 },
@@ -166,15 +181,65 @@ export const GATE_DEFINITIONS: Record<
       { id: 'out0', direction: 'out', label: 'Y', dx: 120, dy: 35 },
     ],
   },
+  DFF: {
+    type: 'DFF',
+    label: 'D-FF',
+    japaneseName: 'Dフリップフロップ',
+    shortHint: '1bit記憶レジスタ',
+    category: 'advanced',
+    description: 'CLK の立ち上がり（0→1）で入力 D の値を記憶し、Q と反転出力 Q̄ を保持します。RST=1 で即座に 0 に初期化します。',
+    width: 132,
+    height: 98,
+    ports: [
+      { id: 'in0', direction: 'in', label: 'D', dx: 0, dy: 26 },
+      { id: 'in1', direction: 'in', label: 'CLK', dx: 0, dy: 52 },
+      { id: 'in2', direction: 'in', label: 'RST', dx: 0, dy: 78 },
+      { id: 'out0', direction: 'out', label: 'Q', dx: 132, dy: 32 },
+      { id: 'out1', direction: 'out', label: 'Q̄', dx: 132, dy: 68 },
+    ],
+  },
+  MUX2: {
+    type: 'MUX2',
+    label: 'MUX 2:1',
+    japaneseName: '2:1 マルチプレクサ',
+    shortHint: 'SでA/Bを選択',
+    category: 'advanced',
+    description: '選択信号 S が 0 のときは入力 A、S が 1 のときは入力 B を出力 Y に切り替えて流します。',
+    width: 128,
+    height: 94,
+    ports: [
+      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 24 },
+      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 48 },
+      { id: 'in2', direction: 'in', label: 'S', dx: 0, dy: 72 },
+      { id: 'out0', direction: 'out', label: 'Y', dx: 128, dy: 48 },
+    ],
+  },
+  ADDER: {
+    type: 'ADDER',
+    label: 'FULL ADD',
+    japaneseName: '1bit 全加算器',
+    shortHint: 'A+B+Cin計算',
+    category: 'advanced',
+    description: 'A・B と下位からの桁上がり Cin を足し算し、和（S）と上位への桁上がり（Cout）を出力します。複数つなぐと多ビット加算器になります。',
+    width: 136,
+    height: 98,
+    ports: [
+      { id: 'in0', direction: 'in', label: 'A', dx: 0, dy: 26 },
+      { id: 'in1', direction: 'in', label: 'B', dx: 0, dy: 52 },
+      { id: 'in2', direction: 'in', label: 'Cin', dx: 0, dy: 78 },
+      { id: 'out0', direction: 'out', label: 'S', dx: 136, dy: 34 },
+      { id: 'out1', direction: 'out', label: 'Cout', dx: 136, dy: 68 },
+    ],
+  },
   CUSTOM: {
     type: 'CUSTOM',
     label: 'BLOCK',
-    japaneseName: '機能ブロック',
-    shortHint: 'まとめ回路',
-    category: 'derived',
-    description: '複数の部品を1つにまとめたカスタム機能ブロックです。いつでも元の部品へ展開できます。',
-    width: 144,
-    height: 84,
+    japaneseName: '機能ブロック (IC)',
+    shortHint: 'カスタムIC',
+    category: 'advanced',
+    description: '複数の部品を1つにまとめたカスタムICブロックです。ライブラリに保存して他の回路でも再利用できます。',
+    width: 148,
+    height: 86,
     ports: [],
   },
 };
@@ -191,12 +256,12 @@ export function getNodeDefinition(
   const outCount = node.custom.outputs.length;
   const maxPins = Math.max(inCount, outCount, 1);
   const pinStep = 24;
-  const topSpace = 34;
+  const topSpace = 36;
   const bottomSpace = 18;
-  const height = Math.max(82, topSpace + (maxPins - 1) * pinStep + bottomSpace);
+  const height = Math.max(84, topSpace + (maxPins - 1) * pinStep + bottomSpace);
   const maxInLabel = node.custom.inputs.reduce((m, p) => Math.max(m, p.label.length), 0);
   const maxOutLabel = node.custom.outputs.reduce((m, p) => Math.max(m, p.label.length), 0);
-  const width = Math.max(148, 100 + (maxInLabel + maxOutLabel) * 7);
+  const width = Math.max(152, 102 + (maxInLabel + maxOutLabel) * 7);
 
   const computePinYs = (count: number): number[] => {
     if (count <= 0) return [];
@@ -249,9 +314,11 @@ export function getNodePortSpec(node: CircuitNode, portId: string): PortSpec | u
 export function evaluateGate(type: GateType, inputs: (0 | 1)[], ownValue?: 0 | 1): 0 | 1 {
   const a = inputs[0] ?? 0;
   const b = inputs[1] ?? 0;
+  const c = inputs[2] ?? 0;
 
   switch (type) {
     case 'INPUT':
+    case 'CLOCK':
       return ownValue === 1 ? 1 : 0;
     case 'OUTPUT':
       return a;
@@ -272,7 +339,25 @@ export function evaluateGate(type: GateType, inputs: (0 | 1)[], ownValue?: 0 | 1
       return a !== b ? 1 : 0;
     case 'XNOR':
       return a === b ? 1 : 0;
+    case 'MUX2':
+      return c === 1 ? b : a;
+    case 'ADDER':
+      return ((a + b + c) & 1) as 0 | 1;
+    case 'DFF':
+      return ownValue === 1 ? 1 : 0;
   }
+}
+
+export function evaluateFullAdder(
+  a: 0 | 1,
+  b: 0 | 1,
+  cin: 0 | 1,
+): { sum: 0 | 1; cout: 0 | 1 } {
+  const total = a + b + cin;
+  return {
+    sum: (total & 1) as 0 | 1,
+    cout: (total >= 2 ? 1 : 0) as 0 | 1,
+  };
 }
 
 export interface SevenSegState {

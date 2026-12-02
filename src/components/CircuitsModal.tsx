@@ -16,6 +16,8 @@ import {
 import type {
   CircuitDocument,
   CircuitSnapshot,
+  CloudSyncStatus,
+  CloudUserProfile,
   StorageHealth,
   TrashedCircuit,
 } from '../types/circuit';
@@ -26,9 +28,12 @@ interface CircuitsModalProps {
   trash: TrashedCircuit[];
   activeSnapshots: CircuitSnapshot[];
   storageHealth: StorageHealth;
+  cloudUser: CloudUserProfile | null;
+  cloudSyncStatus: CloudSyncStatus;
   activeCircuitId: string;
   activeCircuitName: string;
   onClose: () => void;
+  onOpenAccount: () => void;
   onRenameActive: (name: string) => void;
   onCreateNew: () => void;
   onSaveAsNew: (name: string) => void;
@@ -50,9 +55,12 @@ export function CircuitsModal({
   trash,
   activeSnapshots,
   storageHealth,
+  cloudUser,
+  cloudSyncStatus,
   activeCircuitId,
   activeCircuitName,
   onClose,
+  onOpenAccount,
   onRenameActive,
   onCreateNew,
   onSaveAsNew,
@@ -125,14 +133,19 @@ export function CircuitsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="circuits-modal-title"
+      onClick={onClose}
+      data-testid="circuits-modal"
     >
-      <div className="w-full sm:max-w-xl max-h-[88vh] bg-[#131822] border border-white/12 rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+      <div
+        className="w-full sm:max-w-xl max-h-[88vh] panel-glass border border-[#28364C] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-4 shrink-0">
+        <div className="px-5 py-4 border-b border-[#1E293B] flex items-center justify-between gap-4 shrink-0">
           <h2 id="circuits-modal-title" className="text-base font-bold text-slate-100">
             回路の管理と保存
           </h2>
@@ -140,7 +153,7 @@ export function CircuitsModal({
             type="button"
             onClick={onClose}
             aria-label="閉じる"
-            className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+            className="min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -148,31 +161,47 @@ export function CircuitsModal({
 
         {/* Body */}
         <div className="p-5 overflow-y-auto space-y-5">
-          {/* Storage Durability Status */}
+          {/* Storage & Cloud Sync Status */}
           <div
             data-testid="storage-health-banner"
-            className={`rounded-xl px-3.5 py-2.5 border flex items-start gap-2.5 text-xs ${
+            className={`rounded-xl px-3.5 py-2.5 border flex items-start justify-between gap-3 text-xs ${
               hasStorageIssue
                 ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
                 : 'bg-emerald-500/8 border-emerald-500/25 text-emerald-200/90'
             }`}
           >
-            {hasStorageIssue ? (
-              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-            ) : (
-              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            )}
-            <div className="min-w-0 leading-relaxed">
+            <div className="flex items-start gap-2.5 min-w-0">
               {hasStorageIssue ? (
-                <p>{storageHealth.errorMessage || '保存領域への書き込みに失敗しました。'}</p>
+                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
               ) : (
-                <p>
-                  編集内容は自動保存され、端末内の予備領域
-                  {storageHealth.indexedDbOk ? '（IndexedDB含む二重保護）' : '（バックアップ領域）'}
-                  に保存されています。
-                </p>
+                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               )}
+              <div className="min-w-0 leading-relaxed">
+                {hasStorageIssue ? (
+                  <p>{storageHealth.errorMessage || '保存領域への書き込みに失敗しました。'}</p>
+                ) : cloudUser ? (
+                  <p>
+                    {cloudUser.displayName || cloudUser.email} に自動同期中（
+                    {cloudSyncStatus === 'syncing' ? '同期中' : 'クラウド同期済み'}
+                    ・端末バックアップ有効）
+                  </p>
+                ) : (
+                  <p>
+                    編集内容は端末内に自動保存されています。Googleログインで複数端末と同期できます。
+                  </p>
+                )}
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenAccount();
+              }}
+              className="shrink-0 px-2.5 py-1 rounded-lg bg-white/8 hover:bg-white/14 text-[11px] font-semibold text-sky-300 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              {cloudUser ? '同期設定' : 'ログイン'}
+            </button>
           </div>
 
           {/* Active Circuit Rename / Save As */}

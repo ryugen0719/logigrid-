@@ -1,0 +1,255 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Primitives & Global Helpers
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function parentWorkspaceExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidUserWorkspace(data, userId) {
+      return data.keys().hasAll(['uid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'activeCircuitId', 'wireStyle', 'createdAt', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isValidId(data.uid)
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80))
+        && (!('activeCircuitId' in data) || (data.activeCircuitId is string && data.activeCircuitId.size() <= 128 && (data.activeCircuitId == '' || isValidId(data.activeCircuitId))))
+        && (!('wireStyle' in data) || data.wireStyle in ['bezier', 'orthogonal'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNodeList(nodes) {
+      return nodes is list
+        && nodes.size() <= 600
+        && (nodes.size() == 0 || nodes[0] is map);
+    }
+
+    function isValidWireList(wires) {
+      return wires is list
+        && wires.size() <= 1500
+        && (wires.size() == 0 || wires[0] is map);
+    }
+
+    function isValidGroupList(groups) {
+      return groups is list
+        && groups.size() <= 100
+        && (groups.size() == 0 || groups[0] is map);
+    }
+
+    function isValidCloudCircuit(data, userId, circuitId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'nodes', 'wires', 'clientUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'nodes', 'wires', 'groups', 'clientUpdatedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == circuitId
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && isValidNodeList(data.nodes)
+        && isValidWireList(data.wires)
+        && (!('groups' in data) || isValidGroupList(data.groups))
+        && data.clientUpdatedAt is number
+        && data.clientUpdatedAt >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomBlockPayload(block) {
+      return block is map
+        && block.keys().hasAll(['title', 'nodes', 'wires', 'inputs', 'outputs'])
+        && block.keys().hasOnly(['title', 'memo', 'nodes', 'wires', 'inputs', 'outputs'])
+        && block.title is string
+        && block.title.size() >= 1
+        && block.title.size() <= 48
+        && (!('memo' in block) || (block.memo is string && block.memo.size() <= 300))
+        && block.nodes is list
+        && block.nodes.size() <= 250
+        && (block.nodes.size() == 0 || block.nodes[0] is map)
+        && block.wires is list
+        && block.wires.size() <= 600
+        && (block.wires.size() == 0 || block.wires[0] is map)
+        && block.inputs is list
+        && block.inputs.size() <= 32
+        && (block.inputs.size() == 0 || block.inputs[0] is map)
+        && block.outputs is list
+        && block.outputs.size() <= 32
+        && (block.outputs.size() == 0 || block.outputs[0] is map);
+    }
+
+    function isValidCustomBlockLibraryItem(data, userId, blockId) {
+      return data.keys().hasAll(['id', 'ownerId', 'title', 'block', 'clientUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'memo', 'block', 'clientUpdatedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == blockId
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 48
+        && (!('memo' in data) || (data.memo is string && data.memo.size() <= 300))
+        && isValidCustomBlockPayload(data.block)
+        && data.clientUpdatedAt is number
+        && data.clientUpdatedAt >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /users/{userId}
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserWorkspace(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserWorkspace(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update workspace preferences or active circuit pointer
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'activeCircuitId', 'wireStyle', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(userId);
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /users/{userId}/circuits/{circuitId}
+      // -----------------------------------------------------------------------
+      match /circuits/{circuitId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(circuitId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(circuitId)
+          && isValidCloudCircuit(incoming(), userId, circuitId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentWorkspaceExists(userId);
+
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(circuitId)
+          && isValidCloudCircuit(incoming(), userId, circuitId)
+          && existing().ownerId == request.auth.uid
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentWorkspaceExists(userId)
+          && (
+            // Action: Save circuit geometry, wires, groups, or rename
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nodes', 'wires', 'groups', 'clientUpdatedAt', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(circuitId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /users/{userId}/customBlocks/{blockId}
+      // -----------------------------------------------------------------------
+      match /customBlocks/{blockId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(blockId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(blockId)
+          && isValidCustomBlockLibraryItem(incoming(), userId, blockId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentWorkspaceExists(userId);
+
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(blockId)
+          && isValidCustomBlockLibraryItem(incoming(), userId, blockId)
+          && existing().ownerId == request.auth.uid
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentWorkspaceExists(userId)
+          && (
+            // Action: Update reusable IC metadata or internal sub-circuit
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'memo', 'block', 'clientUpdatedAt', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(blockId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

@@ -1,5 +1,6 @@
 export type GateType =
   | 'INPUT'
+  | 'CLOCK'
   | 'OUTPUT'
   | 'HEX7SEG'
   | 'AND'
@@ -9,7 +10,14 @@ export type GateType =
   | 'NOR'
   | 'XOR'
   | 'XNOR'
+  | 'DFF'
+  | 'MUX2'
+  | 'ADDER'
   | 'CUSTOM';
+
+export type GateCategory = 'io' | 'basic' | 'derived' | 'advanced';
+
+export type WireStyle = 'bezier' | 'orthogonal';
 
 export type PortDirection = 'in' | 'out';
 
@@ -25,7 +33,7 @@ export interface PortSpec {
 export interface GateDefinition {
   type: GateType;
   label: string;
-  category: 'io' | 'basic' | 'derived';
+  category: GateCategory;
   description: string;
   width: number;
   height: number;
@@ -48,6 +56,14 @@ export interface CustomBlockData {
   wires: CircuitWire[];
   inputs: CustomPortMapping[];
   outputs: CustomPortMapping[];
+}
+
+export interface CustomBlockLibraryItem {
+  id: string;
+  title: string;
+  memo?: string;
+  block: CustomBlockData;
+  updatedAt: number;
 }
 
 export interface CircuitNode {
@@ -95,10 +111,18 @@ export interface CircuitDocument extends CircuitState {
   updatedAt: number;
 }
 
+export interface DffMemoryState {
+  q: 0 | 1;
+  prevClk: 0 | 1;
+}
+
+export type SequentialStateMap = Record<string, DffMemoryState>;
+
 export interface SimulationResult {
   nodeValues: Record<string, 0 | 1>;
   wireValues: Record<string, 0 | 1>;
   portValues: Record<string, Record<string, 0 | 1>>;
+  sequentialStates: SequentialStateMap;
   hasCycle: boolean;
   cycleNodeIds: string[];
 }
@@ -120,6 +144,8 @@ export interface AppSettings {
   snapToGrid: boolean;
   animateSignals: boolean;
   showPortLabels: boolean;
+  wireStyle: WireStyle;
+  showMinimap: boolean;
 }
 
 export interface PortRef {
@@ -149,6 +175,16 @@ export interface TrashedCircuit {
 }
 
 export type SaveStatus = 'saved' | 'saving' | 'error';
+
+export type CloudSyncStatus = 'disconnected' | 'syncing' | 'synced' | 'error';
+
+export interface CloudUserProfile {
+  uid: string;
+  displayName: string | null;
+  email: string | null;
+  photoURL: string | null;
+  emailVerified: boolean;
+}
 
 export interface StorageHealth {
   localStorageOk: boolean;

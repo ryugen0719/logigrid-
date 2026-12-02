@@ -5,6 +5,7 @@ import type {
   CircuitNode,
   CircuitSnapshot,
   CircuitWire,
+  CustomBlockLibraryItem,
   TrashedCircuit,
 } from '../types/circuit';
 import {
@@ -12,6 +13,7 @@ import {
   generateId,
   sanitizeCircuitDocument,
   sanitizeCircuitState,
+  sanitizeCustomBlockLibraryItem,
 } from './circuitOps';
 
 export const CIRCUITS_STORAGE_KEY = 'logigrid_circuits_v1';
@@ -21,6 +23,7 @@ export const TRASH_STORAGE_KEY = 'logigrid_trash_v1';
 export const SNAPSHOTS_STORAGE_KEY = 'logigrid_snapshots_v1';
 export const ACTIVE_ID_STORAGE_KEY = 'logigrid_active_circuit_id_v1';
 export const SETTINGS_STORAGE_KEY = 'logigrid_settings_v1';
+export const CUSTOM_BLOCKS_STORAGE_KEY = 'logigrid_custom_blocks_v1';
 
 const MAX_TRASH_ITEMS = 6;
 const MAX_SNAPSHOTS_PER_CIRCUIT = 5;
@@ -57,6 +60,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   snapToGrid: true,
   animateSignals: true,
   showPortLabels: true,
+  wireStyle: 'bezier',
+  showMinimap: true,
 };
 
 function getBrowserStorage(): StorageLike | null {
@@ -85,9 +90,390 @@ export function createStarterCircuits(): CircuitDocument[] {
   const now = Date.now();
   return [
     {
+      id: 'sample_basic_gates',
+      name: '基本ゲート体験 (AND・OR・NOT)',
+      updatedAt: now,
+      nodes: [
+        // AND demo
+        { id: 'bg_a1', type: 'INPUT', x: 60, y: 80, label: 'A', value: 1 },
+        { id: 'bg_b1', type: 'INPUT', x: 60, y: 160, label: 'B', value: 1 },
+        { id: 'bg_and', type: 'AND', x: 240, y: 118, label: 'AND' },
+        { id: 'bg_o1', type: 'OUTPUT', x: 420, y: 120, label: 'A∧B' },
+        // OR demo
+        { id: 'bg_a2', type: 'INPUT', x: 60, y: 324, label: 'C', value: 0 },
+        { id: 'bg_b2', type: 'INPUT', x: 60, y: 404, label: 'D', value: 1 },
+        { id: 'bg_or', type: 'OR', x: 240, y: 362, label: 'OR' },
+        { id: 'bg_o2', type: 'OUTPUT', x: 420, y: 364, label: 'C∨D' },
+        // NOT demo
+        { id: 'bg_a3', type: 'INPUT', x: 640, y: 204, label: 'E', value: 0 },
+        { id: 'bg_not', type: 'NOT', x: 820, y: 205, label: 'NOT' },
+        { id: 'bg_o3', type: 'OUTPUT', x: 1000, y: 204, label: '¬E' },
+      ],
+      wires: [
+        { id: 'bg_w1', fromNodeId: 'bg_a1', fromPortId: 'out0', toNodeId: 'bg_and', toPortId: 'in0' },
+        { id: 'bg_w2', fromNodeId: 'bg_b1', fromPortId: 'out0', toNodeId: 'bg_and', toPortId: 'in1' },
+        { id: 'bg_w3', fromNodeId: 'bg_and', fromPortId: 'out0', toNodeId: 'bg_o1', toPortId: 'in0' },
+        { id: 'bg_w4', fromNodeId: 'bg_a2', fromPortId: 'out0', toNodeId: 'bg_or', toPortId: 'in0' },
+        { id: 'bg_w5', fromNodeId: 'bg_b2', fromPortId: 'out0', toNodeId: 'bg_or', toPortId: 'in1' },
+        { id: 'bg_w6', fromNodeId: 'bg_or', fromPortId: 'out0', toNodeId: 'bg_o2', toPortId: 'in0' },
+        { id: 'bg_w7', fromNodeId: 'bg_a3', fromPortId: 'out0', toNodeId: 'bg_not', toPortId: 'in0' },
+        { id: 'bg_w8', fromNodeId: 'bg_not', fromPortId: 'out0', toNodeId: 'bg_o3', toPortId: 'in0' },
+      ],
+      groups: [
+        {
+          id: 'bg_grp_and',
+          title: 'AND (論理積)',
+          memo: '両方が 1 のときだけ ON',
+          x: 36,
+          y: 16,
+          width: 512,
+          height: 224,
+          color: 'sky',
+        },
+        {
+          id: 'bg_grp_or',
+          title: 'OR (論理和)',
+          memo: 'どちらか一方が 1 で ON',
+          x: 36,
+          y: 260,
+          width: 512,
+          height: 224,
+          color: 'emerald',
+        },
+        {
+          id: 'bg_grp_not',
+          title: 'NOT (反転)',
+          memo: '0 と 1 を入れ替える',
+          x: 616,
+          y: 140,
+          width: 512,
+          height: 158,
+          color: 'amber',
+        },
+      ],
+    },
+    {
+      id: 'sample_half_adder',
+      name: '半加算器 (Half Adder)',
+      updatedAt: now - 300,
+      nodes: [
+        { id: 'ha_in_a', type: 'INPUT', x: 100, y: 120, label: 'A', value: 1 },
+        { id: 'ha_in_b', type: 'INPUT', x: 100, y: 260, label: 'B', value: 1 },
+        { id: 'ha_xor', type: 'XOR', x: 320, y: 120 },
+        { id: 'ha_and', type: 'AND', x: 320, y: 260 },
+        { id: 'ha_out_s', type: 'OUTPUT', x: 540, y: 124, label: 'SUM' },
+        { id: 'ha_out_c', type: 'OUTPUT', x: 540, y: 264, label: 'CARRY' },
+      ],
+      wires: [
+        { id: 'w1', fromNodeId: 'ha_in_a', fromPortId: 'out0', toNodeId: 'ha_xor', toPortId: 'in0' },
+        { id: 'w2', fromNodeId: 'ha_in_b', fromPortId: 'out0', toNodeId: 'ha_xor', toPortId: 'in1' },
+        { id: 'w3', fromNodeId: 'ha_in_a', fromPortId: 'out0', toNodeId: 'ha_and', toPortId: 'in0' },
+        { id: 'w4', fromNodeId: 'ha_in_b', fromPortId: 'out0', toNodeId: 'ha_and', toPortId: 'in1' },
+        { id: 'w5', fromNodeId: 'ha_xor', fromPortId: 'out0', toNodeId: 'ha_out_s', toPortId: 'in0' },
+        { id: 'w6', fromNodeId: 'ha_and', fromPortId: 'out0', toNodeId: 'ha_out_c', toPortId: 'in0' },
+      ],
+    },
+    {
+      id: 'sample_full_adder',
+      name: '全加算器 (基本ゲート構成)',
+      updatedAt: now - 600,
+      nodes: [
+        { id: 'fa_a', type: 'INPUT', x: 60, y: 80, label: 'A', value: 1 },
+        { id: 'fa_b', type: 'INPUT', x: 60, y: 180, label: 'B', value: 1 },
+        { id: 'fa_cin', type: 'INPUT', x: 60, y: 300, label: 'Cin', value: 1 },
+        { id: 'fa_xor1', type: 'XOR', x: 260, y: 100, label: 'A⊕B' },
+        { id: 'fa_and1', type: 'AND', x: 260, y: 220, label: 'A∧B' },
+        { id: 'fa_xor2', type: 'XOR', x: 480, y: 100, label: 'SUM' },
+        { id: 'fa_and2', type: 'AND', x: 480, y: 220, label: '桁上げ2' },
+        { id: 'fa_or', type: 'OR', x: 680, y: 240, label: 'Cout' },
+        { id: 'fa_out_s', type: 'OUTPUT', x: 880, y: 104, label: 'SUM' },
+        { id: 'fa_out_c', type: 'OUTPUT', x: 880, y: 244, label: 'Cout' },
+      ],
+      wires: [
+        { id: 'faw1', fromNodeId: 'fa_a', fromPortId: 'out0', toNodeId: 'fa_xor1', toPortId: 'in0' },
+        { id: 'faw2', fromNodeId: 'fa_b', fromPortId: 'out0', toNodeId: 'fa_xor1', toPortId: 'in1' },
+        { id: 'faw3', fromNodeId: 'fa_a', fromPortId: 'out0', toNodeId: 'fa_and1', toPortId: 'in0' },
+        { id: 'faw4', fromNodeId: 'fa_b', fromPortId: 'out0', toNodeId: 'fa_and1', toPortId: 'in1' },
+        { id: 'faw5', fromNodeId: 'fa_xor1', fromPortId: 'out0', toNodeId: 'fa_xor2', toPortId: 'in0' },
+        { id: 'faw6', fromNodeId: 'fa_cin', fromPortId: 'out0', toNodeId: 'fa_xor2', toPortId: 'in1' },
+        { id: 'faw7', fromNodeId: 'fa_xor1', fromPortId: 'out0', toNodeId: 'fa_and2', toPortId: 'in0' },
+        { id: 'faw8', fromNodeId: 'fa_cin', fromPortId: 'out0', toNodeId: 'fa_and2', toPortId: 'in1' },
+        { id: 'faw9', fromNodeId: 'fa_and2', fromPortId: 'out0', toNodeId: 'fa_or', toPortId: 'in0' },
+        { id: 'faw10', fromNodeId: 'fa_and1', fromPortId: 'out0', toNodeId: 'fa_or', toPortId: 'in1' },
+        { id: 'faw11', fromNodeId: 'fa_xor2', fromPortId: 'out0', toNodeId: 'fa_out_s', toPortId: 'in0' },
+        { id: 'faw12', fromNodeId: 'fa_or', fromPortId: 'out0', toNodeId: 'fa_out_c', toPortId: 'in0' },
+      ],
+      groups: [
+        {
+          id: 'fa_grp_1',
+          title: '① 半加算部 (A + B)',
+          memo: 'AとBの和と桁上がりを算出',
+          x: 234,
+          y: 34,
+          width: 174,
+          height: 282,
+          color: 'sky',
+        },
+        {
+          id: 'fa_grp_2',
+          title: '② Cin加算・桁上げ統合',
+          memo: '下位桁上がりを合算',
+          x: 454,
+          y: 34,
+          width: 374,
+          height: 300,
+          color: 'violet',
+        },
+      ],
+    },
+    {
+      id: 'sample_mux_basic',
+      name: '2:1 セレクタ (基本ゲート構成)',
+      updatedAt: now - 900,
+      nodes: [
+        { id: 'mx_a', type: 'INPUT', x: 60, y: 80, label: 'A', value: 1 },
+        { id: 'mx_b', type: 'INPUT', x: 60, y: 200, label: 'B', value: 0 },
+        { id: 'mx_s', type: 'INPUT', x: 60, y: 320, label: 'SEL', value: 0 },
+        { id: 'mx_not', type: 'NOT', x: 240, y: 160, label: '¬SEL' },
+        { id: 'mx_and_a', type: 'AND', x: 420, y: 100, label: 'A選択' },
+        { id: 'mx_and_b', type: 'AND', x: 420, y: 240, label: 'B選択' },
+        { id: 'mx_or', type: 'OR', x: 620, y: 170, label: '合流' },
+        { id: 'mx_out', type: 'OUTPUT', x: 800, y: 174, label: 'OUT' },
+      ],
+      wires: [
+        { id: 'mxw1', fromNodeId: 'mx_s', fromPortId: 'out0', toNodeId: 'mx_not', toPortId: 'in0' },
+        { id: 'mxw2', fromNodeId: 'mx_a', fromPortId: 'out0', toNodeId: 'mx_and_a', toPortId: 'in0' },
+        { id: 'mxw3', fromNodeId: 'mx_not', fromPortId: 'out0', toNodeId: 'mx_and_a', toPortId: 'in1' },
+        { id: 'mxw4', fromNodeId: 'mx_b', fromPortId: 'out0', toNodeId: 'mx_and_b', toPortId: 'in0' },
+        { id: 'mxw5', fromNodeId: 'mx_s', fromPortId: 'out0', toNodeId: 'mx_and_b', toPortId: 'in1' },
+        { id: 'mxw6', fromNodeId: 'mx_and_a', fromPortId: 'out0', toNodeId: 'mx_or', toPortId: 'in0' },
+        { id: 'mxw7', fromNodeId: 'mx_and_b', fromPortId: 'out0', toNodeId: 'mx_or', toPortId: 'in1' },
+        { id: 'mxw8', fromNodeId: 'mx_or', fromPortId: 'out0', toNodeId: 'mx_out', toPortId: 'in0' },
+      ],
+      groups: [
+        {
+          id: 'mx_grp',
+          title: '選択ロジック (SEL=0→A / SEL=1→B)',
+          memo: 'SEL信号で出力元を切り替えます',
+          x: 214,
+          y: 34,
+          width: 552,
+          height: 300,
+          color: 'emerald',
+        },
+      ],
+    },
+    {
+      id: 'sample_sr_latch',
+      name: 'SR ラッチ (記憶回路)',
+      updatedAt: now - 1200,
+      nodes: [
+        { id: 'sr_r', type: 'INPUT', x: 100, y: 120, label: 'R', value: 0 },
+        { id: 'sr_s', type: 'INPUT', x: 100, y: 280, label: 'S', value: 1 },
+        { id: 'sr_nor1', type: 'NOR', x: 320, y: 120 },
+        { id: 'sr_nor2', type: 'NOR', x: 320, y: 280 },
+        { id: 'sr_q', type: 'OUTPUT', x: 540, y: 124, label: 'Q' },
+        { id: 'sr_nq', type: 'OUTPUT', x: 540, y: 284, label: 'Q̄' },
+      ],
+      wires: [
+        { id: 'sr_w1', fromNodeId: 'sr_r', fromPortId: 'out0', toNodeId: 'sr_nor1', toPortId: 'in0' },
+        { id: 'sr_w2', fromNodeId: 'sr_s', fromPortId: 'out0', toNodeId: 'sr_nor2', toPortId: 'in1' },
+        { id: 'sr_w3', fromNodeId: 'sr_nor2', fromPortId: 'out0', toNodeId: 'sr_nor1', toPortId: 'in1' },
+        { id: 'sr_w4', fromNodeId: 'sr_nor1', fromPortId: 'out0', toNodeId: 'sr_nor2', toPortId: 'in0' },
+        { id: 'sr_w5', fromNodeId: 'sr_nor1', fromPortId: 'out0', toNodeId: 'sr_q', toPortId: 'in0' },
+        { id: 'sr_w6', fromNodeId: 'sr_nor2', fromPortId: 'out0', toNodeId: 'sr_nq', toPortId: 'in0' },
+      ],
+    },
+    {
+      id: 'sample_majority',
+      name: '多数決回路 (3入力)',
+      updatedAt: now - 1500,
+      nodes: [
+        { id: 'mj_a', type: 'INPUT', x: 80, y: 80, label: 'A', value: 1 },
+        { id: 'mj_b', type: 'INPUT', x: 80, y: 200, label: 'B', value: 0 },
+        { id: 'mj_c', type: 'INPUT', x: 80, y: 320, label: 'C', value: 1 },
+        { id: 'mj_ab', type: 'AND', x: 260, y: 80 },
+        { id: 'mj_bc', type: 'AND', x: 260, y: 200 },
+        { id: 'mj_ac', type: 'AND', x: 260, y: 320 },
+        { id: 'mj_or1', type: 'OR', x: 440, y: 140 },
+        { id: 'mj_or2', type: 'OR', x: 600, y: 220 },
+        { id: 'mj_out', type: 'OUTPUT', x: 760, y: 224, label: 'OUT' },
+      ],
+      wires: [
+        { id: 'mw1', fromNodeId: 'mj_a', fromPortId: 'out0', toNodeId: 'mj_ab', toPortId: 'in0' },
+        { id: 'mw2', fromNodeId: 'mj_b', fromPortId: 'out0', toNodeId: 'mj_ab', toPortId: 'in1' },
+        { id: 'mw3', fromNodeId: 'mj_b', fromPortId: 'out0', toNodeId: 'mj_bc', toPortId: 'in0' },
+        { id: 'mw4', fromNodeId: 'mj_c', fromPortId: 'out0', toNodeId: 'mj_bc', toPortId: 'in1' },
+        { id: 'mw5', fromNodeId: 'mj_a', fromPortId: 'out0', toNodeId: 'mj_ac', toPortId: 'in0' },
+        { id: 'mw6', fromNodeId: 'mj_c', fromPortId: 'out0', toNodeId: 'mj_ac', toPortId: 'in1' },
+        { id: 'mw7', fromNodeId: 'mj_ab', fromPortId: 'out0', toNodeId: 'mj_or1', toPortId: 'in0' },
+        { id: 'mw8', fromNodeId: 'mj_bc', fromPortId: 'out0', toNodeId: 'mj_or1', toPortId: 'in1' },
+        { id: 'mw9', fromNodeId: 'mj_or1', fromPortId: 'out0', toNodeId: 'mj_or2', toPortId: 'in0' },
+        { id: 'mw10', fromNodeId: 'mj_ac', fromPortId: 'out0', toNodeId: 'mj_or2', toPortId: 'in1' },
+        { id: 'mw11', fromNodeId: 'mj_or2', fromPortId: 'out0', toNodeId: 'mj_out', toPortId: 'in0' },
+      ],
+    },
+    {
+      id: 'sample_7seg_demo',
+      name: '4bit 7セグメント表示デモ',
+      updatedAt: now - 1800,
+      nodes: [
+        { id: 's7_8', type: 'INPUT', x: 100, y: 60, label: '8', value: 0 },
+        { id: 's7_4', type: 'INPUT', x: 100, y: 140, label: '4', value: 1 },
+        { id: 's7_2', type: 'INPUT', x: 100, y: 220, label: '2', value: 0 },
+        { id: 's7_1', type: 'INPUT', x: 100, y: 300, label: '1', value: 1 },
+        { id: 's7_disp', type: 'HEX7SEG', x: 340, y: 150, label: '7SEG' },
+      ],
+      wires: [
+        { id: 's7_w8', fromNodeId: 's7_8', fromPortId: 'out0', toNodeId: 's7_disp', toPortId: 'in3' },
+        { id: 's7_w4', fromNodeId: 's7_4', fromPortId: 'out0', toNodeId: 's7_disp', toPortId: 'in2' },
+        { id: 's7_w2', fromNodeId: 's7_2', fromPortId: 'out0', toNodeId: 's7_disp', toPortId: 'in1' },
+        { id: 's7_w1', fromNodeId: 's7_1', fromPortId: 'out0', toNodeId: 's7_disp', toPortId: 'in0' },
+      ],
+    },
+    {
+      id: 'sample_4bit_counter',
+      name: '4bit 同期カウンタ (順序回路)',
+      updatedAt: now - 2100,
+      nodes: [
+        { id: 'cnt_clk', type: 'CLOCK', x: 40, y: 120, label: 'CLK' },
+        { id: 'cnt_rst', type: 'INPUT', x: 40, y: 240, label: 'RST', value: 0 },
+        // Bit 0
+        { id: 'cnt_not0', type: 'NOT', x: 240, y: 40, label: '¬Q0' },
+        { id: 'cnt_ff0', type: 'DFF', x: 400, y: 60, label: 'BIT0 (1)' },
+        // Bit 1
+        { id: 'cnt_xor1', type: 'XOR', x: 240, y: 200, label: 'T1' },
+        { id: 'cnt_ff1', type: 'DFF', x: 400, y: 200, label: 'BIT1 (2)' },
+        // Carry 1 & Bit 2
+        { id: 'cnt_and1', type: 'AND', x: 600, y: 260, label: 'C1' },
+        { id: 'cnt_xor2', type: 'XOR', x: 760, y: 200, label: 'T2' },
+        { id: 'cnt_ff2', type: 'DFF', x: 920, y: 180, label: 'BIT2 (4)' },
+        // Carry 2 & Bit 3
+        { id: 'cnt_and2', type: 'AND', x: 760, y: 340, label: 'C2' },
+        { id: 'cnt_xor3', type: 'XOR', x: 920, y: 340, label: 'T3' },
+        { id: 'cnt_ff3', type: 'DFF', x: 1100, y: 300, label: 'BIT3 (8)' },
+        // Display
+        { id: 'cnt_disp', type: 'HEX7SEG', x: 1320, y: 160, label: 'COUNT' },
+      ],
+      wires: [
+        // Clocks
+        { id: 'cnt_c0', fromNodeId: 'cnt_clk', fromPortId: 'out0', toNodeId: 'cnt_ff0', toPortId: 'in1' },
+        { id: 'cnt_c1', fromNodeId: 'cnt_clk', fromPortId: 'out0', toNodeId: 'cnt_ff1', toPortId: 'in1' },
+        { id: 'cnt_c2', fromNodeId: 'cnt_clk', fromPortId: 'out0', toNodeId: 'cnt_ff2', toPortId: 'in1' },
+        { id: 'cnt_c3', fromNodeId: 'cnt_clk', fromPortId: 'out0', toNodeId: 'cnt_ff3', toPortId: 'in1' },
+        // Resets
+        { id: 'cnt_r0', fromNodeId: 'cnt_rst', fromPortId: 'out0', toNodeId: 'cnt_ff0', toPortId: 'in2' },
+        { id: 'cnt_r1', fromNodeId: 'cnt_rst', fromPortId: 'out0', toNodeId: 'cnt_ff1', toPortId: 'in2' },
+        { id: 'cnt_r2', fromNodeId: 'cnt_rst', fromPortId: 'out0', toNodeId: 'cnt_ff2', toPortId: 'in2' },
+        { id: 'cnt_r3', fromNodeId: 'cnt_rst', fromPortId: 'out0', toNodeId: 'cnt_ff3', toPortId: 'in2' },
+        // Bit 0 toggle: Q0 -> NOT -> D0
+        { id: 'cnt_d0a', fromNodeId: 'cnt_ff0', fromPortId: 'out0', toNodeId: 'cnt_not0', toPortId: 'in0' },
+        { id: 'cnt_d0b', fromNodeId: 'cnt_not0', fromPortId: 'out0', toNodeId: 'cnt_ff0', toPortId: 'in0' },
+        // Bit 1 toggle: (Q0 XOR Q1) -> D1
+        { id: 'cnt_d1a', fromNodeId: 'cnt_ff0', fromPortId: 'out0', toNodeId: 'cnt_xor1', toPortId: 'in0' },
+        { id: 'cnt_d1b', fromNodeId: 'cnt_ff1', fromPortId: 'out0', toNodeId: 'cnt_xor1', toPortId: 'in1' },
+        { id: 'cnt_d1c', fromNodeId: 'cnt_xor1', fromPortId: 'out0', toNodeId: 'cnt_ff1', toPortId: 'in0' },
+        // Carry 1 = Q0 AND Q1
+        { id: 'cnt_k1a', fromNodeId: 'cnt_ff0', fromPortId: 'out0', toNodeId: 'cnt_and1', toPortId: 'in0' },
+        { id: 'cnt_k1b', fromNodeId: 'cnt_ff1', fromPortId: 'out0', toNodeId: 'cnt_and1', toPortId: 'in1' },
+        // Bit 2 toggle: (C1 XOR Q2) -> D2
+        { id: 'cnt_d2a', fromNodeId: 'cnt_and1', fromPortId: 'out0', toNodeId: 'cnt_xor2', toPortId: 'in0' },
+        { id: 'cnt_d2b', fromNodeId: 'cnt_ff2', fromPortId: 'out0', toNodeId: 'cnt_xor2', toPortId: 'in1' },
+        { id: 'cnt_d2c', fromNodeId: 'cnt_xor2', fromPortId: 'out0', toNodeId: 'cnt_ff2', toPortId: 'in0' },
+        // Carry 2 = C1 AND Q2
+        { id: 'cnt_k2a', fromNodeId: 'cnt_and1', fromPortId: 'out0', toNodeId: 'cnt_and2', toPortId: 'in0' },
+        { id: 'cnt_k2b', fromNodeId: 'cnt_ff2', fromPortId: 'out0', toNodeId: 'cnt_and2', toPortId: 'in1' },
+        // Bit 3 toggle: (C2 XOR Q3) -> D3
+        { id: 'cnt_d3a', fromNodeId: 'cnt_and2', fromPortId: 'out0', toNodeId: 'cnt_xor3', toPortId: 'in0' },
+        { id: 'cnt_d3b', fromNodeId: 'cnt_ff3', fromPortId: 'out0', toNodeId: 'cnt_xor3', toPortId: 'in1' },
+        { id: 'cnt_d3c', fromNodeId: 'cnt_xor3', fromPortId: 'out0', toNodeId: 'cnt_ff3', toPortId: 'in0' },
+        // 7-Seg display (in0=1, in1=2, in2=4, in3=8)
+        { id: 'cnt_s0', fromNodeId: 'cnt_ff0', fromPortId: 'out0', toNodeId: 'cnt_disp', toPortId: 'in0' },
+        { id: 'cnt_s1', fromNodeId: 'cnt_ff1', fromPortId: 'out0', toNodeId: 'cnt_disp', toPortId: 'in1' },
+        { id: 'cnt_s2', fromNodeId: 'cnt_ff2', fromPortId: 'out0', toNodeId: 'cnt_disp', toPortId: 'in2' },
+        { id: 'cnt_s3', fromNodeId: 'cnt_ff3', fromPortId: 'out0', toNodeId: 'cnt_disp', toPortId: 'in3' },
+      ],
+      groups: [
+        {
+          id: 'cnt_grp_lo',
+          title: '下位 2bit (BIT0〜1)',
+          memo: 'CLKの立ち上がりで 0→1→2→3 をカウント',
+          x: 214,
+          y: -26,
+          width: 344,
+          height: 352,
+          color: 'sky',
+        },
+        {
+          id: 'cnt_grp_hi',
+          title: '上位 2bit (BIT2〜3)',
+          memo: '下位キャリーに同期して 0〜F まで進行',
+          x: 576,
+          y: 120,
+          width: 684,
+          height: 324,
+          color: 'violet',
+        },
+      ],
+    },
+    {
+      id: 'sample_4bit_adder',
+      name: '4bit 加算器 (リップルキャリー)',
+      updatedAt: now - 2400,
+      nodes: [
+        // A = 0101 (5)
+        { id: 'a4_a0', type: 'INPUT', x: 40, y: 60, label: 'A0 (1)', value: 1 },
+        { id: 'a4_b0', type: 'INPUT', x: 40, y: 130, label: 'B0 (1)', value: 1 },
+        { id: 'a4_a1', type: 'INPUT', x: 40, y: 230, label: 'A1 (2)', value: 0 },
+        { id: 'a4_b1', type: 'INPUT', x: 40, y: 300, label: 'B1 (2)', value: 1 },
+        { id: 'a4_a2', type: 'INPUT', x: 40, y: 400, label: 'A2 (4)', value: 1 },
+        { id: 'a4_b2', type: 'INPUT', x: 40, y: 470, label: 'B2 (4)', value: 0 },
+        { id: 'a4_a3', type: 'INPUT', x: 40, y: 570, label: 'A3 (8)', value: 0 },
+        { id: 'a4_b3', type: 'INPUT', x: 40, y: 640, label: 'B3 (8)', value: 0 },
+        // Full adders
+        { id: 'a4_fa0', type: 'ADDER', x: 300, y: 80, label: 'BIT0' },
+        { id: 'a4_fa1', type: 'ADDER', x: 520, y: 240, label: 'BIT1' },
+        { id: 'a4_fa2', type: 'ADDER', x: 740, y: 400, label: 'BIT2' },
+        { id: 'a4_fa3', type: 'ADDER', x: 960, y: 560, label: 'BIT3' },
+        // Display
+        { id: 'a4_disp', type: 'HEX7SEG', x: 1200, y: 260, label: 'SUM' },
+        { id: 'a4_ovf', type: 'OUTPUT', x: 1200, y: 580, label: 'CARRY' },
+      ],
+      wires: [
+        { id: 'a4_w1', fromNodeId: 'a4_a0', fromPortId: 'out0', toNodeId: 'a4_fa0', toPortId: 'in0' },
+        { id: 'a4_w2', fromNodeId: 'a4_b0', fromPortId: 'out0', toNodeId: 'a4_fa0', toPortId: 'in1' },
+        { id: 'a4_w3', fromNodeId: 'a4_a1', fromPortId: 'out0', toNodeId: 'a4_fa1', toPortId: 'in0' },
+        { id: 'a4_w4', fromNodeId: 'a4_b1', fromPortId: 'out0', toNodeId: 'a4_fa1', toPortId: 'in1' },
+        { id: 'a4_w5', fromNodeId: 'a4_fa0', fromPortId: 'out1', toNodeId: 'a4_fa1', toPortId: 'in2' },
+        { id: 'a4_w6', fromNodeId: 'a4_a2', fromPortId: 'out0', toNodeId: 'a4_fa2', toPortId: 'in0' },
+        { id: 'a4_w7', fromNodeId: 'a4_b2', fromPortId: 'out0', toNodeId: 'a4_fa2', toPortId: 'in1' },
+        { id: 'a4_w8', fromNodeId: 'a4_fa1', fromPortId: 'out1', toNodeId: 'a4_fa2', toPortId: 'in2' },
+        { id: 'a4_w9', fromNodeId: 'a4_a3', fromPortId: 'out0', toNodeId: 'a4_fa3', toPortId: 'in0' },
+        { id: 'a4_w10', fromNodeId: 'a4_b3', fromPortId: 'out0', toNodeId: 'a4_fa3', toPortId: 'in1' },
+        { id: 'a4_w11', fromNodeId: 'a4_fa2', fromPortId: 'out1', toNodeId: 'a4_fa3', toPortId: 'in2' },
+        { id: 'a4_w12', fromNodeId: 'a4_fa0', fromPortId: 'out0', toNodeId: 'a4_disp', toPortId: 'in0' },
+        { id: 'a4_w13', fromNodeId: 'a4_fa1', fromPortId: 'out0', toNodeId: 'a4_disp', toPortId: 'in1' },
+        { id: 'a4_w14', fromNodeId: 'a4_fa2', fromPortId: 'out0', toNodeId: 'a4_disp', toPortId: 'in2' },
+        { id: 'a4_w15', fromNodeId: 'a4_fa3', fromPortId: 'out0', toNodeId: 'a4_disp', toPortId: 'in3' },
+        { id: 'a4_w16', fromNodeId: 'a4_fa3', fromPortId: 'out1', toNodeId: 'a4_ovf', toPortId: 'in0' },
+      ],
+      groups: [
+        {
+          id: 'a4_grp_adder',
+          title: '4bit リップルキャリー加算ステージ (5 + 3 = 8)',
+          memo: '各桁の Cout を上位の Cin に連鎖接続',
+          x: 274,
+          y: 16,
+          width: 850,
+          height: 672,
+          color: 'sky',
+        },
+      ],
+    },
+    {
       id: 'sample_four_judges',
       name: '4人審査員 判定回路 (最小8ゲート)',
-      updatedAt: now,
+      updatedAt: now - 2700,
       nodes: [
         { id: 'fj_in1', type: 'INPUT', x: 40, y: 80, label: '審査員1', value: 1 },
         { id: 'fj_in2', type: 'INPUT', x: 40, y: 180, label: '審査員2', value: 1 },
@@ -155,95 +541,6 @@ export function createStarterCircuits(): CircuitDocument[] {
           height: 344,
           color: 'emerald',
         },
-      ],
-    },
-    {
-      id: 'sample_half_adder',
-      name: '半加算器 (Half Adder)',
-      updatedAt: now - 500,
-      nodes: [
-        { id: 'ha_in_a', type: 'INPUT', x: 100, y: 120, label: 'A', value: 1 },
-        { id: 'ha_in_b', type: 'INPUT', x: 100, y: 260, label: 'B', value: 1 },
-        { id: 'ha_xor', type: 'XOR', x: 320, y: 120 },
-        { id: 'ha_and', type: 'AND', x: 320, y: 260 },
-        { id: 'ha_out_s', type: 'OUTPUT', x: 540, y: 124, label: 'SUM' },
-        { id: 'ha_out_c', type: 'OUTPUT', x: 540, y: 264, label: 'CARRY' },
-      ],
-      wires: [
-        { id: 'w1', fromNodeId: 'ha_in_a', fromPortId: 'out0', toNodeId: 'ha_xor', toPortId: 'in0' },
-        { id: 'w2', fromNodeId: 'ha_in_b', fromPortId: 'out0', toNodeId: 'ha_xor', toPortId: 'in1' },
-        { id: 'w3', fromNodeId: 'ha_in_a', fromPortId: 'out0', toNodeId: 'ha_and', toPortId: 'in0' },
-        { id: 'w4', fromNodeId: 'ha_in_b', fromPortId: 'out0', toNodeId: 'ha_and', toPortId: 'in1' },
-        { id: 'w5', fromNodeId: 'ha_xor', fromPortId: 'out0', toNodeId: 'ha_out_s', toPortId: 'in0' },
-        { id: 'w6', fromNodeId: 'ha_and', fromPortId: 'out0', toNodeId: 'ha_out_c', toPortId: 'in0' },
-      ],
-    },
-    {
-      id: 'sample_sr_latch',
-      name: 'SR ラッチ (記憶回路)',
-      updatedAt: now - 1000,
-      nodes: [
-        { id: 'sr_r', type: 'INPUT', x: 100, y: 120, label: 'R', value: 0 },
-        { id: 'sr_s', type: 'INPUT', x: 100, y: 280, label: 'S', value: 1 },
-        { id: 'sr_nor1', type: 'NOR', x: 320, y: 120 },
-        { id: 'sr_nor2', type: 'NOR', x: 320, y: 280 },
-        { id: 'sr_q', type: 'OUTPUT', x: 540, y: 124, label: 'Q' },
-        { id: 'sr_nq', type: 'OUTPUT', x: 540, y: 284, label: 'Q̄' },
-      ],
-      wires: [
-        { id: 'sr_w1', fromNodeId: 'sr_r', fromPortId: 'out0', toNodeId: 'sr_nor1', toPortId: 'in0' },
-        { id: 'sr_w2', fromNodeId: 'sr_s', fromPortId: 'out0', toNodeId: 'sr_nor2', toPortId: 'in1' },
-        { id: 'sr_w3', fromNodeId: 'sr_nor2', fromPortId: 'out0', toNodeId: 'sr_nor1', toPortId: 'in1' },
-        { id: 'sr_w4', fromNodeId: 'sr_nor1', fromPortId: 'out0', toNodeId: 'sr_nor2', toPortId: 'in0' },
-        { id: 'sr_w5', fromNodeId: 'sr_nor1', fromPortId: 'out0', toNodeId: 'sr_q', toPortId: 'in0' },
-        { id: 'sr_w6', fromNodeId: 'sr_nor2', fromPortId: 'out0', toNodeId: 'sr_nq', toPortId: 'in0' },
-      ],
-    },
-    {
-      id: 'sample_majority',
-      name: '多数決回路 (3入力)',
-      updatedAt: now - 2000,
-      nodes: [
-        { id: 'mj_a', type: 'INPUT', x: 80, y: 80, label: 'A', value: 1 },
-        { id: 'mj_b', type: 'INPUT', x: 80, y: 200, label: 'B', value: 0 },
-        { id: 'mj_c', type: 'INPUT', x: 80, y: 320, label: 'C', value: 1 },
-        { id: 'mj_ab', type: 'AND', x: 260, y: 80 },
-        { id: 'mj_bc', type: 'AND', x: 260, y: 200 },
-        { id: 'mj_ac', type: 'AND', x: 260, y: 320 },
-        { id: 'mj_or1', type: 'OR', x: 440, y: 140 },
-        { id: 'mj_or2', type: 'OR', x: 600, y: 220 },
-        { id: 'mj_out', type: 'OUTPUT', x: 760, y: 224, label: 'OUT' },
-      ],
-      wires: [
-        { id: 'mw1', fromNodeId: 'mj_a', fromPortId: 'out0', toNodeId: 'mj_ab', toPortId: 'in0' },
-        { id: 'mw2', fromNodeId: 'mj_b', fromPortId: 'out0', toNodeId: 'mj_ab', toPortId: 'in1' },
-        { id: 'mw3', fromNodeId: 'mj_b', fromPortId: 'out0', toNodeId: 'mj_bc', toPortId: 'in0' },
-        { id: 'mw4', fromNodeId: 'mj_c', fromPortId: 'out0', toNodeId: 'mj_bc', toPortId: 'in1' },
-        { id: 'mw5', fromNodeId: 'mj_a', fromPortId: 'out0', toNodeId: 'mj_ac', toPortId: 'in0' },
-        { id: 'mw6', fromNodeId: 'mj_c', fromPortId: 'out0', toNodeId: 'mj_ac', toPortId: 'in1' },
-        { id: 'mw7', fromNodeId: 'mj_ab', fromPortId: 'out0', toNodeId: 'mj_or1', toPortId: 'in0' },
-        { id: 'mw8', fromNodeId: 'mj_bc', fromPortId: 'out0', toNodeId: 'mj_or1', toPortId: 'in1' },
-        { id: 'mw9', fromNodeId: 'mj_or1', fromPortId: 'out0', toNodeId: 'mj_or2', toPortId: 'in0' },
-        { id: 'mw10', fromNodeId: 'mj_ac', fromPortId: 'out0', toNodeId: 'mj_or2', toPortId: 'in1' },
-        { id: 'mw11', fromNodeId: 'mj_or2', fromPortId: 'out0', toNodeId: 'mj_out', toPortId: 'in0' },
-      ],
-    },
-    {
-      id: 'sample_7seg_demo',
-      name: '4bit 7セグメント表示デモ',
-      updatedAt: now - 3000,
-      nodes: [
-        { id: 's7_8', type: 'INPUT', x: 100, y: 60, label: '8', value: 0 },
-        { id: 's7_4', type: 'INPUT', x: 100, y: 140, label: '4', value: 1 },
-        { id: 's7_2', type: 'INPUT', x: 100, y: 220, label: '2', value: 0 },
-        { id: 's7_1', type: 'INPUT', x: 100, y: 300, label: '1', value: 1 },
-        { id: 's7_disp', type: 'HEX7SEG', x: 340, y: 150, label: '7SEG' },
-      ],
-      wires: [
-        { id: 's7_w8', fromNodeId: 's7_8', fromPortId: 'out0', toNodeId: 's7_disp', toPortId: 'in3' },
-        { id: 's7_w4', fromNodeId: 's7_4', fromPortId: 'out0', toNodeId: 's7_disp', toPortId: 'in2' },
-        { id: 's7_w2', fromNodeId: 's7_2', fromPortId: 'out0', toNodeId: 's7_disp', toPortId: 'in1' },
-        { id: 's7_w1', fromNodeId: 's7_1', fromPortId: 'out0', toNodeId: 's7_disp', toPortId: 'in0' },
       ],
     },
   ];
@@ -869,3 +1166,108 @@ export async function loadWorkspaceFromIndexedDb(): Promise<IdbWorkspacePayload 
     }
   });
 }
+
+// ============================================================================
+// Reusable Custom IC Library Persistence & Cloud Reconciliation
+// ============================================================================
+
+export function loadCustomBlockLibrary(
+  storage: StorageLike | null = getBrowserStorage(),
+): CustomBlockLibraryItem[] {
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(CUSTOM_BLOCKS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const items: CustomBlockLibraryItem[] = [];
+    for (const entry of parsed) {
+      const clean = sanitizeCustomBlockLibraryItem(entry);
+      if (!clean || seen.has(clean.id)) continue;
+      seen.add(clean.id);
+      items.push(clean);
+    }
+    return items.sort((a, b) => b.updatedAt - a.updatedAt);
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomBlockLibrary(
+  items: CustomBlockLibraryItem[],
+  storage: StorageLike | null = getBrowserStorage(),
+): boolean {
+  if (!storage) return false;
+  try {
+    storage.setItem(CUSTOM_BLOCKS_STORAGE_KEY, JSON.stringify(items.slice(0, 60)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function mergeCloudAndLocalCircuits(
+  local: CircuitDocument[],
+  cloud: CircuitDocument[],
+): {
+  merged: CircuitDocument[];
+  toUpload: CircuitDocument[];
+} {
+  const cloudMap = new Map(cloud.map((c) => [c.id, c]));
+  const mergedMap = new Map<string, CircuitDocument>();
+  const toUpload: CircuitDocument[] = [];
+
+  for (const c of cloud) {
+    mergedMap.set(c.id, c);
+  }
+
+  for (const loc of local) {
+    const remote = cloudMap.get(loc.id);
+    if (!remote) {
+      mergedMap.set(loc.id, loc);
+      toUpload.push(loc);
+    } else if (loc.updatedAt > remote.updatedAt + 1000) {
+      mergedMap.set(loc.id, loc);
+      toUpload.push(loc);
+    }
+  }
+
+  const merged = Array.from(mergedMap.values()).sort(
+    (a, b) => b.updatedAt - a.updatedAt,
+  );
+  return { merged, toUpload };
+}
+
+export function mergeCloudAndLocalBlocks(
+  local: CustomBlockLibraryItem[],
+  cloud: CustomBlockLibraryItem[],
+): {
+  merged: CustomBlockLibraryItem[];
+  toUpload: CustomBlockLibraryItem[];
+} {
+  const cloudMap = new Map(cloud.map((b) => [b.id, b]));
+  const mergedMap = new Map<string, CustomBlockLibraryItem>();
+  const toUpload: CustomBlockLibraryItem[] = [];
+
+  for (const b of cloud) {
+    mergedMap.set(b.id, b);
+  }
+
+  for (const loc of local) {
+    const remote = cloudMap.get(loc.id);
+    if (!remote) {
+      mergedMap.set(loc.id, loc);
+      toUpload.push(loc);
+    } else if (loc.updatedAt > remote.updatedAt + 1000) {
+      mergedMap.set(loc.id, loc);
+      toUpload.push(loc);
+    }
+  }
+
+  const merged = Array.from(mergedMap.values()).sort(
+    (a, b) => b.updatedAt - a.updatedAt,
+  );
+  return { merged, toUpload };
+}
+

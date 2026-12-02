@@ -1,0 +1,164 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Private workspace metadata for an authenticated LogiGrid user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "User display name shown in the account popover."
+        },
+        "activeCircuitId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID of the last active circuit document."
+        },
+        "wireStyle": {
+          "type": "string",
+          "enum": ["bezier", "orthogonal"],
+          "description": "Preferred wire routing geometry."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when workspace was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when workspace was last updated."
+        }
+      },
+      "required": ["uid", "createdAt", "updatedAt"]
+    },
+    "CloudCircuit": {
+      "title": "CloudCircuit",
+      "description": "A user-owned logic circuit document synchronized across devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique circuit document identifier."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display title of the circuit."
+        },
+        "nodes": {
+          "type": "array",
+          "description": "List of circuit gate and custom IC nodes (max 600)."
+        },
+        "wires": {
+          "type": "array",
+          "description": "List of directional port-to-port wires (max 1500)."
+        },
+        "groups": {
+          "type": "array",
+          "description": "Optional list of visual memo group frames (max 100)."
+        },
+        "clientUpdatedAt": {
+          "type": "number",
+          "description": "Client epoch millisecond timestamp used for merge reconciliation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when circuit was first synced."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when circuit was last synced."
+        }
+      },
+      "required": ["id", "ownerId", "name", "nodes", "wires", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "CustomBlockLibraryItem": {
+      "title": "CustomBlockLibraryItem",
+      "description": "A reusable custom IC block saved in the user's personal library.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique custom IC template identifier."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "description": "Short name of the reusable IC block."
+        },
+        "memo": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Functional description of the reusable IC block."
+        },
+        "block": {
+          "type": "object",
+          "description": "Internal sub-circuit structure (nodes, wires, inputs, outputs)."
+        },
+        "clientUpdatedAt": {
+          "type": "number",
+          "description": "Client epoch millisecond timestamp for merge ordering."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when template was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when template was last modified."
+        }
+      },
+      "required": ["id", "ownerId", "title", "block", "clientUpdatedAt", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Private workspace settings and active circuit pointer owned strictly by {userId}."
+    },
+    "/users/{userId}/circuits/{circuitId}": {
+      "schema": { "$ref": "#/entities/CloudCircuit" },
+      "description": "Individual logic circuit documents owned strictly by {userId}."
+    },
+    "/users/{userId}/customBlocks/{blockId}": {
+      "schema": { "$ref": "#/entities/CustomBlockLibraryItem" },
+      "description": "Reusable custom IC library templates owned strictly by {userId}."
+    }
+  }
+}

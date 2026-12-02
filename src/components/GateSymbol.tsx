@@ -171,6 +171,62 @@ export function GateSymbol({
           <line x1="47" y1="18" x2="54" y2="18" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
         </svg>
       );
+    case 'CLOCK':
+      return (
+        <svg viewBox="0 0 40 28" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <rect x="4" y="4" width="24" height="20" rx="4" stroke={strokeColor} strokeWidth="2" />
+          <path
+            d="M8.5 18 H12 V10 H16.5 V18 H21 V10 H24"
+            stroke={strokeColor}
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <line x1="28" y1="14" x2="38" y2="14" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'DFF':
+      return (
+        <svg viewBox="0 0 56 36" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <rect x="13" y="4" width="30" height="28" rx="4" stroke={strokeColor} strokeWidth="2.1" />
+          <path d="M13 15 L19 18 L13 21" stroke={strokeColor} strokeWidth="1.8" strokeLinejoin="round" />
+          <line x1="3" y1="10" x2="13" y2="10" stroke={strokeColor} strokeWidth="1.9" strokeLinecap="round" />
+          <line x1="3" y1="18" x2="13" y2="18" stroke={strokeColor} strokeWidth="1.9" strokeLinecap="round" />
+          <line x1="3" y1="26" x2="13" y2="26" stroke={strokeColor} strokeWidth="1.9" strokeLinecap="round" />
+          <line x1="43" y1="12" x2="53" y2="12" stroke={strokeColor} strokeWidth="1.9" strokeLinecap="round" />
+          <line x1="43" y1="24" x2="53" y2="24" stroke={strokeColor} strokeWidth="1.9" strokeLinecap="round" />
+          <text x="31" y="21" textAnchor="middle" fill={strokeColor} fontSize="10" fontWeight="700">
+            FF
+          </text>
+        </svg>
+      );
+    case 'MUX2':
+      return (
+        <svg viewBox="0 0 56 36" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <path
+            d="M14 4 L42 10 V26 L14 32 Z"
+            stroke={strokeColor}
+            strokeWidth="2.1"
+            strokeLinejoin="round"
+          />
+          <line x1="3" y1="11" x2="14" y2="11" stroke={strokeColor} strokeWidth="1.9" strokeLinecap="round" />
+          <line x1="3" y1="18" x2="14" y2="18" stroke={strokeColor} strokeWidth="1.9" strokeLinecap="round" />
+          <line x1="3" y1="26" x2="14" y2="26" stroke={strokeColor} strokeWidth="1.9" strokeLinecap="round" />
+          <line x1="42" y1="18" x2="53" y2="18" stroke={strokeColor} strokeWidth="1.9" strokeLinecap="round" />
+        </svg>
+      );
+    case 'ADDER':
+      return (
+        <svg viewBox="0 0 56 36" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <rect x="13" y="4" width="30" height="28" rx="4" stroke={strokeColor} strokeWidth="2.1" />
+          <path d="M28 12 V24 M22 18 H34" stroke={strokeColor} strokeWidth="2.2" strokeLinecap="round" />
+          <line x1="3" y1="10" x2="13" y2="10" stroke={strokeColor} strokeWidth="1.9" strokeLinecap="round" />
+          <line x1="3" y1="18" x2="13" y2="18" stroke={strokeColor} strokeWidth="1.9" strokeLinecap="round" />
+          <line x1="3" y1="26" x2="13" y2="26" stroke={strokeColor} strokeWidth="1.9" strokeLinecap="round" />
+          <line x1="43" y1="12" x2="53" y2="12" stroke={strokeColor} strokeWidth="1.9" strokeLinecap="round" />
+          <line x1="43" y1="24" x2="53" y2="24" stroke={strokeColor} strokeWidth="1.9" strokeLinecap="round" />
+        </svg>
+      );
     case 'CUSTOM':
       return (
         <svg viewBox="0 0 56 36" className={className} width={width} height={height} fill="none" aria-hidden="true">

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
+import { AccountModal } from './components/AccountModal';
 import {
   CircuitCanvas,
   type ContextMenuTarget,
   type InteractionMode,
 } from './components/CircuitCanvas';
+import { CircuitSearchModal } from './components/CircuitSearchModal';
 import { CircuitsModal } from './components/CircuitsModal';
 import { ComponentPalette } from './components/ComponentPalette';
 import { ContextMenu } from './components/ContextMenu';
@@ -13,21 +16,31 @@ import { HelpModal } from './components/HelpModal';
 import { SelectionToolbar } from './components/SelectionToolbar';
 import { SettingsModal } from './components/SettingsModal';
 import { TopBar } from './components/TopBar';
+import {
+  auth,
+  signInWithGoogleAccount,
+  signOutAccount,
+} from './firebase';
 import type {
   AppSettings,
   CircuitDocument,
   CircuitGroup,
   CircuitState,
   ClipboardData,
+  CloudSyncStatus,
+  CloudUserProfile,
+  CustomBlockLibraryItem,
   GateType,
   PendingConnection,
   PortRef,
   SaveStatus,
+  SequentialStateMap,
   StorageHealth,
   TrashedCircuit,
   ViewportState,
 } from './types/circuit';
 import {
+  alignSelectedNodes,
   bundleNodesIntoCustomBlock,
   cloneNode,
   connectPorts,
@@ -39,13 +52,24 @@ import {
   fitGroupToNodes,
   generateId,
   getNodesInsideGroup,
+  instantiateCustomBlockNode,
   parseCircuitJson,
   pasteFromClipboard,
   rewireConnection,
   serializeAllCircuitsJson,
   serializeCircuitJson,
   unpackCustomBlock,
+  type NodeAlignment,
 } from './utils/circuitOps';
+import {
+  deleteCloudCircuit,
+  deleteCloudCustomBlock,
+  ensureUserWorkspace,
+  subscribeUserCircuits,
+  subscribeUserCustomBlocks,
+  upsertCloudCircuit,
+  upsertCloudCustomBlock,
+} from './utils/cloudSync';
 import { GATE_DEFINITIONS, getNodeDefinition } from './utils/gates';
 import { simulateCircuit } from './utils/simulation';
 import {
@@ -54,10 +78,13 @@ import {
   loadActiveCircuitId,
   loadActiveDraft,
   loadCircuitsWithRecovery,
+  loadCustomBlockLibrary,
   loadSettings,
   loadSnapshots,
   loadTrash,
   loadWorkspaceFromIndexedDb,
+  mergeCloudAndLocalBlocks,
+  mergeCloudAndLocalCircuits,
   moveCircuitToTrash,
   persistCircuits,
   pushCircuitSnapshot,
@@ -65,6 +92,7 @@ import {
   restoreCircuitFromTrash,
   saveActiveCircuitId,
   saveActiveDraft,
+  saveCustomBlockLibrary,
   saveSettings,
   saveSnapshots,
   saveTrash,
@@ -74,6 +102,7 @@ import {
 
 const MAX_HISTORY = 60;
 const AUTOSAVE_DELAY_MS = 450;
+const CLOCK_HZ_STEPS = [0.5, 1, 2, 4] as const;
 
 interface BootstrapData {
   circuits: CircuitDocument[];
@@ -105,22 +134,20 @@ function createInitialWorkspace(): BootstrapData {
     clearActiveDraft();
   }
 
-  let injectedSampleId: string | null = null;
   try {
-    const migrationKey = 'logigrid_starter_four_judges_v1';
+    const migrationKey = 'logigrid_starter_pack_v2';
     const alreadyInjected =
       typeof window !== 'undefined' &&
       window.localStorage?.getItem(migrationKey) === '1';
-    const hasFourJudges = circuits.some((c) => c.id === 'sample_four_judges');
-    const inTrash = trash.some((t) => t.circuit.id === 'sample_four_judges');
 
-    if (!alreadyInjected && !hasFourJudges && !inTrash) {
-      const sample = createStarterCircuits().find(
-        (c) => c.id === 'sample_four_judges',
+    if (!alreadyInjected) {
+      const existingIds = new Set(circuits.map((c) => c.id));
+      const trashedIds = new Set(trash.map((t) => t.circuit.id));
+      const missingStarters = createStarterCircuits().filter(
+        (s) => !existingIds.has(s.id) && !trashedIds.has(s.id),
       );
-      if (sample) {
-        circuits = [sample, ...circuits];
-        injectedSampleId = sample.id;
+      if (missingStarters.length > 0) {
+        circuits = [...circuits, ...missingStarters];
         const res = persistCircuits(circuits);
         initialWriteOk = res.ok;
         initialWriteError = res.error;
@@ -137,7 +164,6 @@ function createInitialWorkspace(): BootstrapData {
     (reconciled.restoredDraftCircuitId &&
       circuits.some((c) => c.id === reconciled.restoredDraftCircuitId) &&
       reconciled.restoredDraftCircuitId) ||
-    injectedSampleId ||
     (lastId && circuits.some((c) => c.id === lastId) ? lastId : circuits[0]?.id ?? '');
 
   return {
@@ -148,9 +174,7 @@ function createInitialWorkspace(): BootstrapData {
     recoveredFromBackup: recovery.recoveredFromBackup,
     restoredDraft: Boolean(reconciled.restoredDraftCircuitId),
     usedStartersOnly:
-      recovery.usedStartersOnly &&
-      !reconciled.restoredDraftCircuitId &&
-      !injectedSampleId,
+      recovery.usedStartersOnly && !reconciled.restoredDraftCircuitId,
     initialWriteOk,
     initialWriteError,
   };
@@ -205,9 +229,25 @@ export default function App() {
   const [draggingPaletteGate, setDraggingPaletteGate] = useState<GateType | null>(null);
   const [contextMenuTarget, setContextMenuTarget] = useState<ContextMenuTarget | null>(null);
 
+  const [customLibrary, setCustomLibrary] = useState<CustomBlockLibraryItem[]>(() =>
+    loadCustomBlockLibrary(),
+  );
+  const [clockLevel, setClockLevel] = useState<0 | 1>(0);
+  const [clockRunning, setClockRunning] = useState(false);
+  const [clockHz, setClockHz] = useState<number>(1);
+  const [clockStepSeq, setClockStepSeq] = useState(0);
+
+  const [cloudUser, setCloudUser] = useState<CloudUserProfile | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('disconnected');
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const [lastCloudSyncedAt, setLastCloudSyncedAt] = useState<number | null>(null);
+
   const [isCircuitsOpen, setIsCircuitsOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [inspectorDismissed, setInspectorDismissed] = useState(false);
   const [toastState, setToastState] = useState<{
     message: string;
@@ -216,21 +256,32 @@ export default function App() {
   } | null>(null);
 
   const prevSimValuesRef = useRef<Record<string, 0 | 1>>({});
+  const prevSeqStateRef = useRef<SequentialStateMap>({});
+  const clockLevelRef = useRef<0 | 1>(0);
+  clockLevelRef.current = clockLevel;
+
   const toastTimerRef = useRef<number | null>(null);
   const autosaveTimerRef = useRef<number | null>(null);
   const isDirtyRef = useRef(false);
 
-  // Refs for synchronous flush on pagehide / circuit switching without stale closures
+  // Refs for synchronous flush / cloud sync without stale closures
   const circuitsRef = useRef(circuits);
   const activeIdRef = useRef(activeId);
   const presentRef = useRef(present);
   const trashRef = useRef(trash);
   const snapshotsRef = useRef(snapshots);
+  const customLibraryRef = useRef(customLibrary);
+  const cloudUserRef = useRef<CloudUserProfile | null>(null);
+  const workspaceReadyUidRef = useRef<string | null>(null);
+  const knownCloudCircuitIdsRef = useRef<Set<string>>(new Set());
+  const knownCloudBlockIdsRef = useRef<Set<string>>(new Set());
   circuitsRef.current = circuits;
   activeIdRef.current = activeId;
   presentRef.current = present;
   trashRef.current = trash;
   snapshotsRef.current = snapshots;
+  customLibraryRef.current = customLibrary;
+  cloudUserRef.current = cloudUser;
 
   const showToast = useCallback(
     (msg: string, action?: { label: string; onClick: () => void }) => {
@@ -248,16 +299,331 @@ export default function App() {
     [],
   );
 
-  // Compute deterministic simulation whenever nodes or wires change
+  // Auto-clock oscillator when sequential clock is running
+  useEffect(() => {
+    if (!clockRunning) return;
+    const halfPeriodMs = Math.max(80, Math.round(500 / clockHz));
+    const timer = window.setInterval(() => {
+      setClockLevel((prev) => (prev === 1 ? 0 : 1));
+    }, halfPeriodMs);
+    return () => window.clearInterval(timer);
+  }, [clockRunning, clockHz]);
+
+  const handleToggleClockRunning = useCallback(() => {
+    setClockRunning((prev) => !prev);
+  }, []);
+
+  const handleStepClock = useCallback(() => {
+    setClockRunning(false);
+    // If clock is currently HIGH, evaluate a falling edge first so every step click produces a clean 0 -> 1 rising edge
+    if (clockLevelRef.current === 1) {
+      const fallRes = simulateCircuit(
+        presentRef.current.nodes,
+        presentRef.current.wires,
+        prevSimValuesRef.current,
+        0,
+        {
+          clockLevel: 0,
+          previousSequentialStates: prevSeqStateRef.current,
+        },
+      );
+      prevSimValuesRef.current = fallRes.nodeValues;
+      prevSeqStateRef.current = fallRes.sequentialStates;
+    }
+    setClockLevel(1);
+    setClockStepSeq((s) => s + 1);
+  }, []);
+
+  const handleCycleClockHz = useCallback(() => {
+    setClockHz((prev) => {
+      const idx = CLOCK_HZ_STEPS.indexOf(prev as (typeof CLOCK_HZ_STEPS)[number]);
+      return CLOCK_HZ_STEPS[(idx + 1) % CLOCK_HZ_STEPS.length];
+    });
+  }, []);
+
+  const handleResetSequential = useCallback(() => {
+    setClockRunning(false);
+    setClockLevel(0);
+    prevSeqStateRef.current = {};
+    prevSimValuesRef.current = {};
+    setClockStepSeq((s) => s + 1);
+    showToast('順序回路（フリップフロップ）をリセットしました');
+  }, [showToast]);
+
+  // Compute deterministic simulation whenever nodes, wires, or clock edge change
   const simulation = useMemo(() => {
     const res = simulateCircuit(
       present.nodes,
       present.wires,
       prevSimValuesRef.current,
+      0,
+      {
+        clockLevel,
+        previousSequentialStates: prevSeqStateRef.current,
+      },
     );
     prevSimValuesRef.current = res.nodeValues;
+    prevSeqStateRef.current = res.sequentialStates;
     return res;
-  }, [present.nodes, present.wires]);
+    // clockStepSeq intentionally triggers single-step rising edge & sequential reset evaluation
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [present.nodes, present.wires, clockLevel, clockStepSeq]);
+
+  // Cloud sync helpers (safe no-ops when signed out)
+  const ensureCloudWorkspaceReady = useCallback(async (user: CloudUserProfile) => {
+    if (workspaceReadyUidRef.current === user.uid) return;
+    await ensureUserWorkspace(user.uid, {
+      displayName: user.displayName,
+      activeCircuitId: activeIdRef.current,
+      wireStyle: settings.wireStyle,
+    });
+    workspaceReadyUidRef.current = user.uid;
+  }, [settings.wireStyle]);
+
+  const pushCircuitToCloud = useCallback(
+    async (docToSync: CircuitDocument) => {
+      const user = cloudUserRef.current;
+      if (!user) return;
+      try {
+        setCloudSyncStatus('syncing');
+        await ensureCloudWorkspaceReady(user);
+        const known = knownCloudCircuitIdsRef.current.has(docToSync.id);
+        await upsertCloudCircuit(user.uid, docToSync, known);
+        knownCloudCircuitIdsRef.current.add(docToSync.id);
+        setCloudSyncStatus('synced');
+        setCloudSyncError(null);
+        setLastCloudSyncedAt(Date.now());
+      } catch (err) {
+        setCloudSyncStatus('error');
+        setCloudSyncError(
+          err instanceof Error ? 'クラウド同期に失敗しました' : '同期エラー',
+        );
+      }
+    },
+    [ensureCloudWorkspaceReady],
+  );
+
+  const removeCircuitFromCloud = useCallback(async (circuitId: string) => {
+    const user = cloudUserRef.current;
+    if (!user) return;
+    try {
+      setCloudSyncStatus('syncing');
+      await deleteCloudCircuit(user.uid, circuitId);
+      knownCloudCircuitIdsRef.current.delete(circuitId);
+      setCloudSyncStatus('synced');
+      setCloudSyncError(null);
+      setLastCloudSyncedAt(Date.now());
+    } catch {
+      setCloudSyncStatus('error');
+      setCloudSyncError('クラウドからの削除に失敗しました');
+    }
+  }, []);
+
+  const pushCustomBlockToCloud = useCallback(
+    async (item: CustomBlockLibraryItem) => {
+      const user = cloudUserRef.current;
+      if (!user) return;
+      try {
+        setCloudSyncStatus('syncing');
+        await ensureCloudWorkspaceReady(user);
+        const known = knownCloudBlockIdsRef.current.has(item.id);
+        await upsertCloudCustomBlock(user.uid, item, known);
+        knownCloudBlockIdsRef.current.add(item.id);
+        setCloudSyncStatus('synced');
+        setCloudSyncError(null);
+        setLastCloudSyncedAt(Date.now());
+      } catch {
+        setCloudSyncStatus('error');
+        setCloudSyncError('マイICのクラウド同期に失敗しました');
+      }
+    },
+    [ensureCloudWorkspaceReady],
+  );
+
+  const removeCustomBlockFromCloud = useCallback(async (blockId: string) => {
+    const user = cloudUserRef.current;
+    if (!user) return;
+    try {
+      setCloudSyncStatus('syncing');
+      await deleteCloudCustomBlock(user.uid, blockId);
+      knownCloudBlockIdsRef.current.delete(blockId);
+      setCloudSyncStatus('synced');
+      setCloudSyncError(null);
+      setLastCloudSyncedAt(Date.now());
+    } catch {
+      setCloudSyncStatus('error');
+      setCloudSyncError('マイICの削除同期に失敗しました');
+    }
+  }, []);
+
+  // Firebase Auth listener
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      if (fbUser) {
+        const profile: CloudUserProfile = {
+          uid: fbUser.uid,
+          displayName: fbUser.displayName,
+          email: fbUser.email,
+          photoURL: fbUser.photoURL,
+          emailVerified: fbUser.emailVerified,
+        };
+        cloudUserRef.current = profile;
+        setCloudUser(profile);
+      } else {
+        cloudUserRef.current = null;
+        workspaceReadyUidRef.current = null;
+        knownCloudCircuitIdsRef.current = new Set();
+        knownCloudBlockIdsRef.current = new Set();
+        setCloudUser(null);
+        setCloudSyncStatus('disconnected');
+        setCloudSyncError(null);
+      }
+      setAuthLoading(false);
+    });
+    return () => unsub();
+  }, []);
+
+  // Real-time Firestore synchronization when signed in
+  useEffect(() => {
+    if (!cloudUser) return;
+    let cancelled = false;
+    let unsubCircuits: (() => void) | null = null;
+    let unsubBlocks: (() => void) | null = null;
+
+    const startSync = async () => {
+      setCloudSyncStatus('syncing');
+      setCloudSyncError(null);
+      try {
+        await ensureCloudWorkspaceReady(cloudUser);
+        if (cancelled) return;
+
+        unsubCircuits = subscribeUserCircuits(
+          cloudUser.uid,
+          (cloudDocs, cloudIds) => {
+            if (cancelled) return;
+            knownCloudCircuitIdsRef.current = new Set(cloudIds);
+
+            const { merged, toUpload } = mergeCloudAndLocalCircuits(
+              circuitsRef.current,
+              cloudDocs,
+            );
+
+            circuitsRef.current = merged;
+            setCircuits(merged);
+            persistCircuits(merged);
+
+            // Refresh active canvas if remote version is strictly newer and no local unsaved edits exist
+            const remoteActive = cloudDocs.find((c) => c.id === activeIdRef.current);
+            if (remoteActive && !isDirtyRef.current) {
+              const localActive = circuitsRef.current.find(
+                (c) => c.id === activeIdRef.current,
+              );
+              if (localActive && remoteActive.updatedAt >= localActive.updatedAt) {
+                const nextState: CircuitState = {
+                  nodes: remoteActive.nodes,
+                  wires: remoteActive.wires,
+                  ...(remoteActive.groups && remoteActive.groups.length > 0
+                    ? { groups: remoteActive.groups }
+                    : {}),
+                };
+                presentRef.current = nextState;
+                setPresent(nextState);
+              }
+            }
+
+            if (toUpload.length > 0) {
+              void Promise.all(
+                toUpload.map((docItem) =>
+                  upsertCloudCircuit(
+                    cloudUser.uid,
+                    docItem,
+                    cloudIds.has(docItem.id),
+                  ).then(() => {
+                    knownCloudCircuitIdsRef.current.add(docItem.id);
+                  }),
+                ),
+              )
+                .then(() => {
+                  if (!cancelled) {
+                    setCloudSyncStatus('synced');
+                    setLastCloudSyncedAt(Date.now());
+                  }
+                })
+                .catch(() => {
+                  if (!cancelled) {
+                    setCloudSyncStatus('error');
+                    setCloudSyncError('ローカル回路のアップロードに失敗しました');
+                  }
+                });
+            } else {
+              setCloudSyncStatus('synced');
+              setLastCloudSyncedAt(Date.now());
+            }
+          },
+          () => {
+            if (!cancelled) {
+              setCloudSyncStatus('error');
+              setCloudSyncError('クラウド回路の読み込みに失敗しました');
+            }
+          },
+        );
+
+        unsubBlocks = subscribeUserCustomBlocks(
+          cloudUser.uid,
+          (cloudBlocks, blockIds) => {
+            if (cancelled) return;
+            knownCloudBlockIdsRef.current = new Set(blockIds);
+
+            const { merged, toUpload } = mergeCloudAndLocalBlocks(
+              customLibraryRef.current,
+              cloudBlocks,
+            );
+            customLibraryRef.current = merged;
+            setCustomLibrary(merged);
+            saveCustomBlockLibrary(merged);
+
+            if (toUpload.length > 0) {
+              void Promise.all(
+                toUpload.map((item) =>
+                  upsertCloudCustomBlock(
+                    cloudUser.uid,
+                    item,
+                    blockIds.has(item.id),
+                  ).then(() => {
+                    knownCloudBlockIdsRef.current.add(item.id);
+                  }),
+                ),
+              ).catch(() => {
+                if (!cancelled) {
+                  setCloudSyncStatus('error');
+                  setCloudSyncError('マイICのアップロードに失敗しました');
+                }
+              });
+            }
+          },
+          () => {
+            if (!cancelled) {
+              setCloudSyncStatus('error');
+              setCloudSyncError('マイICの同期に失敗しました');
+            }
+          },
+        );
+      } catch {
+        if (!cancelled) {
+          setCloudSyncStatus('error');
+          setCloudSyncError('クラウドワークスペースの初期化に失敗しました');
+        }
+      }
+    };
+
+    void startSync();
+
+    return () => {
+      cancelled = true;
+      unsubCircuits?.();
+      unsubBlocks?.();
+    };
+  }, [cloudUser, ensureCloudWorkspaceReady]);
 
   const mirrorToIdb = useCallback(
     (
@@ -354,9 +720,13 @@ export default function App() {
       if (res.ok) {
         clearActiveDraft();
       }
+      const updatedActive = nextList.find((c) => c.id === currentId);
+      if (updatedActive && cloudUserRef.current) {
+        void pushCircuitToCloud(updatedActive);
+      }
       return nextList;
     },
-    [persistWorkspace],
+    [persistWorkspace, pushCircuitToCloud],
   );
 
   const markDirtyAndScheduleAutosave = useCallback(
@@ -551,7 +921,8 @@ export default function App() {
     const width = rect?.width || window.innerWidth;
     const height = rect?.height || window.innerHeight - 112;
 
-    if (present.nodes.length === 0 && (present.groups?.length ?? 0) === 0) {
+    const currentState = presentRef.current;
+    if (currentState.nodes.length === 0 && (currentState.groups?.length ?? 0) === 0) {
       setViewport({ x: 40, y: 40, zoom: 1 });
       return;
     }
@@ -561,14 +932,14 @@ export default function App() {
     let maxX = -Infinity;
     let maxY = -Infinity;
 
-    for (const n of present.nodes) {
+    for (const n of currentState.nodes) {
       const def = getNodeDefinition(n);
       minX = Math.min(minX, n.x);
       minY = Math.min(minY, n.y);
       maxX = Math.max(maxX, n.x + def.width);
       maxY = Math.max(maxY, n.y + def.height);
     }
-    for (const g of present.groups ?? []) {
+    for (const g of currentState.groups ?? []) {
       minX = Math.min(minX, g.x);
       minY = Math.min(minY, g.y);
       maxX = Math.max(maxX, g.x + g.width);
@@ -577,20 +948,77 @@ export default function App() {
 
     const contentW = Math.max(120, maxX - minX);
     const contentH = Math.max(100, maxY - minY);
-    const pad = 72;
+    const sidePad = 64;
+    const topPad = 48;
+    const bottomPad = settings.showMinimap && width >= 640 ? 136 : 84;
+    const usableW = Math.max(200, width - sidePad * 2);
+    const usableH = Math.max(180, height - topPad - bottomPad);
     const zoom = Math.min(
-      1.25,
-      Math.max(0.4, Math.min((width - pad) / contentW, (height - pad) / contentH)),
+      1.18,
+      Math.max(0.22, Math.min(usableW / contentW, usableH / contentH)),
     );
     const cx = (minX + maxX) / 2;
     const cy = (minY + maxY) / 2;
+    const targetCenterY = topPad + usableH / 2;
 
     setViewport({
       zoom,
       x: width / 2 - cx * zoom,
-      y: height / 2 - cy * zoom,
+      y: targetCenterY - cy * zoom,
     });
-  }, [present.groups, present.nodes]);
+  }, [settings.showMinimap]);
+
+  const handleFocusNode = useCallback(
+    (nodeId: string) => {
+      const target = present.nodes.find((n) => n.id === nodeId);
+      if (!target) return;
+      const el = document.querySelector('[data-testid="circuit-canvas"]');
+      const rect = el?.getBoundingClientRect();
+      const width = rect?.width || window.innerWidth;
+      const height = rect?.height || window.innerHeight - 112;
+      const def = getNodeDefinition(target);
+      const cx = target.x + def.width / 2;
+      const cy = target.y + def.height / 2;
+      const nextZoom = Math.max(0.85, Math.min(1.35, viewport.zoom));
+      setViewport({
+        zoom: nextZoom,
+        x: width / 2 - cx * nextZoom,
+        y: height / 2 - cy * nextZoom,
+      });
+      setSelectedNodeIds(new Set([nodeId]));
+      setSelectedWireIds(new Set());
+      setSelectedGroupId(null);
+      setInspectorDismissed(target.type === 'INPUT');
+    },
+    [present.nodes, viewport.zoom],
+  );
+
+  const handleFocusGroup = useCallback(
+    (groupId: string) => {
+      const group = (present.groups ?? []).find((g) => g.id === groupId);
+      if (!group) return;
+      const el = document.querySelector('[data-testid="circuit-canvas"]');
+      const rect = el?.getBoundingClientRect();
+      const width = rect?.width || window.innerWidth;
+      const height = rect?.height || window.innerHeight - 112;
+      const cx = group.x + group.width / 2;
+      const cy = group.y + group.height / 2;
+      const nextZoom = Math.min(
+        1.1,
+        Math.max(0.45, Math.min((width - 100) / group.width, (height - 100) / group.height)),
+      );
+      setViewport({
+        zoom: nextZoom,
+        x: width / 2 - cx * nextZoom,
+        y: height / 2 - cy * nextZoom,
+      });
+      setSelectedGroupId(groupId);
+      setSelectedNodeIds(new Set());
+      setSelectedWireIds(new Set());
+      setInspectorDismissed(false);
+    },
+    [present.groups],
+  );
 
   // Fit starter view on initial mount
   useEffect(() => {
@@ -666,7 +1094,7 @@ export default function App() {
       setSelectedNodeIds(new Set([newNode.id]));
       setSelectedWireIds(new Set());
       setSelectedGroupId(null);
-      setInspectorDismissed(false);
+      setInspectorDismissed(type === 'INPUT');
       setDraggingPaletteGate(null);
     },
     [commitState, present.groups, present.nodes, present.wires, settings.snapToGrid],
@@ -1048,6 +1476,107 @@ export default function App() {
     [commitState, present, settings.snapToGrid, showToast],
   );
 
+  const handleSaveCustomToLibrary = useCallback(
+    (nodeId: string) => {
+      const target = present.nodes.find((n) => n.id === nodeId);
+      if (!target || target.type !== 'CUSTOM' || !target.custom) return;
+
+      const item: CustomBlockLibraryItem = {
+        id: generateId('ic'),
+        title: target.custom.title || 'カスタムIC',
+        ...(target.custom.memo ? { memo: target.custom.memo } : {}),
+        block: {
+          title: target.custom.title || 'カスタムIC',
+          ...(target.custom.memo ? { memo: target.custom.memo } : {}),
+          nodes: target.custom.nodes.map((n) => cloneNode(n)),
+          wires: target.custom.wires.map((w) => ({ ...w })),
+          inputs: target.custom.inputs.map((m) => ({
+            ...m,
+            ...(m.extraTargets
+              ? { extraTargets: m.extraTargets.map((t) => ({ ...t })) }
+              : {}),
+          })),
+          outputs: target.custom.outputs.map((m) => ({
+            ...m,
+            ...(m.extraTargets
+              ? { extraTargets: m.extraTargets.map((t) => ({ ...t })) }
+              : {}),
+          })),
+        },
+        updatedAt: Date.now(),
+      };
+
+      const nextLib = [item, ...customLibraryRef.current];
+      customLibraryRef.current = nextLib;
+      setCustomLibrary(nextLib);
+      saveCustomBlockLibrary(nextLib);
+      if (cloudUserRef.current) {
+        void pushCustomBlockToCloud(item);
+      }
+      showToast(`「${item.title}」をマイICライブラリに登録しました`);
+    },
+    [present.nodes, pushCustomBlockToCloud, showToast],
+  );
+
+  const handleAddCustomBlockFromLibrary = useCallback(
+    (item: CustomBlockLibraryItem) => {
+      const el = document.querySelector('[data-testid="circuit-canvas"]');
+      const rect = el?.getBoundingClientRect();
+      const width = rect?.width || window.innerWidth;
+      const height = rect?.height || window.innerHeight - 112;
+      const centerX = (width / 2 - viewport.x) / viewport.zoom;
+      const centerY = (height / 2 - viewport.y) / viewport.zoom;
+
+      const newNode = instantiateCustomBlockNode(
+        item,
+        centerX,
+        centerY,
+        settings.snapToGrid,
+      );
+      commitState({
+        nodes: [...present.nodes, newNode],
+        wires: present.wires,
+        ...(present.groups ? { groups: present.groups } : {}),
+      });
+      setSelectedNodeIds(new Set([newNode.id]));
+      setSelectedWireIds(new Set());
+      setSelectedGroupId(null);
+      setInspectorDismissed(false);
+      showToast(`マイIC「${item.title}」を配置しました`);
+    },
+    [commitState, present.groups, present.nodes, present.wires, settings.snapToGrid, showToast, viewport],
+  );
+
+  const handleDeleteCustomBlock = useCallback(
+    (blockId: string) => {
+      const nextLib = customLibraryRef.current.filter((b) => b.id !== blockId);
+      customLibraryRef.current = nextLib;
+      setCustomLibrary(nextLib);
+      saveCustomBlockLibrary(nextLib);
+      if (cloudUserRef.current) {
+        void removeCustomBlockFromCloud(blockId);
+      }
+      showToast('マイICを削除しました');
+    },
+    [removeCustomBlockFromCloud, showToast],
+  );
+
+  const handleAlignNodes = useCallback(
+    (alignment: NodeAlignment) => {
+      const next = alignSelectedNodes(
+        present,
+        selectedNodeIds,
+        alignment,
+        settings.snapToGrid,
+      );
+      if (next !== present) {
+        commitState(next);
+        showToast('選択した部品を整列しました');
+      }
+    },
+    [commitState, present, selectedNodeIds, settings.snapToGrid, showToast],
+  );
+
   const handleConnectPorts = useCallback(
     (portA: PortRef, portB: PortRef) => {
       const res = connectPorts(present, portA, portB);
@@ -1140,7 +1669,10 @@ export default function App() {
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'z') {
+      if (mod && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsSearchOpen((prev) => !prev);
+      } else if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
         else handleUndo();
@@ -1172,6 +1704,7 @@ export default function App() {
           handleDeleteSelection();
         }
       } else if (e.key === 'Escape') {
+        setIsSearchOpen(false);
         setPendingConnection(null);
         setSelectedNodeIds(new Set());
         setSelectedWireIds(new Set());
@@ -1200,6 +1733,10 @@ export default function App() {
       activeIdRef.current = doc.id;
       setActiveId(doc.id);
       prevSimValuesRef.current = {};
+      prevSeqStateRef.current = {};
+      setClockRunning(false);
+      setClockLevel(0);
+      setClockStepSeq((s) => s + 1);
       const nextState: CircuitState = {
         nodes: doc.nodes,
         wires: doc.wires,
@@ -1236,6 +1773,7 @@ export default function App() {
     setCircuits(nextList);
     switchToCircuit(newDoc);
     persistWorkspace(nextList, trashRef.current, snapshotsRef.current, newDoc.id);
+    if (cloudUserRef.current) void pushCircuitToCloud(newDoc);
   };
 
   const handleSaveAsNew = (name: string) => {
@@ -1263,6 +1801,7 @@ export default function App() {
       snapshotsRef.current,
       newDoc.id,
     );
+    if (cloudUserRef.current) void pushCircuitToCloud(newDoc);
     if (res.ok) {
       showToast(`「${name}」として保存しました`);
     }
@@ -1282,6 +1821,8 @@ export default function App() {
       snapshotsRef.current,
       activeDoc.id,
     );
+    const renamed = nextList.find((c) => c.id === activeDoc.id);
+    if (renamed && cloudUserRef.current) void pushCircuitToCloud(renamed);
     if (res.ok) {
       showToast('回路名を更新しました');
     }
@@ -1320,6 +1861,7 @@ export default function App() {
       snapshotsRef.current,
       activeIdRef.current,
     );
+    if (cloudUserRef.current) void pushCircuitToCloud(copyDoc);
     if (res.ok) {
       showToast('回路を複製しました');
     }
@@ -1341,9 +1883,10 @@ export default function App() {
         snapshotsRef.current,
         res.restored.id,
       );
+      if (cloudUserRef.current) void pushCircuitToCloud(res.restored);
       showToast(`「${res.restored.name}」を復元しました`);
     },
-    [flushActiveCircuit, persistWorkspace, showToast, switchToCircuit],
+    [flushActiveCircuit, persistWorkspace, pushCircuitToCloud, showToast, switchToCircuit],
   );
 
   const handlePurgeFromTrash = (id: string) => {
@@ -1382,6 +1925,7 @@ export default function App() {
       snapshotsRef.current,
       nextActive,
     );
+    if (cloudUserRef.current) void removeCircuitFromCloud(id);
     const deletedId = moved.removed.id;
     showToast(`「${moved.removed.name}」をゴミ箱へ移動しました`, {
       label: '元に戻す',
@@ -1480,6 +2024,9 @@ export default function App() {
         snapshotsRef.current,
         importedDocs[0].id,
       );
+      if (cloudUserRef.current) {
+        importedDocs.forEach((d) => void pushCircuitToCloud(d));
+      }
       return { ok: true, count: importedDocs.length };
     }
 
@@ -1503,6 +2050,7 @@ export default function App() {
       snapshotsRef.current,
       importedDoc.id,
     );
+    if (cloudUserRef.current) void pushCircuitToCloud(importedDoc);
     return { ok: true, count: 1 };
   };
 
@@ -1521,6 +2069,9 @@ export default function App() {
         snapshotsRef.current,
         activeIdRef.current,
       );
+      if (cloudUserRef.current) {
+        missing.forEach((m) => void pushCircuitToCloud(m));
+      }
       showToast(`${missing.length}件のサンプル回路を追加しました`);
     } else {
       const freshCopy: CircuitDocument = {
@@ -1539,14 +2090,78 @@ export default function App() {
         snapshotsRef.current,
         freshCopy.id,
       );
+      if (cloudUserRef.current) void pushCircuitToCloud(freshCopy);
     }
   };
 
-  const singleSelectedNode = useMemo(() => {
-    if (selectedNodeIds.size !== 1 || inspectorDismissed) return null;
+  const handleSignIn = async () => {
+    setCloudSyncError(null);
+    try {
+      await signInWithGoogleAccount();
+      showToast('Google アカウントでログインしました');
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      setCloudSyncError('ログインに失敗しました。ポップアップの許可を確認して再度お試しください。');
+    }
+  };
+
+  const handleSignOut = async () => {
+    flushActiveCircuit();
+    try {
+      await signOutAccount();
+      showToast('ログアウトしました（ローカルデータは保持されます）');
+    } catch {
+      setCloudSyncError('ログアウトに失敗しました');
+    }
+  };
+
+  const handleSyncNow = async () => {
+    const user = cloudUserRef.current;
+    if (!user) return;
+    const latestList = flushActiveCircuit({ forceWrite: true });
+    setCloudSyncStatus('syncing');
+    setCloudSyncError(null);
+    try {
+      await ensureCloudWorkspaceReady(user);
+      await Promise.all([
+        ...latestList.map((docItem) =>
+          upsertCloudCircuit(
+            user.uid,
+            docItem,
+            knownCloudCircuitIdsRef.current.has(docItem.id),
+          ).then(() => {
+            knownCloudCircuitIdsRef.current.add(docItem.id);
+          }),
+        ),
+        ...customLibraryRef.current.map((blockItem) =>
+          upsertCloudCustomBlock(
+            user.uid,
+            blockItem,
+            knownCloudBlockIdsRef.current.has(blockItem.id),
+          ).then(() => {
+            knownCloudBlockIdsRef.current.add(blockItem.id);
+          }),
+        ),
+      ]);
+      setCloudSyncStatus('synced');
+      setLastCloudSyncedAt(Date.now());
+      showToast('クラウド同期が完了しました');
+    } catch {
+      setCloudSyncStatus('error');
+      setCloudSyncError('同期に失敗しました。通信環境を確認してください。');
+    }
+  };
+
+  const selectedSingleNode = useMemo(() => {
+    if (selectedNodeIds.size !== 1) return null;
     const onlyId = Array.from(selectedNodeIds)[0];
     return present.nodes.find((n) => n.id === onlyId) ?? null;
-  }, [inspectorDismissed, present.nodes, selectedNodeIds]);
+  }, [present.nodes, selectedNodeIds]);
+
+  const singleSelectedNode = inspectorDismissed ? null : selectedSingleNode;
 
   const selectedGroup = useMemo(() => {
     if (!selectedGroupId || singleSelectedNode || inspectorDismissed) return null;
@@ -1559,13 +2174,15 @@ export default function App() {
   }, [present.nodes, selectedGroup]);
 
   return (
-    <div className="h-[100dvh] w-screen flex flex-col overflow-hidden bg-[#0B0E14] text-[#E6EDF3]">
+    <div className="h-[100dvh] w-screen flex flex-col overflow-hidden bg-[#080B11] text-[#E6EDF3]">
       <TopBar
         circuitName={activeDoc?.name ?? '無題の回路'}
         saveStatus={saveStatus}
         saveError={storageHealth.errorMessage}
         canUndo={past.length > 0}
         canRedo={future.length > 0}
+        cloudUser={cloudUser}
+        cloudSyncStatus={cloudSyncStatus}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onSave={handleSaveCurrent}
@@ -1573,6 +2190,8 @@ export default function App() {
           flushActiveCircuit();
           setIsCircuitsOpen(true);
         }}
+        onOpenSearch={() => setIsSearchOpen(true)}
+        onOpenAccount={() => setIsAccountOpen(true)}
         onOpenSettings={() => setIsSettingsOpen(true)}
       />
 
@@ -1581,8 +2200,11 @@ export default function App() {
           selectedNodeCount={selectedNodeIds.size}
           selectedWireCount={selectedWireIds.size}
           selectedGroupId={selectedGroupId}
-          isSingleCustomSelected={singleSelectedNode?.type === 'CUSTOM'}
+          isSingleCustomSelected={selectedSingleNode?.type === 'CUSTOM'}
+          canEditSelectedNode={selectedSingleNode !== null}
+          isInspectorOpen={singleSelectedNode !== null}
           hasClipboard={clipboard !== null && clipboard.nodes.length > 0}
+          onToggleInspector={() => setInspectorDismissed((prev) => !prev)}
           onCopy={() => handleCopySelection()}
           onPaste={() => handlePaste()}
           onDuplicate={() => handleDuplicateSelection()}
@@ -1590,8 +2212,8 @@ export default function App() {
           onGroupSelection={() => handleCreateGroupFromNodes()}
           onBundleSelection={() => handleBundleNodes(selectedNodeIds)}
           onUnpackSelectedCustom={() => {
-            if (singleSelectedNode?.type === 'CUSTOM') {
-              handleUnpackCustom(singleSelectedNode.id);
+            if (selectedSingleNode?.type === 'CUSTOM') {
+              handleUnpackCustom(selectedSingleNode.id);
             }
           }}
           onBundleSelectedGroup={() => {
@@ -1600,6 +2222,7 @@ export default function App() {
           onDeleteSelectedGroup={() => {
             if (selectedGroupId) handleDeleteGroupOnly(selectedGroupId);
           }}
+          onAlignNodes={handleAlignNodes}
           onRewireStart={() => {
             const wireId = Array.from(selectedWireIds)[0];
             const wire = present.wires.find((w) => w.id === wireId);
@@ -1643,6 +2266,11 @@ export default function App() {
           snapToGrid={settings.snapToGrid}
           animateSignals={settings.animateSignals}
           showPortLabels={settings.showPortLabels}
+          wireStyle={settings.wireStyle}
+          showMinimap={settings.showMinimap}
+          clockLevel={clockLevel}
+          clockRunning={clockRunning}
+          clockHz={clockHz}
           selectedNodeIds={selectedNodeIds}
           selectedWireIds={selectedWireIds}
           selectedGroupId={selectedGroupId}
@@ -1654,7 +2282,13 @@ export default function App() {
             setSelectedNodeIds(nodeIds);
             setSelectedWireIds(wireIds ?? new Set());
             setSelectedGroupId(null);
-            setInspectorDismissed(false);
+            if (nodeIds.size === 1) {
+              const onlyId = Array.from(nodeIds)[0];
+              const target = present.nodes.find((n) => n.id === onlyId);
+              setInspectorDismissed(target?.type === 'INPUT');
+            } else {
+              setInspectorDismissed(false);
+            }
           }}
           onSelectGroup={(groupId) => {
             setSelectedGroupId(groupId);
@@ -1665,6 +2299,10 @@ export default function App() {
             }
           }}
           onToggleInput={handleToggleInput}
+          onToggleClockRunning={handleToggleClockRunning}
+          onStepClock={handleStepClock}
+          onCycleClockHz={handleCycleClockHz}
+          onResetSequential={handleResetSequential}
           onMoveNodesPreview={handleMoveNodesPreview}
           onMoveNodesCommit={handleMoveNodesCommit}
           onMoveGroupPreview={handleMoveGroupPreview}
@@ -1690,8 +2328,10 @@ export default function App() {
             value={simulation.nodeValues[singleSelectedNode.id] ?? 0}
             portValues={simulation.portValues[singleSelectedNode.id] ?? {}}
             onToggleInput={handleToggleInput}
+            onStepClock={handleStepClock}
             onUpdateLabel={handleUpdateNodeLabel}
             onUpdateCustomMeta={handleUpdateCustomMeta}
+            onSaveCustomToLibrary={handleSaveCustomToLibrary}
             onUnpackCustom={handleUnpackCustom}
             onDismiss={() => setInspectorDismissed(true)}
           />
@@ -1714,7 +2354,7 @@ export default function App() {
           <div
             role="status"
             aria-live="polite"
-            className="fixed bottom-20 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-xl bg-[#19202D]/95 backdrop-blur-md border border-white/12 text-xs font-medium text-slate-100 shadow-lg flex items-center gap-3 whitespace-nowrap"
+            className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-xl panel-glass border border-[#2C3B54] text-xs font-medium text-slate-100 shadow-lg flex items-center gap-3 whitespace-nowrap"
           >
             <span>{toastState.message}</span>
             {toastState.actionLabel && toastState.onAction && (
@@ -1725,7 +2365,7 @@ export default function App() {
                   setToastState(null);
                   fn?.();
                 }}
-                className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-semibold transition-colors"
+                className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-semibold transition-colors cursor-pointer"
               >
                 {toastState.actionLabel}
               </button>
@@ -1735,10 +2375,13 @@ export default function App() {
       </main>
 
       <ComponentPalette
+        customLibrary={customLibrary}
         onAddGate={(type) => {
           handleAddGateAtViewportCenter(type);
-          setInspectorDismissed(false);
+          setInspectorDismissed(type === 'INPUT');
         }}
+        onAddCustomBlock={handleAddCustomBlockFromLibrary}
+        onDeleteCustomBlock={handleDeleteCustomBlock}
         onDragStartGate={setDraggingPaletteGate}
         onPointerDropGate={handlePointerDropGate}
       />
@@ -1748,6 +2391,12 @@ export default function App() {
         hasClipboard={clipboard !== null && clipboard.nodes.length > 0}
         selectedNodeCount={selectedNodeIds.size}
         onClose={() => setContextMenuTarget(null)}
+        onEditNode={(nodeId) => {
+          setSelectedNodeIds(new Set([nodeId]));
+          setSelectedWireIds(new Set());
+          setSelectedGroupId(null);
+          setInspectorDismissed(false);
+        }}
         onCopyNode={(nodeId) => {
           const targetSet = selectedNodeIds.has(nodeId)
             ? selectedNodeIds
@@ -1810,9 +2459,15 @@ export default function App() {
         trash={trash}
         activeSnapshots={snapshots[activeId] ?? []}
         storageHealth={storageHealth}
+        cloudUser={cloudUser}
+        cloudSyncStatus={cloudSyncStatus}
         activeCircuitId={activeId}
         activeCircuitName={activeDoc?.name ?? '無題の回路'}
         onClose={() => setIsCircuitsOpen(false)}
+        onOpenAccount={() => {
+          setIsCircuitsOpen(false);
+          setIsAccountOpen(true);
+        }}
         onRenameActive={handleRenameActive}
         onCreateNew={handleCreateNewCircuit}
         onSaveAsNew={handleSaveAsNew}
@@ -1826,6 +2481,32 @@ export default function App() {
         onExportJson={handleExportJson}
         onExportAllJson={handleExportAllJson}
         onImportJson={handleImportJson}
+      />
+
+      <CircuitSearchModal
+        isOpen={isSearchOpen}
+        nodes={present.nodes}
+        wires={present.wires}
+        groups={present.groups ?? []}
+        nodeValues={simulation.nodeValues}
+        onSelectNode={handleFocusNode}
+        onSelectGroup={handleFocusGroup}
+        onClose={() => setIsSearchOpen(false)}
+      />
+
+      <AccountModal
+        isOpen={isAccountOpen}
+        user={cloudUser}
+        authLoading={authLoading}
+        syncStatus={cloudSyncStatus}
+        syncError={cloudSyncError}
+        lastSyncedAt={lastCloudSyncedAt}
+        circuitCount={circuits.length}
+        customBlockCount={customLibrary.length}
+        onSignIn={handleSignIn}
+        onSignOut={handleSignOut}
+        onSyncNow={handleSyncNow}
+        onClose={() => setIsAccountOpen(false)}
       />
 
       <SettingsModal

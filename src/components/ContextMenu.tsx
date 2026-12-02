@@ -7,6 +7,7 @@ import {
   CopyPlus,
   FolderOutput,
   Maximize2,
+  Pencil,
   StickyNote,
   Trash2,
   Unlink,
@@ -18,6 +19,7 @@ interface ContextMenuProps {
   hasClipboard: boolean;
   selectedNodeCount: number;
   onClose: () => void;
+  onEditNode?: (nodeId: string) => void;
   onCopyNode: (nodeId: string) => void;
   onDuplicateNode: (nodeId: string) => void;
   onDisconnectNode: (nodeId: string) => void;
@@ -39,6 +41,7 @@ export function ContextMenu({
   hasClipboard,
   selectedNodeCount,
   onClose,
+  onEditNode,
   onCopyNode,
   onDuplicateNode,
   onDisconnectNode,
@@ -96,6 +99,21 @@ export function ContextMenu({
     >
       {target.type === 'node' && target.nodeId && (
         <>
+          {onEditNode && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="context-edit-node-btn"
+              onClick={() => {
+                onEditNode(target.nodeId!);
+                onClose();
+              }}
+              className="min-h-[40px] px-3 rounded-xl text-xs font-medium text-sky-200 hover:text-white hover:bg-sky-500/20 flex items-center gap-2.5 text-left transition-colors"
+            >
+              <Pencil className="w-4 h-4 text-sky-400" />
+              <span>名前・詳細を編集</span>
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"

@@ -1,15 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeSevenSeg, evaluateGate } from './gates';
+import { computeSevenSeg, evaluateFullAdder, evaluateGate } from './gates';
 import { simulateCircuit } from './simulation';
 import {
+  alignSelectedNodes,
+  buildOrthogonalPath,
   bundleNodesIntoCustomBlock,
+  computeCircuitMetrics,
   connectPorts,
   copySelectionToClipboard,
   createGroupForNodes,
   deleteNodesAndWires,
   fitGroupToNodes,
   getNodesInsideGroup,
+  instantiateCustomBlockNode,
   parseCircuitJson,
   pasteFromClipboard,
   rewireConnection,
@@ -20,11 +24,18 @@ import {
   validateConnection,
 } from './circuitOps';
 import { createStarterCircuits } from './storage';
-import type { CircuitDocument, CircuitNode, CircuitWire, GateType } from '../types/circuit';
+import type {
+  CircuitDocument,
+  CircuitNode,
+  CircuitWire,
+  CustomBlockLibraryItem,
+  GateType,
+  SequentialStateMap,
+} from '../types/circuit';
 
 test('all 7 logic gates produce exact truth tables', () => {
   const cases: Record<
-    Exclude<GateType, 'INPUT' | 'OUTPUT' | 'HEX7SEG' | 'CUSTOM'>,
+    'AND' | 'OR' | 'NOT' | 'NAND' | 'NOR' | 'XOR' | 'XNOR',
     [number[], 0 | 1][]
   > = {
     AND: [
@@ -544,5 +555,270 @@ test('4-judge voting starter circuit uses minimal 8 gates and satisfies all 16 t
     );
   }
 });
+
+test('MUX2 and ADDER gates match exact truth tables', () => {
+  for (const s of [0, 1] as const) {
+    for (const a of [0, 1] as const) {
+      for (const b of [0, 1] as const) {
+        assert.equal(evaluateGate('MUX2', [a, b, s]), s === 1 ? b : a);
+      }
+    }
+  }
+  for (const a of [0, 1] as const) {
+    for (const b of [0, 1] as const) {
+      for (const cin of [0, 1] as const) {
+        const sum = a + b + cin;
+        const res = evaluateFullAdder(a, b, cin);
+        assert.equal(res.sum, (sum & 1) as 0 | 1);
+        assert.equal(res.cout, (sum >= 2 ? 1 : 0) as 0 | 1);
+      }
+    }
+  }
+});
+
+test('DFF latches D on rising clock edge, holds state, and resets asynchronously', () => {
+  const nodes: CircuitNode[] = [
+    { id: 'd', type: 'INPUT', x: 0, y: 0, value: 1 },
+    { id: 'clk', type: 'CLOCK', x: 0, y: 80 },
+    { id: 'rst', type: 'INPUT', x: 0, y: 160, value: 0 },
+    { id: 'ff', type: 'DFF', x: 200, y: 60 },
+    { id: 'q', type: 'OUTPUT', x: 400, y: 40 },
+    { id: 'nq', type: 'OUTPUT', x: 400, y: 120 },
+  ];
+  const wires: CircuitWire[] = [
+    { id: 'w1', fromNodeId: 'd', fromPortId: 'out0', toNodeId: 'ff', toPortId: 'in0' },
+    { id: 'w2', fromNodeId: 'clk', fromPortId: 'out0', toNodeId: 'ff', toPortId: 'in1' },
+    { id: 'w3', fromNodeId: 'rst', fromPortId: 'out0', toNodeId: 'ff', toPortId: 'in2' },
+    { id: 'w4', fromNodeId: 'ff', fromPortId: 'out0', toNodeId: 'q', toPortId: 'in0' },
+    { id: 'w5', fromNodeId: 'ff', fromPortId: 'out1', toNodeId: 'nq', toPortId: 'in0' },
+  ];
+
+  // Clock LOW: Q stays 0
+  const s0 = simulateCircuit(nodes, wires, {}, 0, { clockLevel: 0, previousSequentialStates: {} });
+  assert.equal(s0.nodeValues['q'], 0);
+  assert.equal(s0.nodeValues['nq'], 1);
+
+  // Rising edge 0 -> 1 with D=1: Q latches 1
+  const s1 = simulateCircuit(nodes, wires, s0.nodeValues, 0, {
+    clockLevel: 1,
+    previousSequentialStates: s0.sequentialStates,
+  });
+  assert.equal(s1.nodeValues['q'], 1);
+  assert.equal(s1.nodeValues['nq'], 0);
+
+  // Change D=0 while clock stays HIGH: Q must hold 1
+  const nodesD0 = nodes.map((n) => (n.id === 'd' ? { ...n, value: 0 as const } : n));
+  const s2 = simulateCircuit(nodesD0, wires, s1.nodeValues, 0, {
+    clockLevel: 1,
+    previousSequentialStates: s1.sequentialStates,
+  });
+  assert.equal(s2.nodeValues['q'], 1);
+
+  // Clock falls to LOW: Q still holds 1
+  const s3 = simulateCircuit(nodesD0, wires, s2.nodeValues, 0, {
+    clockLevel: 0,
+    previousSequentialStates: s2.sequentialStates,
+  });
+  assert.equal(s3.nodeValues['q'], 1);
+
+  // Async RST=1 clears Q immediately even when clock is LOW
+  const nodesRst = nodesD0.map((n) => (n.id === 'rst' ? { ...n, value: 1 as const } : n));
+  const s4 = simulateCircuit(nodesRst, wires, s3.nodeValues, 0, {
+    clockLevel: 0,
+    previousSequentialStates: s3.sequentialStates,
+  });
+  assert.equal(s4.nodeValues['q'], 0);
+  assert.equal(s4.nodeValues['nq'], 1);
+});
+
+test('4-bit synchronous counter starter circuit counts 0..15 -> 0 cleanly without cycles and resets on RST', () => {
+  const counter = createStarterCircuits().find((c) => c.id === 'sample_4bit_counter');
+  assert.ok(counter, 'sample_4bit_counter should exist in starter circuits');
+
+  let prevValues: Record<string, 0 | 1> = {};
+  let prevSeq: SequentialStateMap = {};
+
+  // Initial clock LOW -> count 0
+  const init = simulateCircuit(counter.nodes, counter.wires, prevValues, 0, {
+    clockLevel: 0,
+    previousSequentialStates: prevSeq,
+  });
+  assert.equal(init.hasCycle, false);
+  prevValues = init.nodeValues;
+  prevSeq = init.sequentialStates;
+
+  const readHex = (portMap: Record<string, Record<string, 0 | 1>>) => {
+    const p = portMap['cnt_disp'];
+    return computeSevenSeg(p.in3, p.in2, p.in1, p.in0).value;
+  };
+  assert.equal(readHex(init.portValues), 0);
+
+  for (let step = 1; step <= 16; step++) {
+    const rise = simulateCircuit(counter.nodes, counter.wires, prevValues, 0, {
+      clockLevel: 1,
+      previousSequentialStates: prevSeq,
+    });
+    assert.equal(rise.hasCycle, false);
+    assert.equal(readHex(rise.portValues), step % 16, `step ${step} should display ${step % 16}`);
+    const fall = simulateCircuit(counter.nodes, counter.wires, rise.nodeValues, 0, {
+      clockLevel: 0,
+      previousSequentialStates: rise.sequentialStates,
+    });
+    prevValues = fall.nodeValues;
+    prevSeq = fall.sequentialStates;
+  }
+
+  // Advance to 1 then assert RST=1 -> returns to 0
+  const toOne = simulateCircuit(counter.nodes, counter.wires, prevValues, 0, {
+    clockLevel: 1,
+    previousSequentialStates: prevSeq,
+  });
+  assert.equal(readHex(toOne.portValues), 1);
+
+  const resetNodes = counter.nodes.map((n) =>
+    n.id === 'cnt_rst' ? { ...n, value: 1 as const } : n,
+  );
+  const afterReset = simulateCircuit(resetNodes, counter.wires, toOne.nodeValues, 0, {
+    clockLevel: 1,
+    previousSequentialStates: toOne.sequentialStates,
+  });
+  assert.equal(readHex(afterReset.portValues), 0);
+});
+
+test('4-bit ripple-carry adder and basic starter circuits satisfy exact arithmetic & logic specs', () => {
+  const starters = createStarterCircuits();
+
+  // 1. 4-bit adder
+  const adder4 = starters.find((c) => c.id === 'sample_4bit_adder');
+  assert.ok(adder4, 'sample_4bit_adder should exist');
+
+  const testAdd = (a: number, b: number) => {
+    const nodes = adder4.nodes.map((n) => {
+      if (n.id === 'a4_a0') return { ...n, value: ((a >> 0) & 1) as 0 | 1 };
+      if (n.id === 'a4_a1') return { ...n, value: ((a >> 1) & 1) as 0 | 1 };
+      if (n.id === 'a4_a2') return { ...n, value: ((a >> 2) & 1) as 0 | 1 };
+      if (n.id === 'a4_a3') return { ...n, value: ((a >> 3) & 1) as 0 | 1 };
+      if (n.id === 'a4_b0') return { ...n, value: ((b >> 0) & 1) as 0 | 1 };
+      if (n.id === 'a4_b1') return { ...n, value: ((b >> 1) & 1) as 0 | 1 };
+      if (n.id === 'a4_b2') return { ...n, value: ((b >> 2) & 1) as 0 | 1 };
+      if (n.id === 'a4_b3') return { ...n, value: ((b >> 3) & 1) as 0 | 1 };
+      return n;
+    });
+    const sim = simulateCircuit(nodes, adder4.wires);
+    assert.equal(sim.hasCycle, false);
+    const p = sim.portValues['a4_disp'];
+    const sum4 = computeSevenSeg(p.in3, p.in2, p.in1, p.in0).value;
+    const cout = sim.nodeValues['a4_ovf'];
+    assert.equal(sum4, (a + b) & 0xf, `${a}+${b} low nibble`);
+    assert.equal(cout, a + b >= 16 ? 1 : 0, `${a}+${b} carry out`);
+  };
+  testAdd(5, 3);
+  testAdd(9, 6);
+  testAdd(15, 1);
+  testAdd(13, 11);
+
+  // 2. Basic gates starter
+  const basic = starters.find((c) => c.id === 'sample_basic_gates');
+  assert.ok(basic, 'sample_basic_gates should exist');
+  const basicSim = simulateCircuit(basic.nodes, basic.wires);
+  assert.equal(basicSim.nodeValues['bg_o1'], 1); // 1 AND 1
+  assert.equal(basicSim.nodeValues['bg_o2'], 1); // 0 OR 1
+  assert.equal(basicSim.nodeValues['bg_o3'], 1); // NOT 0
+
+  // 3. Full adder (basic gates) starter: test all 8 combinations
+  const fa = starters.find((c) => c.id === 'sample_full_adder');
+  assert.ok(fa, 'sample_full_adder should exist');
+  for (let mask = 0; mask < 8; mask++) {
+    const a = ((mask >> 0) & 1) as 0 | 1;
+    const b = ((mask >> 1) & 1) as 0 | 1;
+    const cin = ((mask >> 2) & 1) as 0 | 1;
+    const nodes = fa.nodes.map((n) =>
+      n.id === 'fa_a'
+        ? { ...n, value: a }
+        : n.id === 'fa_b'
+          ? { ...n, value: b }
+          : n.id === 'fa_cin'
+            ? { ...n, value: cin }
+            : n,
+    );
+    const sim = simulateCircuit(nodes, fa.wires);
+    assert.equal(sim.nodeValues['fa_out_s'], ((a + b + cin) & 1) as 0 | 1);
+    assert.equal(sim.nodeValues['fa_out_c'], (a + b + cin >= 2 ? 1 : 0) as 0 | 1);
+  }
+
+  // 4. 2:1 Mux (basic gates) starter: test all 8 combinations
+  const mux = starters.find((c) => c.id === 'sample_mux_basic');
+  assert.ok(mux, 'sample_mux_basic should exist');
+  for (let mask = 0; mask < 8; mask++) {
+    const a = ((mask >> 0) & 1) as 0 | 1;
+    const b = ((mask >> 1) & 1) as 0 | 1;
+    const s = ((mask >> 2) & 1) as 0 | 1;
+    const nodes = mux.nodes.map((n) =>
+      n.id === 'mx_a'
+        ? { ...n, value: a }
+        : n.id === 'mx_b'
+          ? { ...n, value: b }
+          : n.id === 'mx_s'
+            ? { ...n, value: s }
+            : n,
+    );
+    const sim = simulateCircuit(nodes, mux.wires);
+    assert.equal(sim.nodeValues['mx_out'], s === 1 ? b : a);
+  }
+});
+
+test('orthogonal routing, node alignment, custom IC instantiation, and circuit metrics work deterministically', () => {
+  const path = buildOrthogonalPath(100, 100, 300, 220);
+  assert.ok(path.startsWith('M 100 100'));
+  assert.ok(path.includes('300 220'));
+
+  const nodes: CircuitNode[] = [
+    { id: 'n1', type: 'INPUT', x: 140, y: 40, value: 1 },
+    { id: 'n2', type: 'INPUT', x: 80, y: 200, value: 0 },
+    { id: 'n3', type: 'INPUT', x: 100, y: 100, value: 1 },
+  ];
+  const alignedLeft = alignSelectedNodes(
+    { nodes, wires: [] },
+    new Set(['n1', 'n2', 'n3']),
+    'left',
+    true,
+  );
+  assert.deepEqual(
+    alignedLeft.nodes.map((n) => n.x),
+    [80, 80, 80],
+  );
+
+  const distributedV = alignSelectedNodes(
+    alignedLeft,
+    new Set(['n1', 'n2', 'n3']),
+    'distribute-v',
+    true,
+  );
+  const ys = distributedV.nodes.map((n) => n.y).sort((a, b) => a - b);
+  assert.deepEqual(ys, [40, 120, 200]);
+
+  const icItem: CustomBlockLibraryItem = {
+    id: 'ic_not',
+    title: 'NOTモジュール',
+    block: {
+      title: 'NOTモジュール',
+      nodes: [{ id: 'inner_not', type: 'NOT', x: 0, y: 0 }],
+      wires: [],
+      inputs: [{ portId: 'in0', direction: 'in', label: 'A', targetNodeId: 'inner_not', targetPortId: 'in0' }],
+      outputs: [{ portId: 'out0', direction: 'out', label: 'Y', targetNodeId: 'inner_not', targetPortId: 'out0' }],
+    },
+    updatedAt: 1000,
+  };
+  const placed = instantiateCustomBlockNode(icItem, 300, 200, true);
+  assert.equal(placed.type, 'CUSTOM');
+  assert.equal(placed.custom?.title, 'NOTモジュール');
+
+  const metrics = computeCircuitMetrics([placed, { id: 'ff1', type: 'DFF', x: 0, y: 0 }], []);
+  assert.equal(metrics.totalNodes, 2);
+  assert.equal(metrics.customBlockCount, 1);
+  assert.equal(metrics.sequentialCount, 1);
+  assert.equal(metrics.expandedGateCount, 2);
+});
+
 
 
