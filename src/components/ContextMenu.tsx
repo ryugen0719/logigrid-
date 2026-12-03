@@ -1,25 +1,33 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Box,
   CheckSquare,
+  ChevronDown,
+  ChevronRight,
   ClipboardPaste,
   Copy,
   CopyPlus,
   FolderOutput,
   Maximize2,
   Pencil,
+  RefreshCw,
   StickyNote,
   Trash2,
   Unlink,
 } from 'lucide-react';
+import type { GateType } from '../types/circuit';
+import { getReplacementGateGroups } from '../utils/circuitOps';
+import { GATE_DEFINITIONS } from '../utils/gates';
 import type { ContextMenuTarget } from './CircuitCanvas';
 
 interface ContextMenuProps {
   target: ContextMenuTarget | null;
+  targetNodeType?: GateType | null;
   hasClipboard: boolean;
   selectedNodeCount: number;
   onClose: () => void;
   onEditNode?: (nodeId: string) => void;
+  onReplaceNode?: (nodeId: string, nextType: GateType) => void;
   onCopyNode: (nodeId: string) => void;
   onDuplicateNode: (nodeId: string) => void;
   onDisconnectNode: (nodeId: string) => void;
@@ -38,10 +46,12 @@ interface ContextMenuProps {
 
 export function ContextMenu({
   target,
+  targetNodeType = null,
   hasClipboard,
   selectedNodeCount,
   onClose,
   onEditNode,
+  onReplaceNode,
   onCopyNode,
   onDuplicateNode,
   onDisconnectNode,
@@ -58,6 +68,11 @@ export function ContextMenu({
   onFitView,
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const [replaceExpanded, setReplaceExpanded] = useState(false);
+
+  useEffect(() => {
+    setReplaceExpanded(false);
+  }, [target]);
 
   useEffect(() => {
     if (!target) return;
@@ -119,6 +134,55 @@ export function ContextMenu({
               <span>名前・詳細を編集</span>
             </button>
           )}
+          {onReplaceNode &&
+            targetNodeType &&
+            targetNodeType !== 'CUSTOM' && (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="context-replace-node-btn"
+                  aria-expanded={replaceExpanded}
+                  onClick={() => setReplaceExpanded((v) => !v)}
+                  className={`${itemClass} justify-between`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <RefreshCw className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                    <span>ゲートを置き換え</span>
+                  </span>
+                  {replaceExpanded ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                  )}
+                </button>
+                {replaceExpanded && (
+                  <div className="px-1.5 py-1.5 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-subtle)] grid grid-cols-3 gap-1">
+                    {getReplacementGateGroups(targetNodeType)[0].gates.map((gateType) => {
+                      const isCurrent = gateType === targetNodeType;
+                      return (
+                        <button
+                          key={gateType}
+                          type="button"
+                          disabled={isCurrent}
+                          onClick={() => {
+                            onReplaceNode(target.nodeId!, gateType);
+                            onClose();
+                          }}
+                          className={`h-7 px-1 rounded text-[10.5px] font-semibold font-mono-tabular transition-colors truncate ${
+                            isCurrent
+                              ? 'bg-[var(--surface-active)] text-[var(--signal-high-text)] cursor-default'
+                              : 'bg-[var(--surface-panel)] hover:bg-[var(--surface-hover)] text-[var(--text-primary)] cursor-pointer'
+                          }`}
+                        >
+                          {GATE_DEFINITIONS[gateType].label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
           <button
             type="button"
             role="menuitem"

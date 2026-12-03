@@ -1698,3 +1698,171 @@ export function computeCircuitMetrics(
   };
 }
 
+export interface ReplaceGateResult {
+  state: CircuitState;
+  replaced: boolean;
+  keptWires: number;
+  droppedWires: number;
+}
+
+/**
+ * Replaces a node's gate type in place without deleting or re-placing it.
+ * Preserves node ID, custom label, visual position (exact when same size, center-aligned
+ * and grid-snapped when dimensions differ), and maps connected input/output wires by port index.
+ * Any excess wires whose port index no longer exists on the target gate are cleanly removed.
+ */
+export function replaceGateType(
+  state: CircuitState,
+  nodeId: string,
+  nextType: GateType,
+  snap = true,
+): ReplaceGateResult {
+  if (nextType === 'CUSTOM') {
+    return { state, replaced: false, keptWires: 0, droppedWires: 0 };
+  }
+  const target = state.nodes.find((n) => n.id === nodeId);
+  if (!target || target.type === nextType) {
+    return { state, replaced: false, keptWires: 0, droppedWires: 0 };
+  }
+
+  const oldDef = getNodeDefinition(target);
+  const newDef = GATE_DEFINITIONS[nextType];
+
+  const oldInputs = oldDef.ports.filter((p) => p.direction === 'in');
+  const newInputs = newDef.ports.filter((p) => p.direction === 'in');
+  const oldOutputs = oldDef.ports.filter((p) => p.direction === 'out');
+  const newOutputs = newDef.ports.filter((p) => p.direction === 'out');
+
+  const inPortMap = new Map<string, string>();
+  const sharedInputs = Math.min(oldInputs.length, newInputs.length);
+  for (let i = 0; i < sharedInputs; i += 1) {
+    inPortMap.set(oldInputs[i].id, newInputs[i].id);
+  }
+
+  const outPortMap = new Map<string, string>();
+  const sharedOutputs = Math.min(oldOutputs.length, newOutputs.length);
+  for (let i = 0; i < sharedOutputs; i += 1) {
+    outPortMap.set(oldOutputs[i].id, newOutputs[i].id);
+  }
+
+  const sameSize =
+    oldDef.width === newDef.width && oldDef.height === newDef.height;
+  const nextX = sameSize
+    ? target.x
+    : snapValue(target.x + (oldDef.width - newDef.width) / 2, snap);
+  const nextY = sameSize
+    ? target.y
+    : snapValue(target.y + (oldDef.height - newDef.height) / 2, snap);
+
+  const trimmedLabel = target.label?.trim();
+  const oldDefaultLabels = new Set<string>([
+    target.type,
+    oldDef.label,
+    ...(target.type === 'INPUT' ? ['IN', '入力', '入力 IN'] : []),
+    ...(target.type === 'OUTPUT' ? ['OUT', '出力', '出力 OUT'] : []),
+    ...(target.type === 'CLOCK' ? ['CLK', 'CLOCK'] : []),
+    ...(target.type === 'HEX7SEG' ? ['HEX', '7SEG', '4bit 7SEG'] : []),
+  ]);
+  const keepLabel =
+    trimmedLabel && !oldDefaultLabels.has(trimmedLabel)
+      ? trimmedLabel
+      : undefined;
+
+  const nextNode: CircuitNode = {
+    id: target.id,
+    type: nextType,
+    x: nextX,
+    y: nextY,
+    ...(keepLabel ? { label: keepLabel } : {}),
+    ...(nextType === 'INPUT' ? { value: target.value ?? 0 } : {}),
+  };
+
+  let keptWires = 0;
+  let droppedWires = 0;
+  const nextWires: CircuitWire[] = [];
+
+  for (const w of state.wires) {
+    const touchesFrom = w.fromNodeId === nodeId;
+    const touchesTo = w.toNodeId === nodeId;
+    if (!touchesFrom && !touchesTo) {
+      nextWires.push(w);
+      continue;
+    }
+
+    let nextFromPort = w.fromPortId;
+    let nextToPort = w.toPortId;
+
+    if (touchesFrom) {
+      const mapped = outPortMap.get(w.fromPortId);
+      if (!mapped) {
+        droppedWires += 1;
+        continue;
+      }
+      nextFromPort = mapped;
+    }
+    if (touchesTo) {
+      const mapped = inPortMap.get(w.toPortId);
+      if (!mapped) {
+        droppedWires += 1;
+        continue;
+      }
+      nextToPort = mapped;
+    }
+
+    keptWires += 1;
+    nextWires.push({
+      ...w,
+      fromPortId: nextFromPort,
+      toPortId: nextToPort,
+    });
+  }
+
+  return {
+    state: {
+      nodes: state.nodes.map((n) => (n.id === nodeId ? nextNode : n)),
+      wires: nextWires,
+      ...(state.groups ? { groups: state.groups } : {}),
+    },
+    replaced: true,
+    keptWires,
+    droppedWires,
+  };
+}
+
+export interface ReplacementGateGroup {
+  id: 'basic' | 'io' | 'advanced';
+  label: string;
+  gates: GateType[];
+}
+
+const REPLACEMENT_GROUPS: ReplacementGateGroup[] = [
+  {
+    id: 'basic',
+    label: '基本ゲート',
+    gates: ['AND', 'OR', 'NOT', 'NAND', 'NOR', 'XOR', 'XNOR'],
+  },
+  {
+    id: 'io',
+    label: '入出力部品',
+    gates: ['INPUT', 'OUTPUT', 'HEX7SEG'],
+  },
+  {
+    id: 'advanced',
+    label: '高度な回路',
+    gates: ['CLOCK', 'DFF', 'MUX2', 'ADDER'],
+  },
+];
+
+/**
+ * Returns replacement gate groups ordered so the current gate's own category comes first.
+ */
+export function getReplacementGateGroups(
+  currentType: GateType,
+): ReplacementGateGroup[] {
+  const category = GATE_DEFINITIONS[currentType].category;
+  const primary = REPLACEMENT_GROUPS.find((g) => g.id === category);
+  const rest = REPLACEMENT_GROUPS.filter((g) => g.id !== category);
+  return primary ? [primary, ...rest] : REPLACEMENT_GROUPS;
+}
+
+

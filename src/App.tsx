@@ -56,6 +56,7 @@ import {
   instantiateCustomBlockNode,
   parseCircuitJson,
   pasteFromClipboard,
+  replaceGateType,
   rewireConnection,
   serializeAllCircuitsJson,
   serializeCircuitJson,
@@ -193,6 +194,18 @@ function createInitialWorkspace(): BootstrapData {
     initialWriteOk,
     initialWriteError,
   };
+}
+
+/**
+ * On smartphone viewports (< 768px), keep the floating inspector dismissed when
+ * selecting or placing a gate so it never obstructs the canvas. Users can still
+ * open it explicitly via the toolbar "編集" button or context menu.
+ */
+function shouldAutoDismissInspector(nodeType?: GateType): boolean {
+  if (typeof window !== 'undefined' && window.innerWidth < 768) {
+    return true;
+  }
+  return nodeType === 'INPUT';
 }
 
 export default function App() {
@@ -1225,7 +1238,7 @@ export default function App() {
       setSelectedNodeIds(new Set([nodeId]));
       setSelectedWireIds(new Set());
       setSelectedGroupId(null);
-      setInspectorDismissed(target.type === 'INPUT');
+      setInspectorDismissed(shouldAutoDismissInspector(target.type));
     },
     [present.nodes, viewport.zoom],
   );
@@ -1252,7 +1265,7 @@ export default function App() {
       setSelectedGroupId(groupId);
       setSelectedNodeIds(new Set());
       setSelectedWireIds(new Set());
-      setInspectorDismissed(false);
+      setInspectorDismissed(shouldAutoDismissInspector());
     },
     [present.groups],
   );
@@ -1331,7 +1344,7 @@ export default function App() {
       setSelectedNodeIds(new Set([newNode.id]));
       setSelectedWireIds(new Set());
       setSelectedGroupId(null);
-      setInspectorDismissed(type === 'INPUT');
+      setInspectorDismissed(shouldAutoDismissInspector(type));
       setDraggingPaletteGate(null);
     },
     [commitState, present.groups, present.nodes, present.wires, settings.snapToGrid],
@@ -1437,7 +1450,7 @@ export default function App() {
       ],
     });
     setSelectedNodeIds(new Set([andGate.id]));
-    setInspectorDismissed(false);
+    setInspectorDismissed(shouldAutoDismissInspector(andGate.type));
     window.setTimeout(() => handleFitView(), 20);
   }, [commitState, handleFitView, settings.snapToGrid]);
 
@@ -1585,7 +1598,7 @@ export default function App() {
       setSelectedNodeIds(new Set());
       setSelectedWireIds(new Set());
       setSelectedGroupId(group.id);
-      setInspectorDismissed(false);
+      setInspectorDismissed(shouldAutoDismissInspector());
       showToast('メモ枠で囲みました');
     },
     [commitState, present.groups, present.nodes, present.wires, selectedNodeIds, settings.snapToGrid, showToast],
@@ -1602,7 +1615,7 @@ export default function App() {
       setSelectedNodeIds(new Set());
       setSelectedWireIds(new Set());
       setSelectedGroupId(group.id);
-      setInspectorDismissed(false);
+      setInspectorDismissed(shouldAutoDismissInspector());
       showToast('メモ枠を追加しました');
     },
     [commitState, present.groups, present.nodes, present.wires, settings.snapToGrid, showToast],
@@ -1674,7 +1687,7 @@ export default function App() {
       setSelectedNodeIds(new Set([res.customNode.id]));
       setSelectedWireIds(new Set());
       setSelectedGroupId(null);
-      setInspectorDismissed(false);
+      setInspectorDismissed(shouldAutoDismissInspector('CUSTOM'));
       showToast('選択した部品を1ブロックにまとめました');
     },
     [commitState, present, settings.snapToGrid, showToast],
@@ -1778,10 +1791,30 @@ export default function App() {
       setSelectedNodeIds(new Set([newNode.id]));
       setSelectedWireIds(new Set());
       setSelectedGroupId(null);
-      setInspectorDismissed(false);
+      setInspectorDismissed(shouldAutoDismissInspector('CUSTOM'));
       showToast(`マイIC「${item.title}」を配置しました`);
     },
     [commitState, present.groups, present.nodes, present.wires, settings.snapToGrid, showToast, viewport],
+  );
+
+  const handleReplaceGate = useCallback(
+    (nodeId: string, nextType: GateType) => {
+      const current = present.nodes.find((n) => n.id === nodeId);
+      if (!current) return;
+      const res = replaceGateType(present, nodeId, nextType, settings.snapToGrid);
+      if (!res.replaced) return;
+      commitState(res.state);
+      const fromLabel = GATE_DEFINITIONS[current.type].label;
+      const toLabel = GATE_DEFINITIONS[nextType].label;
+      if (res.droppedWires > 0) {
+        showToast(
+          `${fromLabel} → ${toLabel} に置き換えました（余剰配線${res.droppedWires}本を解除）`,
+        );
+      } else {
+        showToast(`${fromLabel} → ${toLabel} に置き換えました`);
+      }
+    },
+    [commitState, present, settings.snapToGrid, showToast],
   );
 
   const handleDeleteCustomBlock = useCallback(
@@ -2630,12 +2663,18 @@ export default function App() {
               selectedNodeCount={selectedNodeIds.size}
               selectedWireCount={selectedWireIds.size}
               selectedGroupId={selectedGroupId}
+              selectedSingleNodeType={selectedSingleNode?.type ?? null}
               isSingleCustomSelected={selectedSingleNode?.type === 'CUSTOM'}
               canEditSelectedNode={selectedSingleNode !== null}
               isInspectorOpen={singleSelectedNode !== null}
               hasClipboard={clipboard !== null && clipboard.nodes.length > 0}
               theme={settings.theme}
               onToggleInspector={() => setInspectorDismissed((prev) => !prev)}
+              onReplaceSelectedGate={(nextType) => {
+                if (selectedSingleNode) {
+                  handleReplaceGate(selectedSingleNode.id, nextType);
+                }
+              }}
               onCopy={() => handleCopySelection()}
               onPaste={() => handlePaste()}
               onDuplicate={() => handleDuplicateSelection()}
@@ -2717,9 +2756,9 @@ export default function App() {
                 if (nodeIds.size === 1) {
                   const onlyId = Array.from(nodeIds)[0];
                   const target = present.nodes.find((n) => n.id === onlyId);
-                  setInspectorDismissed(target?.type === 'INPUT');
+                  setInspectorDismissed(shouldAutoDismissInspector(target?.type));
                 } else {
-                  setInspectorDismissed(false);
+                  setInspectorDismissed(shouldAutoDismissInspector());
                 }
               }}
               onSelectGroup={(groupId) => {
@@ -2727,7 +2766,7 @@ export default function App() {
                 if (groupId) {
                   setSelectedNodeIds(new Set());
                   setSelectedWireIds(new Set());
-                  setInspectorDismissed(false);
+                  setInspectorDismissed(shouldAutoDismissInspector());
                 }
               }}
               onToggleInput={handleToggleInput}
@@ -2764,6 +2803,7 @@ export default function App() {
                 onToggleInput={handleToggleInput}
                 onStepClock={handleStepClock}
                 onUpdateLabel={handleUpdateNodeLabel}
+                onReplaceGate={handleReplaceGate}
                 onUpdateCustomMeta={handleUpdateCustomMeta}
                 onSaveCustomToLibrary={handleSaveCustomToLibrary}
                 onUnpackCustom={handleUnpackCustom}
@@ -2789,7 +2829,7 @@ export default function App() {
             theme={settings.theme}
             onAddGate={(type) => {
               handleAddGateAtViewportCenter(type);
-              setInspectorDismissed(type === 'INPUT');
+              setInspectorDismissed(shouldAutoDismissInspector(type));
             }}
             onAddCustomBlock={handleAddCustomBlockFromLibrary}
             onDeleteCustomBlock={handleDeleteCustomBlock}
@@ -2799,6 +2839,11 @@ export default function App() {
 
           <ContextMenu
             target={contextMenuTarget}
+            targetNodeType={
+              contextMenuTarget?.type === 'node' && contextMenuTarget.nodeId
+                ? (present.nodes.find((n) => n.id === contextMenuTarget.nodeId)?.type ?? null)
+                : null
+            }
             hasClipboard={clipboard !== null && clipboard.nodes.length > 0}
             selectedNodeCount={selectedNodeIds.size}
             onClose={() => setContextMenuTarget(null)}
@@ -2808,6 +2853,7 @@ export default function App() {
               setSelectedGroupId(null);
               setInspectorDismissed(false);
             }}
+            onReplaceNode={handleReplaceGate}
             onCopyNode={(nodeId) => {
               const targetSet = selectedNodeIds.has(nodeId)
                 ? selectedNodeIds

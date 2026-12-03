@@ -5,15 +5,18 @@ import {
   ChevronUp,
   FolderOutput,
   Power,
+  RefreshCw,
   StepForward,
   Table2,
   X,
 } from 'lucide-react';
 import type { CircuitNode, GateType, ThemeMode } from '../types/circuit';
+import { getReplacementGateGroups } from '../utils/circuitOps';
 import {
   computeSevenSeg,
   evaluateFullAdder,
   evaluateGate,
+  GATE_DEFINITIONS,
   getNodeDefinition,
 } from '../utils/gates';
 import { CANVAS_THEMES } from '../utils/theme';
@@ -27,6 +30,7 @@ interface GateInspectorProps {
   onToggleInput: (nodeId: string) => void;
   onStepClock?: () => void;
   onUpdateLabel: (nodeId: string, label: string) => void;
+  onReplaceGate?: (nodeId: string, nextType: GateType) => void;
   onUpdateCustomMeta?: (nodeId: string, patch: { title?: string; memo?: string }) => void;
   onSaveCustomToLibrary?: (nodeId: string) => void;
   onUnpackCustom?: (nodeId: string) => void;
@@ -89,14 +93,17 @@ export function GateInspector({
   onToggleInput,
   onStepClock,
   onUpdateLabel,
+  onReplaceGate,
   onUpdateCustomMeta,
   onSaveCustomToLibrary,
   onUnpackCustom,
   onDismiss,
 }: GateInspectorProps) {
   const [showTruthTable, setShowTruthTable] = useState(false);
+  const [showAllReplace, setShowAllReplace] = useState(false);
   const def = getNodeDefinition(node);
   const palette = CANVAS_THEMES[theme];
+  const replaceGroups = !node.custom ? getReplacementGateGroups(node.type) : [];
   const isIO =
     node.type === 'INPUT' ||
     node.type === 'CLOCK' ||
@@ -340,6 +347,54 @@ export function GateInspector({
               <span>1パルス</span>
             </button>
           )}
+        </div>
+      )}
+
+      {!isCustom && onReplaceGate && replaceGroups.length > 0 && (
+        <div className="pt-2 border-t border-[var(--border-divider)] space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+              <RefreshCw className="w-3 h-3" />
+              <span>ゲートを置き換え</span>
+            </span>
+            {replaceGroups.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setShowAllReplace((v) => !v)}
+                className="text-[10.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              >
+                {showAllReplace ? '基本のみ' : 'すべて表示'}
+              </button>
+            )}
+          </div>
+          <div className="space-y-1.5">
+            {replaceGroups
+              .slice(0, showAllReplace ? replaceGroups.length : 1)
+              .map((group) => (
+                <div key={group.id} className="grid grid-cols-4 gap-1">
+                  {group.gates.map((gateType) => {
+                    const gDef = GATE_DEFINITIONS[gateType];
+                    const isCurrent = gateType === node.type;
+                    return (
+                      <button
+                        key={gateType}
+                        type="button"
+                        disabled={isCurrent}
+                        data-testid={`inspector-replace-${gateType}`}
+                        onClick={() => onReplaceGate(node.id, gateType)}
+                        className={`h-7 px-1 rounded-md text-[10.5px] font-semibold font-mono-tabular border transition-colors truncate ${
+                          isCurrent
+                            ? 'bg-[var(--surface-active)] border-[var(--signal-high-border)] text-[var(--signal-high-text)] cursor-default'
+                            : 'bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)] cursor-pointer'
+                        }`}
+                      >
+                        {gDef.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+          </div>
         </div>
       )}
 

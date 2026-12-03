@@ -127,11 +127,11 @@ export function CircuitNodeView({
         <g pointerEvents="none">
           <text
             x={14}
-            y={21}
-            fill={palette.textSecondary}
-            fontSize="10.5"
-            fontWeight="600"
-            letterSpacing="0.02em"
+            y={22}
+            fill={isHigh ? palette.signalHighText : palette.textPrimary}
+            fontSize="12.5"
+            fontWeight="700"
+            letterSpacing="0.01em"
           >
             {(node.label || '入力 IN').slice(0, 10)}
           </text>
@@ -195,44 +195,59 @@ export function CircuitNodeView({
         </g>
       )}
 
-      {/* OUTPUT: Clean matte instrument LED indicator (120x80) */}
-      {node.type === 'OUTPUT' && (
-        <g pointerEvents="none">
-          <text
-            x={def.width - 14}
-            y={21}
-            textAnchor="end"
-            fill={palette.textSecondary}
-            fontSize="10.5"
-            fontWeight="600"
-            letterSpacing="0.02em"
-          >
-            {(node.label || '出力 OUT').slice(0, 10)}
-          </text>
-          {isHigh && (
-            <circle cx={40} cy={48} r={17} fill={palette.signalHighGlow} />
-          )}
-          <circle
-            cx={40}
-            cy={48}
-            r={12}
-            fill={isHigh ? palette.signalHigh : palette.ledOffFill}
-            stroke={isHigh ? palette.signalHighStroke : palette.ledOffStroke}
-            strokeWidth={1.6}
-          />
-          <text
-            x={84}
-            y={53.5}
-            textAnchor="middle"
-            fill={isHigh ? palette.signalHighText : palette.textSecondary}
-            fontSize="17"
-            fontWeight="700"
-            style={{ fontFamily: 'var(--font-mono)' }}
-          >
-            {value}
-          </text>
-        </g>
-      )}
+      {/* OUTPUT: High-legibility instrument LED indicator with prominent header legend (120x80) */}
+      {node.type === 'OUTPUT' && (() => {
+        const outLabel = (node.label || '出力 OUT').slice(0, 10);
+        const outFontSize =
+          outLabel.length <= 5 ? 15 : outLabel.length <= 8 ? 13.5 : 12;
+        return (
+          <g pointerEvents="none">
+            <text
+              data-testid={`output-legend-${node.id}`}
+              x={def.width / 2}
+              y={22}
+              textAnchor="middle"
+              fill={isHigh ? palette.signalHighText : palette.textPrimary}
+              fontSize={outFontSize}
+              fontWeight="700"
+              letterSpacing="0.01em"
+            >
+              {outLabel}
+            </text>
+            <line
+              x1={10}
+              y1={30.5}
+              x2={def.width - 10}
+              y2={30.5}
+              stroke={isHigh ? palette.cardBorderHigh : palette.cardBorder}
+              strokeWidth={1}
+              opacity={0.6}
+            />
+            {isHigh && (
+              <circle cx={38} cy={55.5} r={16.5} fill={palette.signalHighGlow} />
+            )}
+            <circle
+              cx={38}
+              cy={55.5}
+              r={11.5}
+              fill={isHigh ? palette.signalHigh : palette.ledOffFill}
+              stroke={isHigh ? palette.signalHighStroke : palette.ledOffStroke}
+              strokeWidth={1.6}
+            />
+            <text
+              x={82}
+              y={63}
+              textAnchor="middle"
+              fill={isHigh ? palette.signalHighText : palette.textPrimary}
+              fontSize="21"
+              fontWeight="700"
+              style={{ fontFamily: 'var(--font-mono)' }}
+            >
+              {value}
+            </text>
+          </g>
+        );
+      })()}
 
       {/* HEX7SEG: 4-bit 7-segment display (120x120) */}
       {node.type === 'HEX7SEG' && (() => {
@@ -248,15 +263,16 @@ export function CircuitNodeView({
         return (
           <g pointerEvents="none">
             <text
-              x={def.width - 12}
-              y={18}
-              textAnchor="end"
-              fill={palette.textSecondary}
-              fontSize="10"
-              fontWeight="600"
+              data-testid={`hex7seg-legend-${node.id}`}
+              x={def.width / 2}
+              y={20}
+              textAnchor="middle"
+              fill={palette.textPrimary}
+              fontSize="12.5"
+              fontWeight="700"
               style={{ fontFamily: 'var(--font-mono)' }}
             >
-              {node.label || `DEC ${segState.value}`}
+              {(node.label || `DEC ${segState.value}`).slice(0, 10)}
             </text>
             <rect
               x={32}
@@ -713,11 +729,11 @@ export function CircuitNodeView({
               node.type !== 'OUTPUT' && (
                 <text
                   x={port.direction === 'in' ? 11 : -11}
-                  y={3.5}
+                  y={3.8}
                   textAnchor={port.direction === 'in' ? 'start' : 'end'}
                   fill={palette.portLabelText}
-                  fontSize="8.8"
-                  fontWeight="600"
+                  fontSize="10"
+                  fontWeight="700"
                   style={{ fontFamily: 'var(--font-mono)' }}
                   pointerEvents="none"
                 >
