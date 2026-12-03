@@ -44,6 +44,15 @@ export function HelpModal({ isOpen, theme, onClose }: HelpModalProps) {
         </div>
 
         <div className="px-5 py-4 overflow-y-auto space-y-6">
+          <div className="p-3.5 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border-subtle)] space-y-1">
+            <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+              LogiGrid について
+            </h3>
+            <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
+              高校「情報I」・大学・技術研修向けの無料ブラウザ論理回路シミュレータです。登録不要・広告なしで動作し、作成した回路は端末内に保存されるほか、JSONファイルでの書き出し・読み込みにも対応しています。
+            </p>
+          </div>
+
           <div className="space-y-2">
             <h3 className="text-xs font-semibold text-[var(--text-primary)]">
               基本の操作

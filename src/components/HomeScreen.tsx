@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Check,
   CopyPlus,
+  Info,
   Moon,
   Pencil,
   Plus,
@@ -101,6 +102,7 @@ export function HomeScreen({
   const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
   const deleteTimersRef = useRef<Map<string, number>>(new Map());
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const aboutSectionRef = useRef<HTMLElement>(null);
   const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
   const [isCompactViewport, setIsCompactViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 560 : false,
@@ -541,6 +543,29 @@ export function HomeScreen({
             )}
 
             <WarmTooltip
+              content="このサイトについて（教育・利用案内）"
+              side="bottom"
+              size="sm"
+              surfaceColor={tip.surfaceColor}
+              inkColor={tip.inkColor}
+            >
+              <button
+                type="button"
+                data-testid="home-about-button"
+                onClick={() => {
+                  aboutSectionRef.current?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'start',
+                  });
+                }}
+                aria-label="このサイトについて"
+                className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
+              >
+                <Info className="w-4 h-4" />
+              </button>
+            </WarmTooltip>
+
+            <WarmTooltip
               content={theme === 'dark' ? 'ライトモードに切替' : 'ダークモードに切替'}
               side="bottom"
               size="sm"
@@ -630,6 +655,9 @@ export function HomeScreen({
           <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 pb-28 space-y-7">
             {/* Refined Architectural TechText Hero */}
             <section className="flex flex-col items-center text-center pt-1 sm:pt-3 pb-2">
+              <h1 className="sr-only">
+                LogiGrid — 教育・学習向け 無料ブラウザ論理回路シミュレータ（高校情報I・デジタル回路）
+              </h1>
               <div
                 data-home-interactive="true"
                 data-testid="home-tech-title"
@@ -664,9 +692,9 @@ export function HomeScreen({
               </div>
               <p
                 data-home-interactive="true"
-                className="text-xs text-[var(--text-secondary)] tracking-wide cursor-default -mt-1 max-w-md"
+                className="text-xs text-[var(--text-secondary)] tracking-wide cursor-default -mt-1 max-w-xl leading-relaxed"
               >
-                論理回路を設計・検証するワークスペース — カードを選ぶか、空きグリッドをタップして作成
+                高校「情報I」・大学・技術研修で使える無料ブラウザ論理回路シミュレータ — カードを選ぶか、空きグリッドをタップして作成
               </p>
             </section>
 
@@ -778,13 +806,75 @@ export function HomeScreen({
               </section>
             )}
 
-            {/* Open Grid Tap Hint Footer (intentionally NOT interactive so clicking it creates a new circuit!) */}
-            <div className="pt-8 pb-6 text-center pointer-events-none">
+            {/* Open Grid Tap Hint (intentionally NOT interactive so clicking it creates a new circuit!) */}
+            <div className="pt-4 pb-2 text-center pointer-events-none">
               <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
                 <Plus className="w-3 h-3" />
                 空きグリッドをタップして新しい回路を作成
               </span>
             </div>
+
+            {/* Educational & Institutional Site Overview for Students, Educators, and Network Administrators */}
+            <footer
+              ref={aboutSectionRef}
+              id="about-logigrid"
+              data-home-interactive="true"
+              data-testid="home-site-about"
+              aria-labelledby="about-logigrid-heading"
+              className="mt-6 pt-8 border-t border-[var(--border-subtle)] cursor-default"
+            >
+              <div className="surface-card rounded-xl border border-[var(--border-subtle)] p-5 sm:p-6 space-y-5">
+                <div className="space-y-1.5">
+                  <h2
+                    id="about-logigrid-heading"
+                    className="text-sm font-semibold text-[var(--text-primary)] tracking-tight"
+                  >
+                    LogiGrid について（教育・学習・技術研修向け 論理回路シミュレータ）
+                  </h2>
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                    LogiGrid は、高等学校の共通教科「情報I」におけるコンピュータの仕組みや2進数演算の授業、大学・高等専門学校のディジタル回路・情報工学演習、および企業での技術研修や独学を目的として開発された、完全無料のブラウザ完結型論理回路シミュレータです。ソフトのインストールやアカウント登録なしで、PC・タブレット・スマートフォンから安全に回路を設計・検証できます。
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-4 border-t border-[var(--border-divider)]">
+                  <div className="space-y-1.5">
+                    <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                      学習・設計できる内容
+                    </h3>
+                    <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
+                      基本論理ゲート（AND・OR・NOT・NAND・NOR・XOR・XNOR）、入出力部品（INPUTスイッチ・OUTPUT LED・4bit 7セグメント表示器）、さらに発展部品（クロック発振器・Dフリップフロップ・2:1マルチプレクサ・1bit全加算器）を組み合わせて、真理値表の確認やリアルタイム信号シミュレーションを行えます。
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                      授業・研修での活用例
+                    </h3>
+                    <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
+                      基本ゲートの動作理解から、半加算器・全加算器による2進数の足し算、SRラッチによる記憶回路、4bit同期カウンタや4bitリップルキャリー加算器の構築まで段階的に学べます。複数ゲートを1つのカスタムICにまとめる機能や、JSONファイルでの課題提出・教材配布にも対応しています。
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                      学校・社内ネットワークでの安全性
+                    </h3>
+                    <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
+                      純粋な教育・技術学習用ツールとして設計されており、広告配信や課金機能はありません。シミュレーション処理はすべてお使いのブラウザ内で完結し、回路データは端末のローカルストレージに保存されます。クラウド同期は Google アカウントで任意にログインした場合のみ有効になります。
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pt-3.5 border-t border-[var(--border-divider)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+                  <span>
+                    分類：教育・学習・コンピュータサイエンス / デジタル論理回路設計ツール
+                  </span>
+                  <span>
+                    完全無料 · 登録不要 · 広告なし · ブラウザ完結
+                  </span>
+                </div>
+              </div>
+            </footer>
           </div>
         </div>
 
