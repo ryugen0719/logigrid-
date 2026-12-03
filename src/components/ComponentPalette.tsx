@@ -46,10 +46,13 @@ export function ComponentPalette({
     draggingOut: boolean;
   } | null>(null);
 
-  const visibleGates = useMemo(
-    () => getGatesForPaletteTab(category),
-    [category],
-  );
+  const visibleGates = useMemo(() => {
+    const base = getGatesForPaletteTab(category);
+    if (category === 'starter' || category === 'all') {
+      return [...base, 'REROUTE' as GateType];
+    }
+    return base;
+  }, [category]);
 
   const handleItemPointerDown = (e: React.PointerEvent, type: GateType) => {
     if (e.button === 2) return;

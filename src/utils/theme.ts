@@ -67,11 +67,12 @@ export interface CanvasThemePalette {
     offscreenScrim: string;
     groupTints: Record<GroupColor, { fill: string; stroke: string }>;
   };
-  squishSwitch: {
+  inputSwitch: {
     trackOff: string;
+    trackOffStroke: string;
     trackOn: string;
-    thumbOff: string;
-    thumbOn: string;
+    knobOff: string;
+    knobOn: string;
   };
   tooltip: {
     surfaceColor: string;
@@ -178,11 +179,12 @@ export const CANVAS_THEMES: Record<ThemeMode, CanvasThemePalette> = {
         violet: { fill: 'rgba(161, 161, 170, 0.10)', stroke: 'rgba(161, 161, 170, 0.30)' },
       },
     },
-    squishSwitch: {
+    inputSwitch: {
       trackOff: '#121215',
+      trackOffStroke: '#2E2E36',
       trackOn: '#F59E0B',
-      thumbOff: '#71717A',
-      thumbOn: '#FFFBEB',
+      knobOff: '#71717A',
+      knobOn: '#FFFBEB',
     },
     tooltip: {
       surfaceColor: '#F4F4F5',
@@ -287,11 +289,12 @@ export const CANVAS_THEMES: Record<ThemeMode, CanvasThemePalette> = {
         violet: { fill: 'rgba(82, 82, 91, 0.09)', stroke: 'rgba(82, 82, 91, 0.30)' },
       },
     },
-    squishSwitch: {
-      trackOff: '#D4D4D8',
+    inputSwitch: {
+      trackOff: '#E2E2E7',
+      trackOffStroke: '#D4D4DC',
       trackOn: '#D97706',
-      thumbOff: '#FFFFFF',
-      thumbOn: '#FFFFFF',
+      knobOff: '#FFFFFF',
+      knobOn: '#FFFFFF',
     },
     tooltip: {
       surfaceColor: '#18181B',

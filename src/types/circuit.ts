@@ -13,9 +13,10 @@ export type GateType =
   | 'DFF'
   | 'MUX2'
   | 'ADDER'
+  | 'REROUTE'
   | 'CUSTOM';
 
-export type GateCategory = 'io' | 'basic' | 'advanced';
+export type GateCategory = 'io' | 'basic' | 'advanced' | 'wiring';
 
 export type WireStyle = 'bezier' | 'straight';
 

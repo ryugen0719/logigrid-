@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Hand,
   HelpCircle,
@@ -24,7 +24,6 @@ import type {
   ViewportState,
   WireStyle,
 } from '../types/circuit';
-import SquishSwitch from '@/components/SquishSwitch';
 import WarmTooltip, { WarmTooltipGroup } from '@/components/WarmTooltip';
 import { GATE_DEFINITIONS, getNodeDefinition, GRID_SIZE } from '../utils/gates';
 import {
@@ -115,6 +114,7 @@ interface CircuitCanvasProps {
   onFitView: () => void;
   onDeleteWire: (wireId: string) => void;
   onPeelWire: (wireId: string) => void;
+  onInsertRerouteOnWire?: (wireId: string, worldX: number, worldY: number) => void;
   onCreateStarterAndCircuit: () => void;
   onOpenHelp: () => void;
 }
@@ -240,6 +240,7 @@ export function CircuitCanvas({
   onFitView,
   onDeleteWire,
   onPeelWire,
+  onInsertRerouteOnWire,
   onCreateStarterAndCircuit,
   onOpenHelp,
 }: CircuitCanvasProps) {
@@ -1102,7 +1103,16 @@ export function CircuitCanvas({
     dragRef.current.moved &&
     hoveredPort === null;
 
-  const inputNodes = nodes.filter((n) => n.type === 'INPUT');
+  const orderedNodes = useMemo(() => {
+    if (selectedNodeIds.size === 0) return nodes;
+    const unselected: CircuitNode[] = [];
+    const selected: CircuitNode[] = [];
+    for (const n of nodes) {
+      if (selectedNodeIds.has(n.id)) selected.push(n);
+      else unselected.push(n);
+    }
+    return [...unselected, ...selected];
+  }, [nodes, selectedNodeIds]);
   const palette = CANVAS_THEMES[theme];
   const tip = palette.tooltip;
 
@@ -1292,6 +1302,12 @@ export function CircuitCanvas({
                     onSelectNodes(new Set(), new Set([wire.id]));
                   }
                 }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  if (!onInsertRerouteOnWire) return;
+                  const { x: worldX, y: worldY } = screenToWorld(e.clientX, e.clientY);
+                  onInsertRerouteOnWire(wire.id, worldX, worldY);
+                }}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -1396,32 +1412,79 @@ export function CircuitCanvas({
                       <circle r={3.5} fill={palette.wireSelected} />
                     </g>
 
-                    {/* Midpoint delete handle */}
-                    <g
-                      transform={`translate(${midHandlePos.x}, ${midHandlePos.y})`}
-                      role="button"
-                      aria-label="この配線を削除"
-                      className="cursor-pointer"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onPointerUp={(e) => {
-                        e.stopPropagation();
-                        onDeleteWire(wire.id);
-                      }}
-                    >
-                      <circle r={18} fill="transparent" />
-                      <circle
-                        r={12}
-                        fill={palette.wireHandleFill}
-                        stroke={palette.wirePeel}
-                        strokeWidth={1.75}
-                      />
-                      <path
-                        d="M -4 -4 L 4 4 M 4 -4 L -4 4"
-                        stroke={palette.wirePeelText}
-                        strokeWidth={2}
-                        strokeLinecap="round"
-                      />
-                    </g>
+                    {/* Midpoint insert Reroute (+) & delete (×) handles */}
+                    {(() => {
+                      const wireDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+                      const isCompactHorizontal =
+                        wireDist < 120 && Math.abs(p2.x - p1.x) >= Math.abs(p2.y - p1.y);
+                      const plusPos = isCompactHorizontal
+                        ? { x: midHandlePos.x, y: midHandlePos.y - 15 }
+                        : { x: midHandlePos.x - 16, y: midHandlePos.y };
+                      const deletePos = onInsertRerouteOnWire
+                        ? isCompactHorizontal
+                          ? { x: midHandlePos.x, y: midHandlePos.y + 15 }
+                          : { x: midHandlePos.x + 16, y: midHandlePos.y }
+                        : midHandlePos;
+
+                      return (
+                        <>
+                          {onInsertRerouteOnWire && (
+                            <g
+                              transform={`translate(${plusPos.x}, ${plusPos.y})`}
+                              role="button"
+                              data-testid="wire-insert-reroute"
+                              aria-label="ここに中継点を追加"
+                              className="cursor-pointer"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onPointerUp={(e) => {
+                                e.stopPropagation();
+                                onInsertRerouteOnWire(wire.id, midHandlePos.x, midHandlePos.y);
+                              }}
+                            >
+                              <circle r={15} fill="transparent" />
+                              <circle
+                                r={11}
+                                fill={palette.wireHandleFill}
+                                stroke={palette.wireSelected}
+                                strokeWidth={1.75}
+                              />
+                              <path
+                                d="M -4 0 H 4 M 0 -4 V 4"
+                                stroke={palette.wireSelected}
+                                strokeWidth={2}
+                                strokeLinecap="round"
+                              />
+                            </g>
+                          )}
+
+                          <g
+                            transform={`translate(${deletePos.x}, ${deletePos.y})`}
+                            role="button"
+                            aria-label="この配線を削除"
+                            className="cursor-pointer"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onPointerUp={(e) => {
+                              e.stopPropagation();
+                              onDeleteWire(wire.id);
+                            }}
+                          >
+                            <circle r={15} fill="transparent" />
+                            <circle
+                              r={11}
+                              fill={palette.wireHandleFill}
+                              stroke={palette.wirePeel}
+                              strokeWidth={1.75}
+                            />
+                            <path
+                              d="M -3.8 -3.8 L 3.8 3.8 M 3.8 -3.8 L -3.8 3.8"
+                              stroke={palette.wirePeelText}
+                              strokeWidth={2}
+                              strokeLinecap="round"
+                            />
+                          </g>
+                        </>
+                      );
+                    })()}
 
                     {/* End-point reconnect handle */}
                     <g
@@ -1509,8 +1572,8 @@ export function CircuitCanvas({
             </g>
           )}
 
-          {/* Nodes layer */}
-          {nodes.map((node) => (
+          {/* Nodes layer (selected nodes render on top so dragged/active cards overlap cleanly) */}
+          {orderedNodes.map((node) => (
             <CircuitNodeView
               key={node.id}
               node={node}
@@ -1625,59 +1688,6 @@ export function CircuitCanvas({
         </div>
       )}
 
-      {/* Frame-locked HTML overlay for SquishSwitch toggles (avoids iOS/Safari SVG foreignObject top-left stacking bug) */}
-      {inputNodes.length > 0 && (
-        <div
-          data-testid="input-switches-layer"
-          className="pointer-events-none select-none absolute inset-0 overflow-hidden z-[1]"
-        >
-          <div
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              transformOrigin: '0 0',
-              transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
-            }}
-          >
-            {inputNodes.map((node) => {
-              const isHigh = (simulation.nodeValues[node.id] ?? 0) === 1;
-              return (
-                <div
-                  key={node.id}
-                  data-testid={`input-switch-${node.id}`}
-                  className="flex items-center"
-                  style={{
-                    position: 'absolute',
-                    left: node.x + 12,
-                    top: node.y + 34,
-                    width: 60,
-                    height: 30,
-                    pointerEvents: 'none',
-                  }}
-                >
-                  <SquishSwitch
-                    checked={isHigh}
-                    onChange={() => onToggleInput(node.id)}
-                    width={60}
-                    height={30}
-                    radius={15}
-                    trackColor={palette.squishSwitch.trackOff}
-                    trackOnColor={palette.squishSwitch.trackOn}
-                    thumbColor={palette.squishSwitch.thumbOff}
-                    thumbOnColor={palette.squishSwitch.thumbOn}
-                    speed={62}
-                    stretch={42}
-                    hoverScale={1.03}
-                    colorDuration={200}
-                    ariaLabel={node.label || '入力スイッチ'}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
 
       {/* Sequential Clock Controller (shown when CLOCK or DFF is present) */}
       {hasSequentialNodes && (

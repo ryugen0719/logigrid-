@@ -933,7 +933,13 @@ const TechText = ({
         container.releasePointerCapture?.(e.pointerId);
         const rect = container.getBoundingClientRect();
         pointer.inside =
-          e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom;
+          e.pointerType === 'mouse' &&
+          e.clientX >= rect.left &&
+          e.clientX <= rect.right &&
+          e.clientY >= rect.top &&
+          e.clientY <= rect.bottom;
+      } else if (e.pointerType !== 'mouse') {
+        pointer.inside = false;
       }
       if (
         e.type === 'pointerup' &&

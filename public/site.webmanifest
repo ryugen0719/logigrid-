@@ -1,7 +1,7 @@
 {
-  "name": "LogiGrid — 教育・学習向け 論理回路シミュレータ",
+  "name": "LogiGrid — 論理回路シミュレータ",
   "short_name": "LogiGrid",
-  "description": "高校「情報I」・大学・技術研修向けの無料ブラウザ論理回路シミュレータ。基本論理ゲートから加算器・順序回路まで安全に設計・検証できます。",
+  "description": "ブラウザ上で論理回路を組み立てて動作を確認できる学習用シミュレータ。",
   "lang": "ja",
   "categories": ["education", "utilities", "developer"],
   "start_url": "/",

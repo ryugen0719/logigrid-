@@ -1,9 +1,58 @@
 import type React from 'react';
 import type { CircuitNode, PortRef, ThemeMode } from '../types/circuit';
 import { computeSevenSeg, getNodeDefinition } from '../utils/gates';
-import { CANVAS_THEMES } from '../utils/theme';
+import { CANVAS_THEMES, type CanvasThemePalette } from '../utils/theme';
 import { computePortHighlight } from '../utils/wiringProximity';
 import { GateSymbol } from './GateSymbol';
+
+interface InputToggleSwitchProps {
+  checked: boolean;
+  tokens: CanvasThemePalette['inputSwitch'];
+  testId?: string;
+}
+
+/**
+ * Minimal pure-SVG toggle switch built directly inside the INPUT card.
+ * Guarantees exact card z-order/occlusion, accurate initial state, and silky-smooth CSS glide animation.
+ */
+function InputToggleSwitch({ checked, tokens, testId }: InputToggleSwitchProps) {
+  return (
+    <g
+      transform="translate(13, 34)"
+      data-testid={testId}
+      data-checked={checked ? 'true' : 'false'}
+      pointerEvents="none"
+    >
+      {/* Clean capsule track (58x30, rx=15) */}
+      <rect
+        x={0}
+        y={0}
+        width={58}
+        height={30}
+        rx={15}
+        fill={checked ? tokens.trackOn : tokens.trackOff}
+        stroke={checked ? tokens.trackOn : tokens.trackOffStroke}
+        strokeWidth={1}
+        className="input-switch-surface"
+      />
+
+      {/* Minimal circular thumb (24x24, 3px inset, 28px smooth glide travel) */}
+      <g
+        data-testid={testId ? `${testId}-knob` : undefined}
+        className="input-switch-knob"
+        style={{ transform: checked ? 'translateX(28px)' : 'translateX(0px)' }}
+      >
+        <circle
+          cx={15}
+          cy={15}
+          r={12}
+          fill={checked ? tokens.knobOn : tokens.knobOff}
+          className="input-switch-surface"
+        />
+      </g>
+    </g>
+  );
+}
 
 interface CircuitNodeViewProps {
   node: CircuitNode;
@@ -77,6 +126,212 @@ export function CircuitNodeView({
         ? palette.cardFillIc
         : palette.cardFill;
 
+  // Blender-style compact circular wire waypoint / fanout node (40x40 bounding box, centered at 20,20)
+  if (node.type === 'REROUTE') {
+    const targetPortId =
+      pendingPort && pendingPort.direction === 'out' ? 'in0' : 'out0';
+    const isPendingSource = pendingPort?.nodeId === node.id;
+    const isValidCandidate =
+      pendingPort !== null && pendingPort.nodeId !== node.id;
+    const isHovered = hoveredPort?.nodeId === node.id;
+    const highlight = computePortHighlight({
+      isPendingSource,
+      isValidCandidate,
+      isHovered,
+      portWorldPos: { x: node.x + 20, y: node.y + 20 },
+      wireTipWorld,
+    });
+
+    const dotFill =
+      highlight.level === 'source'
+        ? palette.portSnapStroke
+        : isHigh
+          ? palette.signalHigh
+          : palette.cardFill;
+    const dotStroke =
+      highlight.level === 'source' || highlight.level === 'snap'
+        ? palette.portSnapStroke
+        : highlight.level === 'near'
+          ? palette.portProximityStroke
+          : isSelected
+            ? palette.cardBorderSelected
+            : isHigh
+              ? palette.signalHighStroke
+              : palette.wireLow;
+    const dotRadius =
+      highlight.level === 'snap'
+        ? 9
+        : highlight.level === 'near'
+          ? 8.2
+          : 7.5;
+
+    return (
+      <g
+        transform={`translate(${node.x}, ${node.y})`}
+        data-testid={`node-${node.id}`}
+        data-node-type="REROUTE"
+        data-node-value={value}
+        className={`group ${
+          isValidCandidate
+            ? 'cursor-crosshair'
+            : 'cursor-grab active:cursor-grabbing'
+        }`}
+        onPointerDown={(e) => onNodePointerDown(e, node)}
+        onContextMenu={(e) => onNodeContextMenu(e, node)}
+      >
+        {/* Invisible port anchor marker for hit testing & automated checks */}
+        <g
+          transform="translate(20, 20)"
+          data-testid={`port-${node.id}-${targetPortId}`}
+          data-port-highlight={highlight.level}
+        >
+          {/* Generous hit target */}
+          <circle r={17} fill="transparent" />
+
+          {/* Selection dashed ring */}
+          {isSelected && (
+            <circle
+              r={13}
+              fill={palette.selectionRingFill}
+              stroke={palette.selectionRingStroke}
+              strokeWidth={1.5}
+              strokeDasharray="3.5 2.5"
+              opacity={0.95}
+              pointerEvents="none"
+            />
+          )}
+
+          {/* Proximity / snap cue during wiring */}
+          {highlight.level === 'source' && (
+            <circle
+              r={12.5}
+              fill={palette.portSnapFill}
+              stroke={palette.portSnapStroke}
+              strokeWidth={1.4}
+              opacity={0.85}
+              pointerEvents="none"
+            />
+          )}
+          {highlight.level === 'snap' && (
+            <circle
+              r={13.5}
+              fill={palette.portSnapFill}
+              stroke={palette.portSnapStroke}
+              strokeWidth={1.6}
+              opacity={0.95}
+              pointerEvents="none"
+            />
+          )}
+          {highlight.level === 'near' && (
+            <circle
+              r={12}
+              fill={palette.portProximityFill}
+              stroke={palette.portProximityStroke}
+              strokeWidth={1.25}
+              opacity={Number((highlight.intensity * 0.72).toFixed(2))}
+              pointerEvents="none"
+            />
+          )}
+
+          {/* High signal ambient glow */}
+          {isHigh && (
+            <circle
+              r={12.5}
+              fill={palette.signalHighGlow}
+              pointerEvents="none"
+            />
+          )}
+
+          {/* Main circular junction dot */}
+          <circle
+            r={dotRadius}
+            fill={dotFill}
+            stroke={dotStroke}
+            strokeWidth={isSelected || highlight.level === 'snap' ? 2.1 : 1.9}
+            pointerEvents="none"
+          />
+
+          {/* Crisp inner core */}
+          <circle
+            r={2.6}
+            fill={
+              isHigh
+                ? palette.cardFill
+                : isSelected
+                  ? palette.cardBorderSelected
+                  : palette.textSecondary
+            }
+            pointerEvents="none"
+          />
+        </g>
+
+        {/* Right-side Blender-like branch-out (+) handle: drag or tap to fan out a new wire */}
+        {pendingPort === null && (
+          <g
+            transform="translate(39, 20)"
+            role="button"
+            data-testid={`reroute-branch-${node.id}`}
+            aria-label="この中継点から新しい配線を分岐"
+            className={`cursor-crosshair transition-opacity duration-150 ${
+              isSelected
+                ? 'opacity-100'
+                : 'opacity-0 group-hover:opacity-100'
+            }`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onPortPointerDown(e, {
+                nodeId: node.id,
+                portId: 'out0',
+                direction: 'out',
+              });
+            }}
+          >
+            <circle r={13} fill="transparent" />
+            <line
+              x1={-11.5}
+              y1={0}
+              x2={-7.5}
+              y2={0}
+              stroke={isHigh ? palette.signalHigh : palette.wireSelected}
+              strokeWidth={1.5}
+              strokeLinecap="round"
+              pointerEvents="none"
+            />
+            <circle
+              r={7.5}
+              fill={palette.wireHandleFill}
+              stroke={isHigh ? palette.signalHigh : palette.wireSelected}
+              strokeWidth={1.6}
+            />
+            <path
+              d="M -3 0 H 3 M 0 -3 V 3"
+              stroke={isHigh ? palette.signalHighText : palette.wireSelected}
+              strokeWidth={1.7}
+              strokeLinecap="round"
+              pointerEvents="none"
+            />
+          </g>
+        )}
+
+        {/* Optional compact bus/waypoint label below dot */}
+        {node.label && (
+          <text
+            x={20}
+            y={41}
+            textAnchor="middle"
+            fill={isHigh ? palette.signalHighText : palette.textSecondary}
+            fontSize="10"
+            fontWeight="600"
+            style={{ fontFamily: 'var(--font-mono)' }}
+            pointerEvents="none"
+          >
+            {node.label.slice(0, 12)}
+          </text>
+        )}
+      </g>
+    );
+  }
+
   return (
     <g
       transform={`translate(${node.x}, ${node.y})`}
@@ -122,25 +377,30 @@ export function CircuitNodeView({
         strokeWidth={isSelected ? 1.8 : 1.3}
       />
 
-      {/* INPUT: Precision tactile SquishSwitch toggle (120x80) */}
+      {/* INPUT: Minimal pure-SVG toggle switch (120x80) */}
       {node.type === 'INPUT' && (
         <g pointerEvents="none">
           <text
             x={14}
             y={22}
             fill={isHigh ? palette.signalHighText : palette.textPrimary}
-            fontSize="12.5"
+            fontSize="12"
             fontWeight="700"
             letterSpacing="0.01em"
           >
             {(node.label || '入力 IN').slice(0, 10)}
           </text>
+          <InputToggleSwitch
+            checked={isHigh}
+            tokens={palette.inputSwitch}
+            testId={`input-switch-${node.id}`}
+          />
           <text
             x={94}
-            y={53}
+            y={54}
             textAnchor="middle"
             fill={isHigh ? palette.signalHighText : palette.textSecondary}
-            fontSize="16"
+            fontSize="17"
             fontWeight="700"
             style={{ fontFamily: 'var(--font-mono)' }}
           >

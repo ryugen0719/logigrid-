@@ -16,6 +16,7 @@ import type {
   SaveStatus,
   ThemeMode,
 } from '../types/circuit';
+import { HOME_PATH, isPlainLeftClick } from '../utils/routes';
 import { CANVAS_THEMES } from '../utils/theme';
 
 interface TopBarProps {
@@ -102,18 +103,22 @@ export function TopBar({
             surfaceColor={tip.surfaceColor}
             inkColor={tip.inkColor}
           >
-            <button
-              type="button"
-              onClick={onGoHome}
+            <a
+              href={HOME_PATH}
+              onClick={(e) => {
+                if (!isPlainLeftClick(e)) return;
+                e.preventDefault();
+                onGoHome();
+              }}
               data-testid="go-home-button"
               aria-label="ホームに戻る"
-              className="h-8 px-2 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+              className="h-8 px-2 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer no-underline"
             >
               <Home className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline text-[13px] font-semibold tracking-tight whitespace-nowrap">
                 LogiGrid
               </span>
-            </button>
+            </a>
           </WarmTooltip>
 
           <span

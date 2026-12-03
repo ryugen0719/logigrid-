@@ -105,6 +105,22 @@ export function CircuitThumbnail({
 
       {circuit.nodes.map((node) => {
         const def = getNodeDefinition(node);
+        if (node.type === 'REROUTE') {
+          const center = worldToMinimap(
+            node.x + def.width / 2,
+            node.y + def.height / 2,
+            layout,
+          );
+          return (
+            <circle
+              key={node.id}
+              cx={center.x}
+              cy={center.y}
+              r={2.1}
+              fill={mini.nodeIo}
+            />
+          );
+        }
         const p = worldToMinimap(node.x, node.y, layout);
         const nw = Math.max(5.5, def.width * layout.scale);
         const nh = Math.max(4, def.height * layout.scale);

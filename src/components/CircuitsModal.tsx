@@ -23,6 +23,11 @@ import type {
   ThemeMode,
   TrashedCircuit,
 } from '../types/circuit';
+import {
+  getCircuitPath,
+  isPlainLeftClick,
+  NEW_CIRCUIT_PATH,
+} from '../utils/routes';
 import { sortCircuitsByRecency } from '../utils/storage';
 import { CircuitThumbnail } from './CircuitThumbnail';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
@@ -263,18 +268,20 @@ export function CircuitsModal({
             回路を管理
           </h2>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <a
+              href={NEW_CIRCUIT_PATH}
               data-testid="circuits-create-new-btn"
-              onClick={() => {
+              onClick={(e) => {
+                if (!isPlainLeftClick(e)) return;
+                e.preventDefault();
                 onCreateNew();
                 onClose();
               }}
-              className="h-8 px-3 rounded-md bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="h-8 px-3 rounded-md bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer no-underline"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>新規作成</span>
-            </button>
+            </a>
             <button
               type="button"
               onClick={onClose}
@@ -371,17 +378,19 @@ export function CircuitsModal({
                     : 'マイ回路がまだありません'}
                 </p>
                 {!query.trim() && filter === 'user' && (
-                  <button
-                    type="button"
-                    onClick={() => {
+                  <a
+                    href={NEW_CIRCUIT_PATH}
+                    onClick={(e) => {
+                      if (!isPlainLeftClick(e)) return;
+                      e.preventDefault();
                       onCreateNew();
                       onClose();
                     }}
-                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] text-xs font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] text-xs font-semibold cursor-pointer no-underline"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     新しい回路を作成
-                  </button>
+                  </a>
                 )}
               </div>
             ) : (
@@ -392,18 +401,14 @@ export function CircuitsModal({
                   const isSample = isSampleCircuit(doc.id);
                   const isDuplicated = doc.id === recentlyDuplicatedId;
                   const isDeleting = deletingIds.has(doc.id);
-                  const canDelete = circuits.length > 1;
+                  const canDelete = !isSample && circuits.length > 1;
+                  const circuitHref = getCircuitPath(doc.id);
 
                   return (
                     <div
                       key={doc.id}
                       data-testid={`circuit-row-${doc.id}`}
-                      onClick={() => {
-                        if (isDeleting) return;
-                        onLoadCircuit(doc.id);
-                        onClose();
-                      }}
-                      className={`py-2.5 px-2 -mx-2 rounded-lg flex items-center gap-3 transition-colors cursor-pointer ${
+                      className={`relative py-2.5 px-2 -mx-2 rounded-lg flex items-center gap-3 transition-colors ${
                         isActive
                           ? 'bg-[var(--surface-elevated)]'
                           : 'hover:bg-[var(--surface-hover)]'
@@ -424,9 +429,23 @@ export function CircuitsModal({
                       {/* Name & meta */}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
+                          <a
+                            href={circuitHref}
+                            title={`${doc.name} (${circuitHref})`}
+                            onClick={(e) => {
+                              if (isDeleting) {
+                                e.preventDefault();
+                                return;
+                              }
+                              if (!isPlainLeftClick(e)) return;
+                              e.preventDefault();
+                              onLoadCircuit(doc.id);
+                              onClose();
+                            }}
+                            className="text-[13px] font-semibold text-[var(--text-primary)] truncate no-underline focus-visible:outline-none after:content-[''] after:absolute after:inset-0 after:z-0"
+                          >
                             {doc.name}
-                          </span>
+                          </a>
                           {isActive && (
                             <span className="text-[10px] font-semibold text-[var(--text-secondary)] shrink-0">
                               ・編集中
@@ -437,14 +456,15 @@ export function CircuitsModal({
                           )}
                         </div>
                         <div className="text-[11px] font-mono-tabular text-[var(--text-muted)] mt-0.5">
-                          {doc.nodes.length}部品 · {doc.wires.length}配線 ·{' '}
-                          {formatDate(openedAtMap[doc.id] ?? doc.updatedAt)}
+                          {doc.nodes.length}部品 · {doc.wires.length}配線
+                          {!isSample &&
+                            ` · ${formatDate(openedAtMap[doc.id] ?? doc.updatedAt)}`}
                         </div>
                       </div>
 
                       {/* Quiet secondary actions */}
                       <div
-                        className="flex items-center gap-0.5 shrink-0"
+                        className="relative z-10 flex items-center gap-0.5 shrink-0"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {!isSample && (

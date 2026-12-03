@@ -4,10 +4,12 @@ import {
   ChevronDown,
   ChevronUp,
   FolderOutput,
+  GitFork,
   Power,
   RefreshCw,
   StepForward,
   Table2,
+  Unlink2,
   X,
 } from 'lucide-react';
 import type { CircuitNode, GateType, ThemeMode } from '../types/circuit';
@@ -34,6 +36,8 @@ interface GateInspectorProps {
   onUpdateCustomMeta?: (nodeId: string, patch: { title?: string; memo?: string }) => void;
   onSaveCustomToLibrary?: (nodeId: string) => void;
   onUnpackCustom?: (nodeId: string) => void;
+  onBranchFromReroute?: (nodeId: string) => void;
+  onDissolveReroute?: (nodeId: string) => void;
   onDismiss: () => void;
 }
 
@@ -97,13 +101,17 @@ export function GateInspector({
   onUpdateCustomMeta,
   onSaveCustomToLibrary,
   onUnpackCustom,
+  onBranchFromReroute,
+  onDissolveReroute,
   onDismiss,
 }: GateInspectorProps) {
   const [showTruthTable, setShowTruthTable] = useState(false);
   const [showAllReplace, setShowAllReplace] = useState(false);
   const def = getNodeDefinition(node);
   const palette = CANVAS_THEMES[theme];
-  const replaceGroups = !node.custom ? getReplacementGateGroups(node.type) : [];
+  const isReroute = node.type === 'REROUTE';
+  const replaceGroups =
+    !node.custom && !isReroute ? getReplacementGateGroups(node.type) : [];
   const isIO =
     node.type === 'INPUT' ||
     node.type === 'CLOCK' ||
@@ -111,7 +119,7 @@ export function GateInspector({
     node.type === 'HEX7SEG';
   const isCustom = node.type === 'CUSTOM' && Boolean(node.custom);
   const isSequential = node.type === 'DFF';
-  const hasTruthTable = !isIO && !isCustom && !isSequential;
+  const hasTruthTable = !isIO && !isCustom && !isSequential && !isReroute;
 
   const inA = portValues['in0'] ?? 0;
   const inB = portValues['in1'] ?? 0;
@@ -318,7 +326,9 @@ export function GateInspector({
                   ? 'ラベル (例: CLK)'
                   : node.type === 'DFF'
                     ? 'ラベル (例: BIT0)'
-                    : 'ラベル (任意)'
+                    : node.type === 'REROUTE'
+                      ? 'バス名 (例: CLK)'
+                      : 'ラベル (任意)'
             }
             aria-label="部品ラベル"
             className="flex-1 min-w-0 h-8 px-2.5 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--text-secondary)]"
@@ -350,7 +360,34 @@ export function GateInspector({
         </div>
       )}
 
-      {!isCustom && onReplaceGate && replaceGroups.length > 0 && (
+      {isReroute && (onBranchFromReroute || onDissolveReroute) && (
+        <div className="pt-2 border-t border-[var(--border-divider)] grid grid-cols-1 gap-1.5">
+          {onBranchFromReroute && (
+            <button
+              type="button"
+              data-testid="inspector-reroute-branch-btn"
+              onClick={() => onBranchFromReroute(node.id)}
+              className="w-full h-8 px-3 rounded-md bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-xs font-semibold text-[var(--btn-primary-text)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <GitFork className="w-3.5 h-3.5" />
+              <span>ここから分岐配線</span>
+            </button>
+          )}
+          {onDissolveReroute && (
+            <button
+              type="button"
+              data-testid="inspector-reroute-dissolve-btn"
+              onClick={() => onDissolveReroute(node.id)}
+              className="w-full h-8 px-3 rounded-md bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Unlink2 className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+              <span>中継点を解除（配線を直結）</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {!isCustom && !isReroute && onReplaceGate && replaceGroups.length > 0 && (
         <div className="pt-2 border-t border-[var(--border-divider)] space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">

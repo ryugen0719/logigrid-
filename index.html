@@ -3,20 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>LogiGrid — 教育・学習向け 無料ブラウザ論理回路シミュレータ（高校情報I・デジタル回路）</title>
+    <title>LogiGrid｜論理回路</title>
     <meta
       name="description"
-      content="LogiGridは、高校「情報I」の授業、大学の情報工学・電子工学、社内技術研修で使える無料のWeb論理回路シミュレータです。AND・OR・NOT・XORなどの基本ゲート、半加算器・全加算器、7セグメントLED、順序回路（D-FF・カウンタ）をブラウザ上で安全に設計・検証できます。登録不要・広告なし。"
+      content="ブラウザ上で論理回路を組み立てて動作を確認できる学習用シミュレータ。AND・OR・NOTなどの基本ゲートから加算器・7セグメント表示器・順序回路まで直感的に設計・検証できます。"
     />
     <meta
       name="keywords"
-      content="論理回路,論理回路シミュレータ,デジタル回路,情報I,高校情報,電子工学,コンピュータサイエンス,AND,OR,NOT,NAND,NOR,XOR,XNOR,半加算器,全加算器,真理値表,フリップフロップ,7セグメント,教育ツール,STEM教育,学習教材,無料,ブラウザ,LogiGrid"
+      content="論理回路,論理回路シミュレータ,デジタル回路,情報I,高校情報,電子工学,コンピュータサイエンス,AND,OR,NOT,NAND,NOR,XOR,XNOR,半加算器,全加算器,真理値表,フリップフロップ,7セグメント,学習ツール,LogiGrid"
     />
     <meta name="application-name" content="LogiGrid" />
     <meta name="author" content="LogiGrid" />
     <meta name="classification" content="Education, Computer Science, Digital Electronics, Learning Tool" />
     <meta name="category" content="Education" />
-    <meta name="subject" content="論理回路設計・デジタル回路学習シミュレータ（高校情報I・情報工学教育向け）" />
+    <meta name="subject" content="論理回路シミュレータ・デジタル回路学習ツール" />
     <meta name="rating" content="general" />
     <meta name="robots" content="index, follow" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
@@ -25,18 +25,18 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="LogiGrid" />
     <meta property="og:locale" content="ja_JP" />
-    <meta property="og:title" content="LogiGrid — 教育・学習向け 無料ブラウザ論理回路シミュレータ" />
+    <meta property="og:title" content="LogiGrid｜論理回路" />
     <meta
       property="og:description"
-      content="高校「情報I」・大学・技術研修向けの無料ブラウザ論理回路シミュレータ。基本論理ゲートから加算器・順序回路まで、登録不要・広告なしで安全に設計・シミュレーションできます。"
+      content="ブラウザ上で論理回路を組み立てて動作を確認できる学習用シミュレータ。基本ゲートから加算器・順序回路まで直感的に設計・検証できます。"
     />
 
     <!-- Twitter / X Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="LogiGrid — 教育・学習向け 無料ブラウザ論理回路シミュレータ" />
+    <meta name="twitter:title" content="LogiGrid｜論理回路" />
     <meta
       name="twitter:description"
-      content="高校「情報I」・大学・技術研修向けの無料ブラウザ論理回路シミュレータ。AND/OR/NOTから加算器・順序回路まで、登録不要・広告なしで安全に学習できます。"
+      content="ブラウザ上で論理回路を組み立てて動作を確認できる学習用シミュレータ。基本ゲートから加算器・順序回路まで直感的に設計・検証できます。"
     />
 
     <!-- PWA & Icons -->
@@ -57,122 +57,63 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
-    <!-- Schema.org Structured Data (Educational WebApplication & LearningResource) -->
+    <!-- Schema.org Structured Data -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@graph": [
-          {
-            "@type": ["WebApplication", "LearningResource"],
-            "name": "LogiGrid — 論理回路シミュレータ",
-            "alternateName": "LogiGrid Digital Logic Circuit Simulator",
-            "description": "高校「情報I」の授業、大学の情報工学・電子工学、企業の技術研修向けに設計された無料のブラウザ完結型論理回路シミュレータ。AND・OR・NOT・NAND・NOR・XOR・XNORの基本ゲート、入出力スイッチ・4bit 7セグメントLED、Dフリップフロップ・マルチプレクサ・全加算器などを用いてデジタル回路を直感的に設計・検証できます。",
-            "applicationCategory": "EducationalApplication",
-            "applicationSubCategory": "Digital Logic Circuit Simulator",
-            "operatingSystem": "All",
-            "browserRequirements": "Requires modern web browser (Chrome, Edge, Safari, Firefox)",
-            "inLanguage": "ja",
-            "isAccessibleForFree": true,
-            "educationalUse": [
-              "論理回路の設計と動作確認",
-              "高等学校「情報I」コンピュータの仕組み・2進数演算の学習",
-              "大学・高専のディジタル回路・情報工学演習",
-              "企業・新入社員向けのコンピュータアーキテクチャ技術研修"
-            ],
-            "educationalLevel": [
-              "High School",
-              "University",
-              "Technical Training"
-            ],
-            "learningResourceType": "Interactive Simulation",
-            "teaches": [
-              "基本論理ゲート (AND, OR, NOT, NAND, NOR, XOR, XNOR)",
-              "真理値表と論理式",
-              "組み合わせ回路 (半加算器・全加算器・2:1セレクタ・4bit加算器)",
-              "順序回路 (SRラッチ・Dフリップフロップ・同期カウンタ)"
-            ],
-            "audience": {
-              "@type": "EducationalAudience",
-              "educationalRole": ["student", "teacher", "engineer"]
-            },
-            "featureList": [
-              "アカウント登録不要・ブラウザ完結動作",
-              "広告なし・完全無料で授業や研修に利用可能",
-              "PC・タブレット・スマートフォン対応のタッチ操作",
-              "真理値表の自動確認とリアルタイム信号シミュレーション",
-              "回路データのJSON書き出し・読み込みによる課題提出と共有"
-            ],
-            "offers": {
-              "@type": "Offer",
-              "price": "0",
-              "priceCurrency": "JPY"
-            }
-          },
-          {
-            "@type": "FAQPage",
-            "mainEntity": [
-              {
-                "@type": "Question",
-                "name": "LogiGridは学校や会社のネットワーク環境でも安全に利用できますか？",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "はい。LogiGridは論理回路の学習・設計に特化した教育用Webツールです。広告表示や課金機能はなく、アカウント登録なしでもブラウザ内だけで安全に動作します。"
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "どのような授業・研修内容に対応していますか？",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "高校「情報I」で学ぶAND・OR・NOT・XORなどの基本論理ゲートや半加算器・全加算器から、大学・高専・技術研修向けのDフリップフロップ、4bit同期カウンタ、4bit加算器、カスタムIC（ブロック化）まで幅広く対応しています。"
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "作成した回路データはどこに保存されますか？",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "作成した回路はお使いの端末のブラウザ（ローカルストレージ）に自動保存されます。JSONファイルとして保存・読み込みできるため、課題の提出や教材配布にも利用できます。クラウド同期はGoogleアカウントで任意にログインした場合のみ有効になります。"
-                }
-              }
-            ]
-          }
-        ]
+        "@type": ["WebApplication", "LearningResource"],
+        "name": "LogiGrid — 論理回路シミュレータ",
+        "alternateName": "LogiGrid Digital Logic Circuit Simulator",
+        "description": "ブラウザ上で論理回路を組み立てて動作を確認できる学習用シミュレータ。高校「情報I」や大学のデジタル回路演習、独学に対応し、AND・OR・NOTなどの基本ゲートから加算器・7セグメント表示器・順序回路まで設計・検証できます。",
+        "applicationCategory": "EducationalApplication",
+        "applicationSubCategory": "Digital Logic Circuit Simulator",
+        "operatingSystem": "All",
+        "inLanguage": "ja",
+        "isAccessibleForFree": true,
+        "educationalUse": [
+          "論理回路の設計とシミュレーション",
+          "高等学校「情報I」および大学・高専のディジタル回路学習"
+        ],
+        "learningResourceType": "Interactive Simulation",
+        "teaches": [
+          "基本論理ゲート (AND, OR, NOT, NAND, NOR, XOR, XNOR)",
+          "真理値表と組み合わせ回路 (半加算器・全加算器・セレクタ)",
+          "順序回路 (SRラッチ・Dフリップフロップ・同期カウンタ)"
+        ],
+        "audience": {
+          "@type": "EducationalAudience",
+          "educationalRole": ["student", "teacher", "engineer"]
+        },
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "JPY"
+        }
       }
     </script>
   </head>
   <body class="bg-[#111113] text-[#F4F4F5] antialiased selection:bg-amber-500/25 selection:text-amber-100 overflow-hidden">
     <div id="root">
-      <!-- Static educational overview rendered prior to hydration for non-JS crawlers and school/corporate web content filters -->
-      <main style="max-width:860px;margin:0 auto;padding:40px 20px;font-family:'Plus Jakarta Sans',sans-serif;line-height:1.7;color:#F4F4F5;background:#111113;">
-        <header style="margin-bottom:24px;border-bottom:1px solid #27272A;padding-bottom:16px;">
-          <h1 style="font-size:28px;font-weight:700;margin:0 0 8px;">LogiGrid — 教育・学習向け 無料ブラウザ論理回路シミュレータ</h1>
-          <p style="margin:0;color:#A1A1AA;font-size:15px;">
-            高等学校「情報I」、大学・高専のデジタル回路演習、企業の技術研修などで利用できる、ブラウザ完結型の論理回路設計・検証ツールです。
+      <main style="max-width:780px;margin:0 auto;padding:40px 20px;font-family:'Plus Jakarta Sans',sans-serif;line-height:1.7;color:#F4F4F5;background:#111113;">
+        <header style="margin-bottom:20px;border-bottom:1px solid #27272A;padding-bottom:14px;">
+          <h1 style="font-size:26px;font-weight:700;margin:0 0 6px;">LogiGrid — 論理回路シミュレータ</h1>
+          <p style="margin:0;color:#A1A1AA;font-size:14px;">
+            ブラウザ上で論理回路を組み立てて動作を確認できる学習用シミュレータです。高校「情報I」や大学の授業、独学でのデジタル回路の理解に活用できます。
           </p>
         </header>
-        <section style="margin-bottom:20px;">
-          <h2 style="font-size:18px;font-weight:600;margin:0 0 8px;">主な学習・設計機能</h2>
-          <p style="margin:0 0 8px;color:#D4D4D8;font-size:14px;">
-            基本論理ゲート（AND・OR・NOT・NAND・NOR・XOR・XNOR）、入出力部品（INPUTスイッチ・OUTPUT LED・4bit 7セグメント表示器）、高度な順序・演算部品（CLOCK・Dフリップフロップ・2:1マルチプレクサ・1bit全加算器）を自由に配線し、リアルタイムで信号と真理値表を確認できます。
-          </p>
-          <p style="margin:0;color:#D4D4D8;font-size:14px;">
-            半加算器・全加算器・SRラッチ・多数決回路・4bit同期カウンタ・4bitリップルキャリー加算器などの教材用サンプル回路も標準搭載しており、初学者から発展学習まで段階的に取り組めます。
-          </p>
-        </section>
         <section>
-          <h2 style="font-size:18px;font-weight:600;margin:0 0 8px;">学校・法人ネットワークでの安全性と利用方針</h2>
+          <h2 style="font-size:16px;font-weight:600;margin:0 0 8px;">主な機能</h2>
           <ul style="margin:0;padding-left:20px;color:#D4D4D8;font-size:14px;">
-            <li>完全無料・広告非表示・外部課金なしの純粋な教育・技術学習ツールです。</li>
-            <li>アカウント登録やログインを行わずに、ブラウザ内だけで全シミュレータ機能を利用できます。</li>
-            <li>作成した回路データは端末内（ローカルストレージ）に保存され、JSON形式での書き出し・読み込みにも対応しています。</li>
+            <li>AND・OR・NOT・NAND・NOR・XOR・XNOR などの基本論理ゲートと入出力スイッチ・LED・4bit 7セグメント表示器</li>
+            <li>半加算器・全加算器・SRラッチ・Dフリップフロップ・同期カウンタなどの組み合わせ回路・順序回路のシミュレーションと真理値表確認</li>
+            <li>インストール不要のブラウザ動作と、JSON形式による回路データの保存・読み込み</li>
           </ul>
         </section>
       </main>
     </div>
     <noscript>
-      <div style="max-width:860px;margin:0 auto;padding:16px 20px;color:#F59E0B;font-size:14px;">
-        LogiGridのインタラクティブな論理回路シミュレータを利用するには、ブラウザのJavaScriptを有効にしてください。
+      <div style="max-width:780px;margin:0 auto;padding:16px 20px;color:#F59E0B;font-size:14px;">
+        LogiGridを利用するには、ブラウザのJavaScriptを有効にしてください。
       </div>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>

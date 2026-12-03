@@ -1,5 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
+import { Check, Info } from 'lucide-react';
+import SwipeToast from '@/components/SwipeToast';
 import { AccountModal } from './components/AccountModal';
 import {
   CircuitCanvas,
@@ -50,9 +59,14 @@ import {
   createGroupForNodes,
   createNode,
   deleteNodesAndWires,
+  dissolveRerouteNode,
+  evaluateWirePoint,
+  findWireNearPoint,
   fitGroupToNodes,
   generateId,
   getNodesInsideGroup,
+  getPortWorldPosition,
+  insertRerouteOnWire,
   instantiateCustomBlockNode,
   parseCircuitJson,
   pasteFromClipboard,
@@ -73,6 +87,7 @@ import {
   upsertCloudCustomBlock,
 } from './utils/cloudSync';
 import { GATE_DEFINITIONS, getNodeDefinition } from './utils/gates';
+import { getCircuitPath, HOME_PATH, parseAppRoute } from './utils/routes';
 import { simulateCircuit } from './utils/simulation';
 import {
   clearActiveDraft,
@@ -123,6 +138,9 @@ const CLOCK_HZ_STEPS = [0.5, 1, 2, 4] as const;
 interface BootstrapData {
   circuits: CircuitDocument[];
   activeId: string;
+  initialView: 'home' | 'editor';
+  initialPendingRouteId: string | null;
+  initialUrlToReplace: string | null;
   trash: TrashedCircuit[];
   snapshots: SnapshotMap;
   recoveredFromBackup: boolean;
@@ -176,15 +194,62 @@ function createInitialWorkspace(): BootstrapData {
     // Ignore storage flag failures
   }
 
-  const activeId =
+  let activeId =
     (reconciled.restoredDraftCircuitId &&
       circuits.some((c) => c.id === reconciled.restoredDraftCircuitId) &&
       reconciled.restoredDraftCircuitId) ||
     (lastId && circuits.some((c) => c.id === lastId) ? lastId : circuits[0]?.id ?? '');
 
+  let initialView: 'home' | 'editor' = 'home';
+  let initialPendingRouteId: string | null = null;
+  let initialUrlToReplace: string | null = null;
+
+  if (typeof window !== 'undefined') {
+    const initialRoute = parseAppRoute(window.location.pathname);
+    if (initialRoute.kind === 'new') {
+      const userCount = circuits.filter((c) => !c.id.startsWith('sample_')).length;
+      const newDoc: CircuitDocument = {
+        id: generateId('circuit'),
+        name: `無題の回路 ${userCount + 1}`,
+        updatedAt: Date.now(),
+        nodes: [],
+        wires: [],
+      };
+      circuits = [newDoc, ...circuits];
+      const res = persistCircuits(circuits);
+      initialWriteOk = res.ok;
+      initialWriteError = res.error;
+      saveActiveCircuitId(newDoc.id);
+      activeId = newDoc.id;
+      initialView = 'editor';
+      initialUrlToReplace = getCircuitPath(newDoc.id);
+    } else if (
+      initialRoute.kind === 'sample' ||
+      initialRoute.kind === 'project'
+    ) {
+      const matched = circuits.find((c) => c.id === initialRoute.circuitId);
+      if (matched) {
+        activeId = matched.id;
+        saveActiveCircuitId(matched.id);
+        initialView = 'editor';
+        const canonical = getCircuitPath(matched.id);
+        if (window.location.pathname !== canonical) {
+          initialUrlToReplace = canonical;
+        }
+      } else {
+        // Keep target ID pending until Firebase cloud sync resolves
+        initialPendingRouteId = initialRoute.circuitId;
+        initialView = 'home';
+      }
+    }
+  }
+
   return {
     circuits,
     activeId,
+    initialView,
+    initialPendingRouteId,
+    initialUrlToReplace,
     trash,
     snapshots: loadSnapshots(),
     recoveredFromBackup: recovery.recoveredFromBackup,
@@ -205,7 +270,7 @@ function shouldAutoDismissInspector(nodeType?: GateType): boolean {
   if (typeof window !== 'undefined' && window.innerWidth < 768) {
     return true;
   }
-  return nodeType === 'INPUT';
+  return nodeType === 'INPUT' || nodeType === 'REROUTE';
 }
 
 export default function App() {
@@ -258,7 +323,34 @@ export default function App() {
     errorMessage: boot.initialWriteError,
   });
 
-  const [activeView, setActiveView] = useState<'home' | 'editor'>('home');
+  const [activeView, setActiveView] = useState<'home' | 'editor'>(boot.initialView);
+  const [editorOpenSeq, setEditorOpenSeq] = useState(0);
+  const [circuitSwitchSeq, setCircuitSwitchSeq] = useState(0);
+  const [homeAnimateEnter, setHomeAnimateEnter] = useState(false);
+  const activeViewRef = useRef<'home' | 'editor'>(boot.initialView);
+  const pendingFitViewRef = useRef(boot.initialView === 'editor');
+  const pendingRouteCircuitIdRef = useRef<string | null>(boot.initialPendingRouteId);
+  activeViewRef.current = activeView;
+
+  const syncUrl = useCallback((path: string, replace = false) => {
+    if (typeof window === 'undefined') return;
+    if (window.location.pathname === path) return;
+    try {
+      if (replace) {
+        window.history.replaceState(null, '', path);
+      } else {
+        window.history.pushState(null, '', path);
+      }
+    } catch {
+      // Ignore history restrictions in sandboxed environments
+    }
+  }, []);
+
+  useEffect(() => {
+    if (boot.initialUrlToReplace) {
+      syncUrl(boot.initialUrlToReplace, true);
+    }
+  }, [boot.initialUrlToReplace, syncUrl]);
   const [settings, setSettings] = useState<AppSettings>(() => {
     const loaded = loadSettings();
     if (typeof document !== 'undefined') {
@@ -297,25 +389,23 @@ export default function App() {
   const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [inspectorDismissed, setInspectorDismissed] = useState(false);
   const [toastState, setToastState] = useState<{
-    message: string;
+    id: number;
+    title: string;
+    description?: string;
+    tone: 'default' | 'success';
     actionLabel?: string;
     onAction?: () => void;
+    duration: number;
   } | null>(null);
   const [recentlyDuplicatedId, setRecentlyDuplicatedId] = useState<string | null>(null);
-  const [homeSaveNotice, setHomeSaveNotice] = useState<{
-    circuitName: string;
-    syncedCloud: boolean;
-    savedAt: number;
-  } | null>(null);
 
   const prevSimValuesRef = useRef<Record<string, 0 | 1>>({});
   const prevSeqStateRef = useRef<SequentialStateMap>({});
   const clockLevelRef = useRef<0 | 1>(0);
   clockLevelRef.current = clockLevel;
 
-  const toastTimerRef = useRef<number | null>(null);
+  const toastSeqRef = useRef(0);
   const duplicateAnimTimerRef = useRef<number | null>(null);
-  const homeSaveNoticeTimerRef = useRef<number | null>(null);
   const autosaveTimerRef = useRef<number | null>(null);
   const cloudSyncTimerRef = useRef<number | null>(null);
   const isDirtyRef = useRef(false);
@@ -352,29 +442,45 @@ export default function App() {
   wireStyleRef.current = settings.wireStyle;
 
   const showToast = useCallback(
-    (msg: string, action?: { label: string; onClick: () => void }) => {
+    (
+      msg: string,
+      options?:
+        | { label: string; onClick: () => void }
+        | {
+            description?: string;
+            tone?: 'default' | 'success';
+            actionLabel?: string;
+            onAction?: () => void;
+            duration?: number;
+          },
+    ) => {
+      toastSeqRef.current += 1;
+      const isLegacyAction = options !== undefined && 'label' in options;
+      const actionLabel = isLegacyAction ? options.label : options?.actionLabel;
+      const onAction = isLegacyAction ? options.onClick : options?.onAction;
+      const description = isLegacyAction ? undefined : options?.description;
+      const tone = isLegacyAction ? 'default' : (options?.tone ?? 'default');
+      const duration = isLegacyAction
+        ? 4500
+        : (options?.duration ?? (actionLabel ? 4500 : 3000));
+
       setToastState({
-        message: msg,
-        actionLabel: action?.label,
-        onAction: action?.onClick,
+        id: toastSeqRef.current,
+        title: msg,
+        description,
+        tone,
+        actionLabel,
+        onAction,
+        duration,
       });
-      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = window.setTimeout(() => {
-        setToastState(null);
-        toastTimerRef.current = null;
-      }, action ? 4200 : 2400);
     },
     [],
   );
 
   useEffect(() => {
     return () => {
-      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
       if (duplicateAnimTimerRef.current !== null) {
         window.clearTimeout(duplicateAnimTimerRef.current);
-      }
-      if (homeSaveNoticeTimerRef.current !== null) {
-        window.clearTimeout(homeSaveNoticeTimerRef.current);
       }
     };
   }, []);
@@ -691,6 +797,38 @@ export default function App() {
             circuitsRef.current = merged;
             setCircuits(merged);
             persistCircuits(merged);
+
+            // Resolve a direct /project/<id> route once cloud circuits arrive
+            if (pendingRouteCircuitIdRef.current) {
+              const targetId = pendingRouteCircuitIdRef.current;
+              const matched = merged.find((c) => c.id === targetId);
+              if (matched) {
+                pendingRouteCircuitIdRef.current = null;
+                activeIdRef.current = matched.id;
+                setActiveId(matched.id);
+                const nextState: CircuitState = {
+                  nodes: matched.nodes,
+                  wires: matched.wires,
+                  ...(matched.groups && matched.groups.length > 0
+                    ? { groups: matched.groups }
+                    : {}),
+                };
+                presentRef.current = nextState;
+                setPresent(nextState);
+                setPast([]);
+                setFuture([]);
+                setSelectedNodeIds(new Set());
+                setSelectedWireIds(new Set());
+                setSelectedGroupId(null);
+                setPendingConnection(null);
+                pendingFitViewRef.current = true;
+                setActiveView('editor');
+                syncUrl(getCircuitPath(matched.id), true);
+              } else if (!meta.fromCache) {
+                pendingRouteCircuitIdRef.current = null;
+                syncUrl(HOME_PATH, true);
+              }
+            }
 
             // Refresh active canvas if remote version is strictly newer and no local unsaved edits exist
             const remoteActive = cloudDocs.find((c) => c.id === activeIdRef.current);
@@ -1167,9 +1305,8 @@ export default function App() {
 
   const handleFitView = useCallback(() => {
     const el = document.querySelector('[data-testid="circuit-canvas"]');
-    const rect = el?.getBoundingClientRect();
-    const width = rect?.width || window.innerWidth;
-    const height = rect?.height || window.innerHeight - 112;
+    const width = el?.clientWidth || window.innerWidth;
+    const height = el?.clientHeight || window.innerHeight - 112;
 
     const currentState = presentRef.current;
     if (currentState.nodes.length === 0 && (currentState.groups?.length ?? 0) === 0) {
@@ -1217,6 +1354,15 @@ export default function App() {
       y: targetCenterY - cy * zoom,
     });
   }, [settings.showMinimap]);
+
+  // Fit the circuit synchronously before the first painted frame on project open/switch
+  // so there is zero 1-frame jump during the smooth opening animation.
+  useLayoutEffect(() => {
+    if (activeView === 'editor' && pendingFitViewRef.current) {
+      pendingFitViewRef.current = false;
+      handleFitView();
+    }
+  }, [activeView, activeId, editorOpenSeq, circuitSwitchSeq, handleFitView]);
 
   const handleFocusNode = useCallback(
     (nodeId: string) => {
@@ -1333,8 +1479,90 @@ export default function App() {
     [commitState, present.groups, present.nodes, present.wires, settings.snapToGrid, viewport],
   );
 
+  const handleInsertRerouteOnWire = useCallback(
+    (wireId: string, worldX: number, worldY: number) => {
+      const res = insertRerouteOnWire(
+        presentRef.current,
+        wireId,
+        worldX,
+        worldY,
+        settings.snapToGrid,
+      );
+      if (!res.inserted || !res.rerouteNode) return;
+      commitState(res.state);
+      setSelectedNodeIds(new Set([res.rerouteNode.id]));
+      setSelectedWireIds(new Set());
+      setSelectedGroupId(null);
+      setPendingConnection(null);
+      setInspectorDismissed(shouldAutoDismissInspector('REROUTE'));
+      showToast('中継点を追加しました');
+    },
+    [commitState, settings.snapToGrid, showToast],
+  );
+
+  const handleInsertRerouteOnSelectedWire = useCallback(() => {
+    const wireId = Array.from(selectedWireIds)[0];
+    if (!wireId) return;
+    const wire = presentRef.current.wires.find((w) => w.id === wireId);
+    if (!wire) return;
+    const fromNode = presentRef.current.nodes.find((n) => n.id === wire.fromNodeId);
+    const toNode = presentRef.current.nodes.find((n) => n.id === wire.toNodeId);
+    if (!fromNode || !toNode) return;
+    const p1 = getPortWorldPosition(fromNode, wire.fromPortId);
+    const p2 = getPortWorldPosition(toNode, wire.toPortId);
+    if (!p1 || !p2) return;
+    const mid = evaluateWirePoint(p1.x, p1.y, p2.x, p2.y, 0.5, settings.wireStyle);
+    handleInsertRerouteOnWire(wire.id, mid.x, mid.y);
+  }, [handleInsertRerouteOnWire, selectedWireIds, settings.wireStyle]);
+
+  const handleBranchFromReroute = useCallback((nodeId: string) => {
+    const node = presentRef.current.nodes.find(
+      (n) => n.id === nodeId && n.type === 'REROUTE',
+    );
+    if (!node) return;
+    setSelectedNodeIds(new Set([nodeId]));
+    setSelectedWireIds(new Set());
+    setSelectedGroupId(null);
+    setPendingConnection({
+      anchorPort: { nodeId, portId: 'out0', direction: 'out' },
+    });
+  }, []);
+
+  const handleDissolveReroute = useCallback(
+    (nodeId: string) => {
+      const res = dissolveRerouteNode(presentRef.current, nodeId);
+      if (!res.dissolved) return;
+      commitState(res.state);
+      setSelectedNodeIds(new Set());
+      setSelectedWireIds(new Set());
+      setSelectedGroupId(null);
+      setPendingConnection(null);
+      showToast(
+        res.reconnectedCount > 0
+          ? '中継点を解除して配線を直結しました'
+          : '中継点を削除しました',
+      );
+    },
+    [commitState, showToast],
+  );
+
   const handleDropGateAt = useCallback(
     (type: GateType, worldX: number, worldY: number) => {
+      if (type === 'REROUTE') {
+        const nearbyWire = findWireNearPoint(
+          presentRef.current.nodes,
+          presentRef.current.wires,
+          worldX,
+          worldY,
+          settings.wireStyle,
+          24,
+        );
+        if (nearbyWire) {
+          handleInsertRerouteOnWire(nearbyWire.id, worldX, worldY);
+          setDraggingPaletteGate(null);
+          return;
+        }
+      }
       const newNode = createNode(type, worldX, worldY, settings.snapToGrid);
       commitState({
         nodes: [...present.nodes, newNode],
@@ -1347,7 +1575,15 @@ export default function App() {
       setInspectorDismissed(shouldAutoDismissInspector(type));
       setDraggingPaletteGate(null);
     },
-    [commitState, present.groups, present.nodes, present.wires, settings.snapToGrid],
+    [
+      commitState,
+      handleInsertRerouteOnWire,
+      present.groups,
+      present.nodes,
+      present.wires,
+      settings.snapToGrid,
+      settings.wireStyle,
+    ],
   );
 
   const handlePointerDropGate = useCallback(
@@ -2080,70 +2316,183 @@ export default function App() {
       clearActiveDraft();
       saveActiveCircuitId(doc.id);
       setSaveStatus(storageHealth.localStorageOk ? 'saved' : 'error');
-      window.setTimeout(() => handleFitView(), 0);
+      pendingFitViewRef.current = true;
+      if (activeViewRef.current === 'editor') {
+        setCircuitSwitchSeq((s) => s + 1);
+      }
     },
-    [handleFitView, recordCircuitOpened, storageHealth.localStorageOk],
+    [recordCircuitOpened, storageHealth.localStorageOk],
   );
 
-  const handleCreateNewCircuit = () => {
-    const latestList = flushActiveCircuit({ immediateCloud: true });
-    const userCount = latestList.filter((c) => !c.id.startsWith('sample_')).length;
-    const newDoc: CircuitDocument = {
-      id: generateId('circuit'),
-      name: `無題の回路 ${userCount + 1}`,
-      updatedAt: Date.now(),
-      nodes: [],
-      wires: [],
-    };
-    const nextList = [newDoc, ...latestList];
-    circuitsRef.current = nextList;
-    setCircuits(nextList);
-    switchToCircuit(newDoc);
+  const openEditorWithAnimation = useCallback(() => {
+    pendingFitViewRef.current = true;
+    setCircuitSwitchSeq(0);
+    setEditorOpenSeq((s) => s + 1);
     setActiveView('editor');
-    setHomeSaveNotice(null);
-    persistWorkspace(nextList, trashRef.current, snapshotsRef.current, newDoc.id);
-    if (cloudUserRef.current) void pushCircuitToCloud(newDoc);
-  };
+  }, []);
 
-  const handleOpenCircuitFromHome = (id: string) => {
-    const found = circuitsRef.current.find((c) => c.id === id);
-    if (!found) return;
-    setHomeSaveNotice(null);
-    if (found.id !== activeIdRef.current) {
-      switchToCircuit(found);
-      persistWorkspace(
-        circuitsRef.current,
-        trashRef.current,
-        snapshotsRef.current,
-        found.id,
-      );
-    } else {
-      recordCircuitOpened(found.id);
-      window.setTimeout(() => handleFitView(), 0);
-    }
-    setActiveView('editor');
-  };
+  const handleCreateNewCircuit = useCallback(
+    (options?: { replaceUrl?: boolean }) => {
+      const latestList = flushActiveCircuit({ immediateCloud: true });
+      const userCount = latestList.filter((c) => !c.id.startsWith('sample_')).length;
+      const newDoc: CircuitDocument = {
+        id: generateId('circuit'),
+        name: `無題の回路 ${userCount + 1}`,
+        updatedAt: Date.now(),
+        nodes: [],
+        wires: [],
+      };
+      const nextList = [newDoc, ...latestList];
+      circuitsRef.current = nextList;
+      setCircuits(nextList);
+      switchToCircuit(newDoc);
+      if (activeViewRef.current !== 'editor') {
+        openEditorWithAnimation();
+      }
+      persistWorkspace(nextList, trashRef.current, snapshotsRef.current, newDoc.id);
+      syncUrl(getCircuitPath(newDoc.id), Boolean(options?.replaceUrl));
+      if (cloudUserRef.current) void pushCircuitToCloud(newDoc);
+    },
+    [
+      flushActiveCircuit,
+      openEditorWithAnimation,
+      persistWorkspace,
+      pushCircuitToCloud,
+      switchToCircuit,
+      syncUrl,
+    ],
+  );
 
-  const handleGoHome = () => {
+  const handleOpenCircuitFromHome = useCallback(
+    (id: string) => {
+      const found = circuitsRef.current.find((c) => c.id === id);
+      if (!found) return;
+      if (found.id !== activeIdRef.current) {
+        switchToCircuit(found);
+        persistWorkspace(
+          circuitsRef.current,
+          trashRef.current,
+          snapshotsRef.current,
+          found.id,
+        );
+      } else {
+        recordCircuitOpened(found.id);
+      }
+      openEditorWithAnimation();
+      syncUrl(getCircuitPath(found.id));
+    },
+    [
+      openEditorWithAnimation,
+      persistWorkspace,
+      recordCircuitOpened,
+      switchToCircuit,
+      syncUrl,
+    ],
+  );
+
+  const handleGoHome = useCallback(() => {
     const savedName = activeDoc?.name ?? '無題の回路';
     flushActiveCircuit({ immediateCloud: true });
     setClockRunning(false);
     setPendingConnection(null);
     setContextMenuTarget(null);
+    setHomeAnimateEnter(true);
     setActiveView('home');
-    setHomeSaveNotice({
-      circuitName: savedName,
-      syncedCloud: Boolean(cloudUserRef.current),
-      savedAt: Date.now(),
+    syncUrl(HOME_PATH);
+    showToast(`「${savedName}」を保存しました`, {
+      description: cloudUserRef.current
+        ? '端末とクラウドに同期しました'
+        : '端末に自動保存しました',
+      tone: 'success',
+      duration: 3600,
     });
-    if (homeSaveNoticeTimerRef.current !== null) {
-      window.clearTimeout(homeSaveNoticeTimerRef.current);
+  }, [activeDoc?.name, flushActiveCircuit, showToast, syncUrl]);
+
+  // If auth resolves while signed out and an unknown /project/<id> URL was requested, return cleanly to /
+  useEffect(() => {
+    if (!authLoading && !cloudUser && pendingRouteCircuitIdRef.current) {
+      pendingRouteCircuitIdRef.current = null;
+      syncUrl(HOME_PATH, true);
     }
-    homeSaveNoticeTimerRef.current = window.setTimeout(() => {
-      setHomeSaveNotice(null);
-      homeSaveNoticeTimerRef.current = null;
-    }, 3400);
-  };
+  }, [authLoading, cloudUser, syncUrl]);
+
+  // Keep browser tab title synchronized with the current route and circuit name
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (activeView === 'editor' && activeDoc?.name) {
+      document.title = `LogiGrid｜${activeDoc.name}`;
+    } else {
+      document.title = 'LogiGrid｜論理回路';
+    }
+  }, [activeDoc?.name, activeView]);
+
+  // Browser Back / Forward navigation support
+  useEffect(() => {
+    const handlePopState = () => {
+      const route = parseAppRoute(window.location.pathname);
+      if (route.kind === 'home') {
+        if (activeViewRef.current === 'editor') {
+          flushActiveCircuit({ immediateCloud: true });
+          setClockRunning(false);
+          setPendingConnection(null);
+          setContextMenuTarget(null);
+          setIsCircuitsOpen(false);
+          setIsSearchOpen(false);
+          setHomeAnimateEnter(true);
+          setActiveView('home');
+        }
+        return;
+      }
+
+      if (route.kind === 'new') {
+        handleCreateNewCircuit({ replaceUrl: true });
+        return;
+      }
+
+      const matched = circuitsRef.current.find((c) => c.id === route.circuitId);
+      if (!matched) {
+        setActiveView('home');
+        syncUrl(HOME_PATH, true);
+        return;
+      }
+
+      if (activeViewRef.current === 'editor') {
+        flushActiveCircuit({ immediateCloud: true });
+      }
+      if (matched.id !== activeIdRef.current) {
+        switchToCircuit(matched);
+        persistWorkspace(
+          circuitsRef.current,
+          trashRef.current,
+          snapshotsRef.current,
+          matched.id,
+        );
+      } else {
+        recordCircuitOpened(matched.id);
+      }
+      setIsCircuitsOpen(false);
+      setIsSearchOpen(false);
+      setContextMenuTarget(null);
+      if (activeViewRef.current !== 'editor') {
+        openEditorWithAnimation();
+      }
+      const canonical = getCircuitPath(matched.id);
+      if (window.location.pathname !== canonical) {
+        syncUrl(canonical, true);
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [
+    flushActiveCircuit,
+    handleCreateNewCircuit,
+    openEditorWithAnimation,
+    persistWorkspace,
+    recordCircuitOpened,
+    switchToCircuit,
+    syncUrl,
+  ]);
 
   const handleSaveAsNew = (name: string) => {
     const latestList = flushActiveCircuit({ immediateCloud: true });
@@ -2171,6 +2520,9 @@ export default function App() {
       snapshotsRef.current,
       newDoc.id,
     );
+    if (activeViewRef.current === 'editor') {
+      syncUrl(getCircuitPath(newDoc.id));
+    }
     if (cloudUserRef.current) void pushCircuitToCloud(newDoc);
     if (res.ok) {
       showToast(`「${name}」として保存しました`);
@@ -2211,6 +2563,9 @@ export default function App() {
     if (found) {
       switchToCircuit(found);
       persistWorkspace(latestList, trashRef.current, snapshotsRef.current, found.id);
+      if (activeViewRef.current === 'editor') {
+        syncUrl(getCircuitPath(found.id));
+      }
     }
   };
 
@@ -2267,10 +2622,20 @@ export default function App() {
         snapshotsRef.current,
         res.restored.id,
       );
+      if (activeViewRef.current === 'editor') {
+        syncUrl(getCircuitPath(res.restored.id));
+      }
       if (cloudUserRef.current) void pushCircuitToCloud(res.restored);
       showToast(`「${res.restored.name}」を復元しました`);
     },
-    [flushActiveCircuit, persistWorkspace, pushCircuitToCloud, showToast, switchToCircuit],
+    [
+      flushActiveCircuit,
+      persistWorkspace,
+      pushCircuitToCloud,
+      showToast,
+      switchToCircuit,
+      syncUrl,
+    ],
   );
 
   const handlePurgeFromTrash = (id: string) => {
@@ -2287,6 +2652,7 @@ export default function App() {
   };
 
   const handleDeleteCircuit = (id: string) => {
+    if (id.startsWith('sample_')) return;
     const latestList = flushActiveCircuit();
     if (latestList.length <= 1) return;
     const moved = moveCircuitToTrash(latestList, trashRef.current, id);
@@ -2306,6 +2672,9 @@ export default function App() {
     if (id === activeIdRef.current && moved.nextCircuits[0]) {
       switchToCircuit(moved.nextCircuits[0]);
       nextActive = moved.nextCircuits[0].id;
+      if (activeViewRef.current === 'editor') {
+        syncUrl(getCircuitPath(nextActive), true);
+      }
     }
 
     persistWorkspace(
@@ -2413,6 +2782,9 @@ export default function App() {
         snapshotsRef.current,
         importedDocs[0].id,
       );
+      if (activeViewRef.current === 'editor') {
+        syncUrl(getCircuitPath(importedDocs[0].id));
+      }
       if (cloudUserRef.current) {
         importedDocs.forEach((d) => void pushCircuitToCloud(d));
       }
@@ -2439,6 +2811,9 @@ export default function App() {
       snapshotsRef.current,
       importedDoc.id,
     );
+    if (activeViewRef.current === 'editor') {
+      syncUrl(getCircuitPath(importedDoc.id));
+    }
     if (cloudUserRef.current) void pushCircuitToCloud(importedDoc);
     return { ok: true, count: 1 };
   };
@@ -2606,14 +2981,7 @@ export default function App() {
           cloudSyncStatus={cloudSyncStatus}
           theme={settings.theme}
           recentlyDuplicatedId={recentlyDuplicatedId}
-          saveNotice={homeSaveNotice}
-          onDismissSaveNotice={() => {
-            if (homeSaveNoticeTimerRef.current !== null) {
-              window.clearTimeout(homeSaveNoticeTimerRef.current);
-              homeSaveNoticeTimerRef.current = null;
-            }
-            setHomeSaveNotice(null);
-          }}
+          animateEnter={homeAnimateEnter}
           onToggleTheme={() =>
             setSettings((prev) => ({
               ...prev,
@@ -2628,7 +2996,10 @@ export default function App() {
           onSetMainCircuit={handleSetMainCircuit}
           onImportJson={(jsonText) => {
             const res = handleImportJson(jsonText);
-            if (res.ok) setActiveView('editor');
+            if (res.ok) {
+              openEditorWithAnimation();
+              syncUrl(getCircuitPath(activeIdRef.current));
+            }
             return res;
           }}
           onOpenAccount={() => setIsAccountOpen(true)}
@@ -2636,29 +3007,39 @@ export default function App() {
         />
       ) : (
         <>
-          <TopBar
-            circuitName={activeDoc?.name ?? '無題の回路'}
-            saveStatus={saveStatus}
-            saveError={storageHealth.errorMessage}
-            canUndo={past.length > 0}
-            canRedo={future.length > 0}
-            cloudUser={cloudUser}
-            cloudSyncStatus={cloudSyncStatus}
-            theme={settings.theme}
-            onGoHome={handleGoHome}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-            onSave={handleSaveCurrent}
-            onOpenCircuits={() => {
-              flushActiveCircuit();
-              setIsCircuitsOpen(true);
-            }}
-            onOpenSearch={() => setIsSearchOpen(true)}
-            onOpenAccount={() => setIsAccountOpen(true)}
-            onOpenSettings={() => setIsSettingsOpen(true)}
-          />
+          <div
+            key={`editor-topbar-${editorOpenSeq}`}
+            className="animate-editor-topbar shrink-0"
+          >
+            <TopBar
+              circuitName={activeDoc?.name ?? '無題の回路'}
+              saveStatus={saveStatus}
+              saveError={storageHealth.errorMessage}
+              canUndo={past.length > 0}
+              canRedo={future.length > 0}
+              cloudUser={cloudUser}
+              cloudSyncStatus={cloudSyncStatus}
+              theme={settings.theme}
+              onGoHome={handleGoHome}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onSave={handleSaveCurrent}
+              onOpenCircuits={() => {
+                flushActiveCircuit();
+                setIsCircuitsOpen(true);
+              }}
+              onOpenSearch={() => setIsSearchOpen(true)}
+              onOpenAccount={() => setIsAccountOpen(true)}
+              onOpenSettings={() => setIsSettingsOpen(true)}
+            />
+          </div>
 
-          <main className="relative flex-1 flex flex-col overflow-hidden">
+          <main
+            key={`editor-stage-${editorOpenSeq}-${circuitSwitchSeq}`}
+            className={`relative flex-1 flex flex-col overflow-hidden ${
+              circuitSwitchSeq > 0 ? 'animate-circuit-switch' : 'animate-editor-canvas'
+            }`}
+          >
             <SelectionToolbar
               selectedNodeCount={selectedNodeIds.size}
               selectedWireCount={selectedWireIds.size}
@@ -2718,6 +3099,17 @@ export default function App() {
                     direction: 'out',
                   },
                 });
+              }}
+              onInsertRerouteOnSelectedWire={handleInsertRerouteOnSelectedWire}
+              onBranchFromSelectedReroute={() => {
+                if (selectedSingleNode?.type === 'REROUTE') {
+                  handleBranchFromReroute(selectedSingleNode.id);
+                }
+              }}
+              onDissolveSelectedReroute={() => {
+                if (selectedSingleNode?.type === 'REROUTE') {
+                  handleDissolveReroute(selectedSingleNode.id);
+                }
               }}
               onClearSelection={() => {
                 setSelectedNodeIds(new Set());
@@ -2790,6 +3182,7 @@ export default function App() {
               onDeleteWire={(wireId) =>
                 handleDeleteSelection(new Set(), new Set([wireId]))
               }
+              onInsertRerouteOnWire={handleInsertRerouteOnWire}
               onCreateStarterAndCircuit={handleCreateStarterAndCircuit}
               onOpenHelp={() => setIsHelpOpen(true)}
             />
@@ -2807,6 +3200,8 @@ export default function App() {
                 onUpdateCustomMeta={handleUpdateCustomMeta}
                 onSaveCustomToLibrary={handleSaveCustomToLibrary}
                 onUnpackCustom={handleUnpackCustom}
+                onBranchFromReroute={handleBranchFromReroute}
+                onDissolveReroute={handleDissolveReroute}
                 onDismiss={() => setInspectorDismissed(true)}
               />
             )}
@@ -2824,18 +3219,23 @@ export default function App() {
             )}
           </main>
 
-          <ComponentPalette
-            customLibrary={customLibrary}
-            theme={settings.theme}
-            onAddGate={(type) => {
-              handleAddGateAtViewportCenter(type);
-              setInspectorDismissed(shouldAutoDismissInspector(type));
-            }}
-            onAddCustomBlock={handleAddCustomBlockFromLibrary}
-            onDeleteCustomBlock={handleDeleteCustomBlock}
-            onDragStartGate={setDraggingPaletteGate}
-            onPointerDropGate={handlePointerDropGate}
-          />
+          <div
+            key={`editor-palette-${editorOpenSeq}`}
+            className="animate-editor-palette shrink-0"
+          >
+            <ComponentPalette
+              customLibrary={customLibrary}
+              theme={settings.theme}
+              onAddGate={(type) => {
+                handleAddGateAtViewportCenter(type);
+                setInspectorDismissed(shouldAutoDismissInspector(type));
+              }}
+              onAddCustomBlock={handleAddCustomBlockFromLibrary}
+              onDeleteCustomBlock={handleDeleteCustomBlock}
+              onDragStartGate={setDraggingPaletteGate}
+              onPointerDropGate={handlePointerDropGate}
+            />
+          </div>
 
           <ContextMenu
             target={contextMenuTarget}
@@ -2898,6 +3298,10 @@ export default function App() {
             onBundleGroup={(groupId) => handleBundleGroup(groupId)}
             onDeleteGroup={(groupId) => handleDeleteGroupOnly(groupId)}
             onAddGroupAt={(wx, wy) => handleAddEmptyGroupAt(wx, wy)}
+            onAddRerouteAt={(wx, wy) => handleDropGateAt('REROUTE', wx, wy)}
+            onInsertRerouteOnWire={handleInsertRerouteOnWire}
+            onBranchFromReroute={handleBranchFromReroute}
+            onDissolveReroute={handleDissolveReroute}
             onDeleteWire={(wireId) => {
               handleDeleteSelection(new Set(), new Set([wireId]), new Set());
             }}
@@ -2911,28 +3315,60 @@ export default function App() {
         </>
       )}
 
-      {/* Subtle non-intrusive feedback toast (visible on both Home & Editor) */}
+      {/* SwipeToast feedback notification (visible on both Home & Editor) */}
       {toastState && (
-        <div
-          data-home-interactive="true"
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-lg surface-floating border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-3 whitespace-nowrap"
-        >
-          <span>{toastState.message}</span>
-          {toastState.actionLabel && toastState.onAction && (
-            <button
-              type="button"
-              onClick={() => {
-                const fn = toastState.onAction;
-                setToastState(null);
-                fn?.();
-              }}
-              className="px-2 py-0.5 rounded bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] font-semibold transition-colors cursor-pointer"
-            >
-              {toastState.actionLabel}
-            </button>
-          )}
+        <div data-testid="app-swipe-toast" data-home-interactive="true">
+          <SwipeToast
+            key={toastState.id}
+            title={toastState.title}
+            description={toastState.description ?? ''}
+            icon={
+              toastState.tone === 'success' ? (
+                <Check
+                  className={
+                    settings.theme === 'dark' ? 'text-emerald-400' : 'text-emerald-600'
+                  }
+                  strokeWidth={2.4}
+                />
+              ) : (
+                <Info
+                  className={
+                    settings.theme === 'dark' ? 'text-amber-400' : 'text-amber-600'
+                  }
+                  strokeWidth={2.2}
+                />
+              )
+            }
+            actionLabel={toastState.actionLabel ?? ''}
+            onAction={toastState.onAction}
+            onClose={() => {
+              const closedId = toastState.id;
+              setToastState((prev) => (prev?.id === closedId ? null : prev));
+            }}
+            background={settings.theme === 'dark' ? '#1E1E22' : '#FFFFFF'}
+            color={settings.theme === 'dark' ? '#F4F4F5' : '#18181B'}
+            fuseColor={
+              toastState.tone === 'success'
+                ? settings.theme === 'dark'
+                  ? '#10B981'
+                  : '#059669'
+                : settings.theme === 'dark'
+                  ? '#F59E0B'
+                  : '#D97706'
+            }
+            width={364}
+            radius={12}
+            duration={toastState.duration}
+            fuse="bottom"
+            pauseOnHover
+            closeButton
+            dismissible
+            className={
+              activeView === 'editor'
+                ? 'data-[inline=false]:!right-3 data-[inline=false]:!bottom-[calc(178px+env(safe-area-inset-bottom,0px))] max-[600px]:data-[inline=false]:!right-3 max-[600px]:data-[inline=false]:!bottom-[calc(172px+env(safe-area-inset-bottom,0px))] [&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
+                : '[&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
+            }
+          />
         </div>
       )}
 

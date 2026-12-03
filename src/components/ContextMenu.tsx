@@ -8,12 +8,15 @@ import {
   Copy,
   CopyPlus,
   FolderOutput,
+  GitFork,
   Maximize2,
   Pencil,
+  PlusCircle,
   RefreshCw,
   StickyNote,
   Trash2,
   Unlink,
+  Unlink2,
 } from 'lucide-react';
 import type { GateType } from '../types/circuit';
 import { getReplacementGateGroups } from '../utils/circuitOps';
@@ -38,6 +41,10 @@ interface ContextMenuProps {
   onBundleGroup: (groupId: string) => void;
   onDeleteGroup: (groupId: string) => void;
   onAddGroupAt: (worldX: number, worldY: number) => void;
+  onAddRerouteAt?: (worldX: number, worldY: number) => void;
+  onInsertRerouteOnWire?: (wireId: string, worldX: number, worldY: number) => void;
+  onBranchFromReroute?: (nodeId: string) => void;
+  onDissolveReroute?: (nodeId: string) => void;
   onDeleteWire: (wireId: string) => void;
   onPasteAt: (worldX: number, worldY: number) => void;
   onSelectAll: () => void;
@@ -62,6 +69,10 @@ export function ContextMenu({
   onBundleGroup,
   onDeleteGroup,
   onAddGroupAt,
+  onAddRerouteAt,
+  onInsertRerouteOnWire,
+  onBranchFromReroute,
+  onDissolveReroute,
   onDeleteWire,
   onPasteAt,
   onSelectAll,
@@ -134,9 +145,40 @@ export function ContextMenu({
               <span>名前・詳細を編集</span>
             </button>
           )}
+          {targetNodeType === 'REROUTE' && onBranchFromReroute && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="context-reroute-branch-btn"
+              onClick={() => {
+                onBranchFromReroute(target.nodeId!);
+                onClose();
+              }}
+              className={itemClass}
+            >
+              <GitFork className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+              <span>ここから分岐配線</span>
+            </button>
+          )}
+          {targetNodeType === 'REROUTE' && onDissolveReroute && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="context-reroute-dissolve-btn"
+              onClick={() => {
+                onDissolveReroute(target.nodeId!);
+                onClose();
+              }}
+              className={itemClass}
+            >
+              <Unlink2 className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+              <span>中継点を解除（直結）</span>
+            </button>
+          )}
           {onReplaceNode &&
             targetNodeType &&
-            targetNodeType !== 'CUSTOM' && (
+            targetNodeType !== 'CUSTOM' &&
+            targetNodeType !== 'REROUTE' && (
               <>
                 <button
                   type="button"
@@ -306,18 +348,35 @@ export function ContextMenu({
       )}
 
       {target.type === 'wire' && target.wireId && (
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            onDeleteWire(target.wireId!);
-            onClose();
-          }}
-          className={dangerClass}
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-          <span>配線を削除</span>
-        </button>
+        <>
+          {onInsertRerouteOnWire && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="context-wire-add-reroute-btn"
+              onClick={() => {
+                onInsertRerouteOnWire(target.wireId!, target.worldX, target.worldY);
+                onClose();
+              }}
+              className={itemClass}
+            >
+              <PlusCircle className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+              <span>ここに中継点を追加</span>
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onDeleteWire(target.wireId!);
+              onClose();
+            }}
+            className={dangerClass}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>配線を削除</span>
+          </button>
+        </>
       )}
 
       {target.type === 'canvas' && (
@@ -334,6 +393,21 @@ export function ContextMenu({
             >
               <ClipboardPaste className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
               <span>ここに貼り付け</span>
+            </button>
+          )}
+          {onAddRerouteAt && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="context-canvas-add-reroute-btn"
+              onClick={() => {
+                onAddRerouteAt(target.worldX, target.worldY);
+                onClose();
+              }}
+              className={itemClass}
+            >
+              <PlusCircle className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+              <span>中継点を追加</span>
             </button>
           )}
           <button

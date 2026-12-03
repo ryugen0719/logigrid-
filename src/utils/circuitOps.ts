@@ -1663,7 +1663,7 @@ function countExpandedNodes(nodes: CircuitNode[], depth = 0): number {
   for (const n of nodes) {
     if (n.type === 'CUSTOM' && n.custom) {
       total += countExpandedNodes(n.custom.nodes, depth + 1);
-    } else {
+    } else if (n.type !== 'REROUTE') {
       total += 1;
     }
   }
@@ -1683,7 +1683,12 @@ export function computeCircuitMetrics(
       sequentialCount += 1;
     } else if (n.type === 'CUSTOM') {
       customBlockCount += 1;
-    } else if (n.type !== 'INPUT' && n.type !== 'OUTPUT' && n.type !== 'HEX7SEG') {
+    } else if (
+      n.type !== 'INPUT' &&
+      n.type !== 'OUTPUT' &&
+      n.type !== 'HEX7SEG' &&
+      n.type !== 'REROUTE'
+    ) {
       gateCount += 1;
     }
   }
@@ -1717,11 +1722,11 @@ export function replaceGateType(
   nextType: GateType,
   snap = true,
 ): ReplaceGateResult {
-  if (nextType === 'CUSTOM') {
+  if (nextType === 'CUSTOM' || nextType === 'REROUTE') {
     return { state, replaced: false, keptWires: 0, droppedWires: 0 };
   }
   const target = state.nodes.find((n) => n.id === nodeId);
-  if (!target || target.type === nextType) {
+  if (!target || target.type === nextType || target.type === 'REROUTE') {
     return { state, replaced: false, keptWires: 0, droppedWires: 0 };
   }
 
@@ -1864,5 +1869,194 @@ export function getReplacementGateGroups(
   const rest = REPLACEMENT_GROUPS.filter((g) => g.id !== category);
   return primary ? [primary, ...rest] : REPLACEMENT_GROUPS;
 }
+
+export interface InsertRerouteResult {
+  state: CircuitState;
+  rerouteNode: CircuitNode | null;
+  inserted: boolean;
+}
+
+/**
+ * Blender-style Reroute insertion: splits an existing wire at `(worldX, worldY)`
+ * by inserting a compact centered REROUTE junction node (`from -> reroute.in0`,
+ * `reroute.out0 -> to`). All future branches can fan out cleanly from `reroute.out0`.
+ */
+export function insertRerouteOnWire(
+  state: CircuitState,
+  wireId: string,
+  worldX?: number,
+  worldY?: number,
+  snap = true,
+): InsertRerouteResult {
+  const wire = state.wires.find((w) => w.id === wireId);
+  if (!wire) {
+    return { state, rerouteNode: null, inserted: false };
+  }
+  const fromNode = state.nodes.find((n) => n.id === wire.fromNodeId);
+  const toNode = state.nodes.find((n) => n.id === wire.toNodeId);
+  if (!fromNode || !toNode) {
+    return { state, rerouteNode: null, inserted: false };
+  }
+  const p1 = getPortWorldPosition(fromNode, wire.fromPortId);
+  const p2 = getPortWorldPosition(toNode, wire.toPortId);
+  if (!p1 || !p2) {
+    return { state, rerouteNode: null, inserted: false };
+  }
+
+  const def = GATE_DEFINITIONS.REROUTE;
+  const targetCenterX = worldX ?? (p1.x + p2.x) / 2;
+  const targetCenterY = worldY ?? (p1.y + p2.y) / 2;
+  const x = snapValue(targetCenterX - def.width / 2, snap);
+  const y = snapValue(targetCenterY - def.height / 2, snap);
+
+  const rerouteNode: CircuitNode = {
+    id: generateId('reroute'),
+    type: 'REROUTE',
+    x,
+    y,
+  };
+
+  const incomingWire: CircuitWire = {
+    id: generateId('wire'),
+    fromNodeId: wire.fromNodeId,
+    fromPortId: wire.fromPortId,
+    toNodeId: rerouteNode.id,
+    toPortId: 'in0',
+  };
+
+  const outgoingWire: CircuitWire = {
+    id: generateId('wire'),
+    fromNodeId: rerouteNode.id,
+    fromPortId: 'out0',
+    toNodeId: wire.toNodeId,
+    toPortId: wire.toPortId,
+  };
+
+  const nextWires = state.wires.flatMap((w) =>
+    w.id === wireId ? [incomingWire, outgoingWire] : [w],
+  );
+
+  return {
+    state: {
+      nodes: [...state.nodes, rerouteNode],
+      wires: nextWires,
+      ...(state.groups ? { groups: state.groups } : {}),
+    },
+    rerouteNode,
+    inserted: true,
+  };
+}
+
+export interface DissolveRerouteResult {
+  state: CircuitState;
+  dissolved: boolean;
+  reconnectedCount: number;
+}
+
+/**
+ * Blender-style Dissolve Node (`Ctrl+X`): removes a REROUTE junction node while
+ * reconnecting its incoming driver directly to every downstream target port so
+ * existing signal paths stay intact.
+ */
+export function dissolveRerouteNode(
+  state: CircuitState,
+  nodeId: string,
+): DissolveRerouteResult {
+  const target = state.nodes.find((n) => n.id === nodeId);
+  if (!target || target.type !== 'REROUTE') {
+    return { state, dissolved: false, reconnectedCount: 0 };
+  }
+
+  const incoming = state.wires.find((w) => w.toNodeId === nodeId);
+  const outgoing = state.wires.filter((w) => w.fromNodeId === nodeId);
+
+  const remainingWires = state.wires.filter(
+    (w) => w.fromNodeId !== nodeId && w.toNodeId !== nodeId,
+  );
+
+  let reconnectedCount = 0;
+  const addedWires: CircuitWire[] = [];
+
+  if (incoming) {
+    for (const outWire of outgoing) {
+      if (incoming.fromNodeId === outWire.toNodeId) continue;
+      const alreadyExists = remainingWires.some(
+        (w) =>
+          w.fromNodeId === incoming.fromNodeId &&
+          w.fromPortId === incoming.fromPortId &&
+          w.toNodeId === outWire.toNodeId &&
+          w.toPortId === outWire.toPortId,
+      );
+      if (alreadyExists) continue;
+      addedWires.push({
+        id: generateId('wire'),
+        fromNodeId: incoming.fromNodeId,
+        fromPortId: incoming.fromPortId,
+        toNodeId: outWire.toNodeId,
+        toPortId: outWire.toPortId,
+      });
+      reconnectedCount += 1;
+    }
+  }
+
+  return {
+    state: {
+      nodes: state.nodes.filter((n) => n.id !== nodeId),
+      wires: [...remainingWires, ...addedWires],
+      ...(state.groups ? { groups: state.groups } : {}),
+    },
+    dissolved: true,
+    reconnectedCount,
+  };
+}
+
+/**
+ * Finds the closest wire passing within `maxDistance` world pixels of `(worldX, worldY)`.
+ * Used so dropping a REROUTE node from the palette directly onto a wire splices it in place.
+ */
+export function findWireNearPoint(
+  nodes: CircuitNode[],
+  wires: CircuitWire[],
+  worldX: number,
+  worldY: number,
+  wireStyle: WireStyle = 'bezier',
+  maxDistance = 22,
+): CircuitWire | null {
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  let closestWire: CircuitWire | null = null;
+  let bestDist = maxDistance;
+  const SAMPLES = 24;
+
+  for (const wire of wires) {
+    const fromNode = nodeById.get(wire.fromNodeId);
+    const toNode = nodeById.get(wire.toNodeId);
+    if (!fromNode || !toNode) continue;
+    const p1 = getPortWorldPosition(fromNode, wire.fromPortId);
+    const p2 = getPortWorldPosition(toNode, wire.toPortId);
+    if (!p1 || !p2) continue;
+
+    // Quick bounding-box rejection
+    const minX = Math.min(p1.x, p2.x) - maxDistance - 40;
+    const maxX = Math.max(p1.x, p2.x) + maxDistance + 40;
+    const minY = Math.min(p1.y, p2.y) - maxDistance - 40;
+    const maxY = Math.max(p1.y, p2.y) + maxDistance + 40;
+    if (worldX < minX || worldX > maxX || worldY < minY || worldY > maxY) {
+      continue;
+    }
+
+    for (let i = 1; i < SAMPLES; i += 1) {
+      const t = i / SAMPLES;
+      const pt = evaluateWirePoint(p1.x, p1.y, p2.x, p2.y, t, wireStyle);
+      const dist = Math.hypot(pt.x - worldX, pt.y - worldY);
+      if (dist < bestDist) {
+        bestDist = dist;
+        closestWire = wire;
+      }
+    }
+  }
+
+  return closestWire;
+}
+
 
 

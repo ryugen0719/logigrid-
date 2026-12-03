@@ -231,6 +231,20 @@ export const GATE_DEFINITIONS: Record<
       { id: 'out1', direction: 'out', label: 'Cout', dx: 140, dy: 80 },
     ],
   },
+  REROUTE: {
+    type: 'REROUTE',
+    label: '中継点',
+    japaneseName: '配線の中継点 (Reroute)',
+    shortHint: '配線を分岐・整理',
+    category: 'wiring',
+    description: '配線の途中に置く中継点です。1本の信号を複数の出力先へすっきり分岐・整理できます。',
+    width: 40,
+    height: 40,
+    ports: [
+      { id: 'in0', direction: 'in', label: 'IN', dx: 20, dy: 20 },
+      { id: 'out0', direction: 'out', label: 'OUT', dx: 20, dy: 20 },
+    ],
+  },
   CUSTOM: {
     type: 'CUSTOM',
     label: 'BLOCK',
@@ -357,6 +371,7 @@ export function evaluateGate(type: GateType, inputs: (0 | 1)[], ownValue?: 0 | 1
     case 'CLOCK':
       return ownValue === 1 ? 1 : 0;
     case 'OUTPUT':
+    case 'REROUTE':
       return a;
     case 'HEX7SEG':
     case 'CUSTOM':

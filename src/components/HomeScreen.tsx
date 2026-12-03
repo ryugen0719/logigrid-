@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
+  ChevronDown,
   CopyPlus,
   Info,
   Moon,
@@ -25,16 +26,18 @@ import type {
   CloudUserProfile,
   ThemeMode,
 } from '../types/circuit';
+import {
+  getCircuitPath,
+  HOME_PATH,
+  isPlainLeftClick,
+  NEW_CIRCUIT_PATH,
+} from '../utils/routes';
 import { sortCircuitsByRecency } from '../utils/storage';
 import { CANVAS_THEMES } from '../utils/theme';
 import { CircuitThumbnail } from './CircuitThumbnail';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
-export interface HomeSaveNotice {
-  circuitName: string;
-  syncedCloud: boolean;
-  savedAt: number;
-}
+let hasPlayedHeroIntro = false;
 
 interface HomeScreenProps {
   circuits: CircuitDocument[];
@@ -45,8 +48,7 @@ interface HomeScreenProps {
   cloudSyncStatus: CloudSyncStatus;
   theme: ThemeMode;
   recentlyDuplicatedId?: string | null;
-  saveNotice?: HomeSaveNotice | null;
-  onDismissSaveNotice?: () => void;
+  animateEnter?: boolean;
   onToggleTheme: () => void;
   onOpenCircuit: (id: string) => void;
   onCreateNew: () => void;
@@ -81,8 +83,7 @@ export function HomeScreen({
   cloudSyncStatus,
   theme,
   recentlyDuplicatedId,
-  saveNotice,
-  onDismissSaveNotice,
+  animateEnter = false,
   onToggleTheme,
   onOpenCircuit,
   onCreateNew,
@@ -100,13 +101,45 @@ export function HomeScreen({
   const [importError, setImportError] = useState<string | null>(null);
   const [pendingDeleteDoc, setPendingDeleteDoc] = useState<CircuitDocument | null>(null);
   const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
+  const [launchingTarget, setLaunchingTarget] = useState<string | null>(null);
+  const [launchOrigin, setLaunchOrigin] = useState<string>('50% 50%');
   const deleteTimersRef = useRef<Map<string, number>>(new Map());
+  const launchTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const aboutSectionRef = useRef<HTMLElement>(null);
-  const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
   const [isCompactViewport, setIsCompactViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 560 : false,
   );
+  const [isSamplesCollapsed, setIsSamplesCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('logigrid.home.samplesCollapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [heroIntroMode] = useState<'metrics' | 'none'>(() =>
+    hasPlayedHeroIntro ? 'none' : 'metrics',
+  );
+
+  const toggleSamplesCollapsed = () => {
+    setIsSamplesCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('logigrid.home.samplesCollapsed', next ? '1' : '0');
+      } catch {
+        // Ignore storage quota / privacy mode errors
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (hasPlayedHeroIntro) return;
+    const timer = window.setTimeout(() => {
+      hasPlayedHeroIntro = true;
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 559px)');
@@ -123,8 +156,45 @@ export function HomeScreen({
         window.clearTimeout(timerId);
       }
       timers.clear();
+      if (launchTimerRef.current !== null) {
+        window.clearTimeout(launchTimerRef.current);
+        launchTimerRef.current = null;
+      }
     };
   }, []);
+
+  const triggerLaunch = (
+    targetKey: string,
+    action: () => void,
+    originEl?: HTMLElement | null,
+    originPoint?: { x: number; y: number },
+  ) => {
+    if (launchingTarget !== null) return;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) {
+      action();
+      return;
+    }
+    if (originEl && typeof window !== 'undefined') {
+      const rect = originEl.getBoundingClientRect();
+      const ox = Math.round(((rect.left + rect.width / 2) / Math.max(1, window.innerWidth)) * 100);
+      const oy = Math.round(((rect.top + rect.height / 2) / Math.max(1, window.innerHeight)) * 100);
+      setLaunchOrigin(`${Math.min(85, Math.max(15, ox))}% ${Math.min(85, Math.max(15, oy))}%`);
+    } else if (originPoint && typeof window !== 'undefined') {
+      const ox = Math.round((originPoint.x / Math.max(1, window.innerWidth)) * 100);
+      const oy = Math.round((originPoint.y / Math.max(1, window.innerHeight)) * 100);
+      setLaunchOrigin(`${Math.min(85, Math.max(15, ox))}% ${Math.min(85, Math.max(15, oy))}%`);
+    } else {
+      setLaunchOrigin('50% 50%');
+    }
+    setLaunchingTarget(targetKey);
+    launchTimerRef.current = window.setTimeout(() => {
+      launchTimerRef.current = null;
+      action();
+    }, 165);
+  };
 
   const handleConfirmDelete = () => {
     if (!pendingDeleteDoc) return;
@@ -196,32 +266,11 @@ export function HomeScreen({
     setEditingName('');
   };
 
-  const handleBackdropPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button === 2) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('[data-home-interactive="true"]')) {
-      pointerDownRef.current = null;
-      return;
-    }
-    pointerDownRef.current = { x: e.clientX, y: e.clientY };
-  };
-
   const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!editingId) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('[data-home-interactive="true"]')) return;
-    if (editingId) {
-      commitRename();
-      return;
-    }
-    if (pointerDownRef.current) {
-      const dist = Math.hypot(
-        e.clientX - pointerDownRef.current.x,
-        e.clientY - pointerDownRef.current.y,
-      );
-      pointerDownRef.current = null;
-      if (dist > 8) return;
-    }
-    onCreateNew();
+    commitRename();
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -263,121 +312,91 @@ export function HomeScreen({
     .charAt(0)
     .toUpperCase();
 
-  const renderNewCircuitCard = () => (
-    <article
-      key="__create_new__"
-      data-home-interactive="true"
-      data-testid="home-create-circuit-btn"
-      role="button"
-      tabIndex={0}
-      aria-label="新しい回路を作成"
-      onClick={onCreateNew}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+  const renderNewCircuitCard = () => {
+    const isLaunching = launchingTarget === '__new__';
+    return (
+      <a
+        key="__create_new__"
+        href={NEW_CIRCUIT_PATH}
+        data-home-interactive="true"
+        data-testid="home-create-circuit-btn"
+        aria-label="新しい回路を作成"
+        onClick={(e) => {
+          if (!isPlainLeftClick(e)) return;
           e.preventDefault();
-          onCreateNew();
-        }
-      }}
-      className="group surface-card rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-strong)] overflow-hidden transition-colors cursor-pointer flex flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)]"
-    >
-      {/* Matching h-32 preview zone styled as a blank drafting canvas */}
-      <div
-        className="relative h-32 w-full border-b border-[var(--border-divider)] overflow-hidden flex items-center justify-center"
-        style={{
-          backgroundColor: palette.canvasBg,
-          backgroundImage: `radial-gradient(circle, ${palette.gridDot} 0.9px, transparent 0.9px)`,
-          backgroundSize: '16px 16px',
+          triggerLaunch('__new__', onCreateNew, e.currentTarget);
         }}
+        className={`group surface-card rounded-xl border border-[var(--signal-high-border)] hover:border-[var(--signal-high)] overflow-hidden transition-all duration-200 cursor-pointer flex flex-col no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--signal-high)] ${
+          isLaunching ? 'animate-card-launch' : ''
+        }`}
       >
-        {/* Subtle technical blueprint framing corners */}
-        <svg
-          viewBox="0 0 280 128"
-          className="absolute inset-0 w-full h-full pointer-events-none"
-          aria-hidden="true"
+        {/* Clean minimal preview zone with subtle focal (+) emblem */}
+        <div
+          className="relative h-32 w-full border-b border-[var(--border-divider)] overflow-hidden flex items-center justify-center"
+          style={{
+            backgroundColor: palette.canvasBg,
+            backgroundImage: `radial-gradient(ellipse 68% 76% at 50% 50%, var(--signal-high-bg) 0%, transparent 74%), radial-gradient(circle, ${palette.gridDot} 0.9px, transparent 0.9px)`,
+            backgroundSize: '100% 100%, 18px 18px',
+          }}
         >
-          <path
-            d="M 88 38 H 76 V 50 M 192 38 H 204 V 50 M 88 90 H 76 V 78 M 192 90 H 204 V 78"
-            fill="none"
-            stroke={palette.gridMajor}
-            strokeWidth="1.25"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <line
-            x1="96"
-            y1="64"
-            x2="118"
-            y2="64"
-            stroke={palette.wireLow}
-            strokeWidth="1.25"
-            strokeDasharray="3 3"
-            opacity="0.55"
-          />
-          <line
-            x1="162"
-            y1="64"
-            x2="184"
-            y2="64"
-            stroke={palette.signalHigh}
-            strokeWidth="1.25"
-            strokeDasharray="3 3"
-            opacity="0.55"
-          />
-        </svg>
-
-        <span className="relative z-10 w-10 h-10 rounded-full bg-[var(--surface-panel)] border border-[var(--border-strong)] group-hover:border-[var(--signal-high)] group-hover:text-[var(--signal-high-text)] text-[var(--text-primary)] flex items-center justify-center transition-colors shadow-xs">
-          <Plus className="w-4 h-4 transition-transform duration-200 group-hover:scale-110" />
-        </span>
-      </div>
-
-      {/* Matching metadata footer (exact same height & rhythm as circuit cards) */}
-      <div className="p-3 flex flex-col gap-2">
-        <div className="flex items-start justify-between gap-2 min-h-[26px]">
-          <h3 className="text-[13px] font-semibold text-[var(--text-primary)] truncate leading-snug pt-0.5">
-            新しい回路を作成
-          </h3>
+          <div className="w-11 h-11 rounded-xl bg-[var(--surface-panel)] border border-[var(--signal-high-border)] group-hover:border-[var(--signal-high)] group-hover:-translate-y-0.5 flex items-center justify-center transition-all duration-200 shadow-xs">
+            <Plus
+              strokeWidth={2}
+              className="w-5 h-5 text-[var(--signal-high-text)] transition-transform duration-200 group-hover:scale-105"
+            />
+          </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-mono-tabular text-[var(--text-muted)] truncate">
-            空のキャンバスから始める
-          </span>
-          <span
-            className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-colors shrink-0"
-            aria-hidden="true"
-          >
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </span>
+        {/* Matching metadata footer */}
+        <div className="p-3 flex flex-col gap-2">
+          <div className="flex items-start justify-between gap-2 min-h-[26px]">
+            <h3 className="text-[13px] font-semibold text-[var(--text-primary)] truncate leading-snug pt-0.5">
+              新しい回路を作成
+            </h3>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-mono-tabular text-[var(--text-secondary)] truncate">
+              空のキャンバスから始める
+            </span>
+            <span
+              className="h-7 w-7 rounded-md bg-[var(--signal-high-bg)] border border-[var(--signal-high-border)] group-hover:border-[var(--signal-high)] flex items-center justify-center text-[var(--signal-high-text)] transition-colors shrink-0"
+              aria-hidden="true"
+            >
+              <ArrowUpRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+            </span>
+          </div>
         </div>
-      </div>
-    </article>
-  );
+      </a>
+    );
+  };
 
   const renderCircuitCard = (doc: CircuitDocument, isSample: boolean) => {
     const isMain = doc.id === mainCircuitId;
     const isEditing = editingId === doc.id;
     const isDuplicated = doc.id === recentlyDuplicatedId;
     const isDeleting = deletingIds.has(doc.id);
-    const canDelete = circuits.length > 1;
+    const isLaunching = launchingTarget === doc.id;
+    const canDelete = !isSample && circuits.length > 1;
+    const circuitHref = getCircuitPath(doc.id);
 
     return (
       <article
         key={doc.id}
         data-home-interactive="true"
         data-testid={`home-circuit-card-${doc.id}`}
-        onClick={() => {
-          if (!isEditing && !isDeleting) onOpenCircuit(doc.id);
-        }}
-        className={`group surface-card rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-strong)] overflow-hidden transition-colors cursor-pointer flex flex-col ${
+        className={`group relative surface-card rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-strong)] overflow-hidden transition-colors flex flex-col ${
           isDuplicated ? 'animate-card-duplicate' : ''
-        } ${isDeleting ? 'animate-card-delete' : ''}`}
+        } ${isDeleting ? 'animate-card-delete' : ''} ${
+          isLaunching ? 'animate-card-launch' : ''
+        }`}
       >
         {/* Miniature schematic preview */}
         <div className="relative h-32 w-full border-b border-[var(--border-divider)] overflow-hidden">
           <CircuitThumbnail circuit={doc} theme={theme} width={280} height={128} />
           {isMain && (
             <span
-              className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[var(--surface-panel)]/92 text-[var(--signal-high-text)] border border-[var(--border-subtle)]"
+              className="absolute top-2 left-2 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[var(--surface-panel)]/92 text-[var(--signal-high-text)] border border-[var(--border-subtle)] pointer-events-none"
               aria-label="メイン回路"
             >
               <Star className="w-2.5 h-2.5 fill-current" />
@@ -391,7 +410,7 @@ export function HomeScreen({
           <div className="flex items-start justify-between gap-2 min-h-[26px]">
             {isEditing ? (
               <form
-                className="flex items-center gap-1 flex-1 min-w-0"
+                className="relative z-10 flex items-center gap-1 flex-1 min-w-0"
                 onClick={(e) => e.stopPropagation()}
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -429,21 +448,42 @@ export function HomeScreen({
                 </button>
               </form>
             ) : (
-              <h3 className="text-[13px] font-semibold text-[var(--text-primary)] truncate leading-snug pt-0.5">
-                {doc.name}
+              <h3 className="text-[13px] font-semibold text-[var(--text-primary)] truncate leading-snug pt-0.5 min-w-0 flex-1">
+                <a
+                  href={circuitHref}
+                  data-testid={`home-circuit-link-${doc.id}`}
+                  title={`${doc.name} (${circuitHref})`}
+                  onClick={(e) => {
+                    if (isDeleting) {
+                      e.preventDefault();
+                      return;
+                    }
+                    if (!isPlainLeftClick(e)) return;
+                    e.preventDefault();
+                    triggerLaunch(
+                      doc.id,
+                      () => onOpenCircuit(doc.id),
+                      e.currentTarget.closest('article'),
+                    );
+                  }}
+                  className="text-inherit no-underline focus-visible:outline-none after:content-[''] after:absolute after:inset-0 after:z-0"
+                >
+                  {doc.name}
+                </a>
               </h3>
             )}
           </div>
 
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-mono-tabular text-[var(--text-muted)] truncate">
-              {doc.nodes.length}部品 · {doc.wires.length}配線 ·{' '}
-              {formatDateCompact(openedAtMap[doc.id] ?? doc.updatedAt)}
+              {doc.nodes.length}部品 · {doc.wires.length}配線
+              {!isSample &&
+                ` · ${formatDateCompact(openedAtMap[doc.id] ?? doc.updatedAt)}`}
             </span>
 
             {!isEditing && (
               <div
-                className="flex items-center gap-0.5 shrink-0"
+                className="relative z-10 flex items-center gap-0.5 shrink-0"
                 onClick={(e) => e.stopPropagation()}
               >
                 {!isSample && (
@@ -507,14 +547,28 @@ export function HomeScreen({
     <WarmTooltipGroup delay={240} warmWindow={400} travel={220} lean={3}>
       <div
         data-testid="home-screen"
-        className="w-full h-full flex flex-col overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]"
+        style={launchingTarget ? { transformOrigin: launchOrigin } : undefined}
+        className={`w-full h-full flex flex-col overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)] ${
+          launchingTarget
+            ? 'animate-home-exit'
+            : animateEnter
+              ? 'animate-home-enter'
+              : ''
+        }`}
       >
         {/* Clean Home Header */}
         <header
           data-home-interactive="true"
           className="h-12 shrink-0 z-30 bg-[var(--surface-panel)] border-b border-[var(--border-subtle)] px-3 sm:px-5 flex items-center justify-between gap-2"
         >
-          <div className="flex items-center gap-2">
+          <a
+            href={HOME_PATH}
+            onClick={(e) => {
+              if (!isPlainLeftClick(e)) return;
+              e.preventDefault();
+            }}
+            className="flex items-center gap-2 no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)] rounded-md"
+          >
             <img
               src="/favicon.svg"
               alt=""
@@ -523,7 +577,7 @@ export function HomeScreen({
             <span className="text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">
               LogiGrid
             </span>
-          </div>
+          </a>
 
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {cloudUser && (
@@ -645,19 +699,52 @@ export function HomeScreen({
           </div>
         </header>
 
-        {/* Scrollable Subtle-Grid Backdrop — clicking empty grid area starts a new circuit */}
+        {/* Refined Architectural Drafting Stage Backdrop */}
         <div
           data-testid="home-grid-backdrop"
-          onPointerDown={handleBackdropPointerDown}
           onClick={handleBackdropClick}
-          className="flex-1 overflow-y-auto home-grid-bg cursor-crosshair"
+          className="relative flex-1 overflow-y-auto overflow-x-hidden home-stage-bg cursor-default"
         >
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 pb-28 space-y-7">
+          {/* Atmospheric skylight glow, radially masked precision grid, and optical framing rails */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-[560px] overflow-hidden"
+          >
+            <div className="absolute inset-0 home-stage-glow" />
+            <div className="absolute inset-0 home-stage-grid" />
+            <div className="hidden lg:block max-w-5xl mx-auto h-full relative">
+              <div className="absolute left-0 top-0 bottom-0 w-px home-stage-rail-v" />
+              <div className="absolute right-0 top-0 bottom-0 w-px home-stage-rail-v" />
+              {/* Minimal optical drafting ticks flanking the hero */}
+              <svg
+                viewBox="0 0 12 12"
+                className="w-3 h-3 absolute -left-[5.5px] top-[92px] text-[var(--text-muted)] opacity-45"
+              >
+                <path
+                  d="M6 1V11M1 6H11"
+                  stroke="currentColor"
+                  strokeWidth="1"
+                  strokeLinecap="round"
+                />
+              </svg>
+              <svg
+                viewBox="0 0 12 12"
+                className="w-3 h-3 absolute -right-[5.5px] top-[92px] text-[var(--text-muted)] opacity-45"
+              >
+                <path
+                  d="M6 1V11M1 6H11"
+                  stroke="currentColor"
+                  strokeWidth="1"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </div>
+          </div>
+
+          <div className="relative z-[1] max-w-5xl mx-auto px-4 sm:px-6 pt-6 sm:pt-9 pb-24 space-y-7">
             {/* Refined Architectural TechText Hero */}
-            <section className="flex flex-col items-center text-center pt-1 sm:pt-3 pb-2">
-              <h1 className="sr-only">
-                LogiGrid — 教育・学習向け 無料ブラウザ論理回路シミュレータ（高校情報I・デジタル回路）
-              </h1>
+            <section className="flex flex-col items-center text-center pt-1 sm:pt-3 pb-3">
+              <h1 className="sr-only">LogiGrid — 論理回路シミュレータ</h1>
               <div
                 data-home-interactive="true"
                 data-testid="home-tech-title"
@@ -683,25 +770,28 @@ export function HomeScreen({
                   guides={!isCompactViewport}
                   draggable
                   clickKick
-                  sweep
+                  sweep={false}
                   speed={0.65}
-                  intro="metrics"
+                  intro={heroIntroMode}
                   introDuration={1.35}
                   style={undefined}
                 />
               </div>
               <p
                 data-home-interactive="true"
-                className="text-xs text-[var(--text-secondary)] tracking-wide cursor-default -mt-1 max-w-xl leading-relaxed"
+                className="text-xs sm:text-[13px] text-[var(--text-secondary)] tracking-[0.16em] font-medium cursor-default -mt-1"
               >
-                高校「情報I」・大学・技術研修で使える無料ブラウザ論理回路シミュレータ — カードを選ぶか、空きグリッドをタップして作成
+                論理回路シミュレータ
               </p>
             </section>
+
+            {/* Subtle gradient architectural horizon rule */}
+            <div className="h-px w-full home-stage-horizon" aria-hidden="true" />
 
             {/* Clean Search & Import Utility Strip */}
             <div
               data-home-interactive="true"
-              className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-divider)] cursor-default"
+              className="flex items-center justify-between gap-2 cursor-default"
             >
               <div className="relative flex-1 sm:max-w-xs min-w-0">
                 <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -785,36 +875,53 @@ export function HomeScreen({
               </div>
             </section>
 
-            {/* Section 2: Sample Circuits */}
-            {sampleCircuits.length > 0 && (
-              <section className="space-y-3">
-                <div
-                  data-home-interactive="true"
-                  className="inline-flex items-center gap-2 cursor-default"
-                >
-                  <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
-                    サンプル回路
-                  </h2>
-                  <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
-                    {sampleCircuits.length}
-                  </span>
-                </div>
+            {/* Section 2: Sample Circuits (Collapsible) */}
+            {sampleCircuits.length > 0 && (() => {
+              const isSamplesExpanded = normalizedQuery.length > 0 || !isSamplesCollapsed;
+              return (
+                <section className="space-y-3">
+                  <button
+                    type="button"
+                    data-home-interactive="true"
+                    data-testid="home-samples-toggle"
+                    aria-expanded={isSamplesExpanded}
+                    aria-controls="home-samples-grid"
+                    onClick={toggleSamplesCollapsed}
+                    className="group/toggle inline-flex items-center gap-1.5 py-1 pr-2 -ml-1 pl-1 rounded-md hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+                  >
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-[var(--text-muted)] group-hover/toggle:text-[var(--text-primary)] transition-transform duration-200 ${
+                        isSamplesExpanded ? 'rotate-0' : '-rotate-90'
+                      }`}
+                    />
+                    <h2 className="text-xs font-semibold text-[var(--text-secondary)] group-hover/toggle:text-[var(--text-primary)] transition-colors">
+                      サンプル回路
+                    </h2>
+                    <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                      {sampleCircuits.length}
+                    </span>
+                  </button>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {sampleCircuits.map((doc) => renderCircuitCard(doc, true))}
-                </div>
-              </section>
-            )}
+                  <div
+                    id="home-samples-grid"
+                    data-testid="home-samples-grid"
+                    className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${
+                      isSamplesExpanded
+                        ? 'grid-rows-[1fr] opacity-100'
+                        : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                    }`}
+                  >
+                    <div className="overflow-hidden">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-0.5 pb-1">
+                        {sampleCircuits.map((doc) => renderCircuitCard(doc, true))}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              );
+            })()}
 
-            {/* Open Grid Tap Hint (intentionally NOT interactive so clicking it creates a new circuit!) */}
-            <div className="pt-4 pb-2 text-center pointer-events-none">
-              <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-                <Plus className="w-3 h-3" />
-                空きグリッドをタップして新しい回路を作成
-              </span>
-            </div>
-
-            {/* Educational & Institutional Site Overview for Students, Educators, and Network Administrators */}
+            {/* Concise Site Overview */}
             <footer
               ref={aboutSectionRef}
               id="about-logigrid"
@@ -829,90 +936,45 @@ export function HomeScreen({
                     id="about-logigrid-heading"
                     className="text-sm font-semibold text-[var(--text-primary)] tracking-tight"
                   >
-                    LogiGrid について（教育・学習・技術研修向け 論理回路シミュレータ）
+                    LogiGrid について
                   </h2>
                   <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                    LogiGrid は、高等学校の共通教科「情報I」におけるコンピュータの仕組みや2進数演算の授業、大学・高等専門学校のディジタル回路・情報工学演習、および企業での技術研修や独学を目的として開発された、完全無料のブラウザ完結型論理回路シミュレータです。ソフトのインストールやアカウント登録なしで、PC・タブレット・スマートフォンから安全に回路を設計・検証できます。
+                    LogiGrid は、ブラウザ上で論理回路を組み立てて動作を確認できる学習用シミュレータです。高校「情報I」や大学の授業、独学でのデジタル回路の理解に活用できます。
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-4 border-t border-[var(--border-divider)]">
                   <div className="space-y-1.5">
                     <h3 className="text-xs font-semibold text-[var(--text-primary)]">
-                      学習・設計できる内容
+                      基本から発展まで
                     </h3>
                     <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
-                      基本論理ゲート（AND・OR・NOT・NAND・NOR・XOR・XNOR）、入出力部品（INPUTスイッチ・OUTPUT LED・4bit 7セグメント表示器）、さらに発展部品（クロック発振器・Dフリップフロップ・2:1マルチプレクサ・1bit全加算器）を組み合わせて、真理値表の確認やリアルタイム信号シミュレーションを行えます。
+                      AND・OR・NOT などの基本ゲートから、半加算器・全加算器、7セグメント表示器、Dフリップフロップや同期カウンタまで対応しています。
                     </p>
                   </div>
 
                   <div className="space-y-1.5">
                     <h3 className="text-xs font-semibold text-[var(--text-primary)]">
-                      授業・研修での活用例
+                      直感的に設計・検証
                     </h3>
                     <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
-                      基本ゲートの動作理解から、半加算器・全加算器による2進数の足し算、SRラッチによる記憶回路、4bit同期カウンタや4bitリップルキャリー加算器の構築まで段階的に学べます。複数ゲートを1つのカスタムICにまとめる機能や、JSONファイルでの課題提出・教材配布にも対応しています。
+                      部品をつなぐだけで信号の変化と真理値表をリアルタイムに確認できます。複数ゲートをまとめて独自ICとして再利用することも可能です。
                     </p>
                   </div>
 
                   <div className="space-y-1.5">
                     <h3 className="text-xs font-semibold text-[var(--text-primary)]">
-                      学校・社内ネットワークでの安全性
+                      すぐに使える・共有できる
                     </h3>
                     <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
-                      純粋な教育・技術学習用ツールとして設計されており、広告配信や課金機能はありません。シミュレーション処理はすべてお使いのブラウザ内で完結し、回路データは端末のローカルストレージに保存されます。クラウド同期は Google アカウントで任意にログインした場合のみ有効になります。
+                      インストール不要で PC・タブレット・スマートフォンから利用できます。作成した回路は端末に自動保存され、JSON形式での書き出し・読み込みにも対応しています。
                     </p>
                   </div>
-                </div>
-
-                <div className="pt-3.5 border-t border-[var(--border-divider)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-                  <span>
-                    分類：教育・学習・コンピュータサイエンス / デジタル論理回路設計ツール
-                  </span>
-                  <span>
-                    完全無料 · 登録不要 · 広告なし · ブラウザ完結
-                  </span>
                 </div>
               </div>
             </footer>
           </div>
         </div>
-
-        {/* Clear Save Confirmation Banner when returning from Editor */}
-        {saveNotice && (
-          <div
-            key={saveNotice.savedAt}
-            data-home-interactive="true"
-            data-testid="home-save-notice"
-            role="status"
-            aria-live="polite"
-            className="fixed bottom-6 left-1/2 z-40 max-w-[calc(100vw-24px)] px-4 py-2.5 rounded-xl surface-floating border border-emerald-500/35 flex items-center gap-2.5 animate-save-notice"
-          >
-            <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
-              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-            </span>
-            <div className="flex items-center gap-2 min-w-0 text-xs">
-              <span className="font-semibold text-[var(--text-primary)] truncate">
-                「{saveNotice.circuitName}」を保存しました
-              </span>
-              {saveNotice.syncedCloud && (
-                <span className="hidden sm:inline text-[11px] text-emerald-500 font-medium shrink-0">
-                  · クラウド同期
-                </span>
-              )}
-            </div>
-            {onDismissSaveNotice && (
-              <button
-                type="button"
-                onClick={onDismissSaveNotice}
-                aria-label="通知を閉じる"
-                className="h-5 w-5 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-        )}
 
         <ConfirmDeleteModal
           isOpen={pendingDeleteDoc !== null}

@@ -254,5 +254,26 @@ export function GateSymbol({
           <line x1="42" y1="24" x2="52" y2="24" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" />
         </svg>
       );
+    case 'REROUTE':
+      return (
+        <svg viewBox="0 0 56 36" className={className} width={width} height={height} fill="none" aria-hidden="true">
+          <line x1="4" y1="18" x2="21" y2="18" stroke={strokeColor} strokeWidth="2.2" strokeLinecap="round" />
+          <path
+            d="M 29 18 C 36 18, 39 10, 52 10"
+            stroke={strokeColor}
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 29 18 C 36 18, 39 26, 52 26"
+            stroke={strokeColor}
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
+          <circle cx="25" cy="18" r="5.2" fill={strokeColor} opacity="0.2" />
+          <circle cx="25" cy="18" r="4.6" stroke={strokeColor} strokeWidth="2.2" />
+          <circle cx="25" cy="18" r="1.8" fill={strokeColor} />
+        </svg>
+      );
   }
 }

@@ -11,10 +11,13 @@ import {
   Copy,
   CopyPlus,
   FolderOutput,
+  GitFork,
   Pencil,
+  PlusCircle,
   RefreshCw,
   StickyNote,
   Trash2,
+  Unlink2,
   X,
 } from 'lucide-react';
 import WarmTooltip, { WarmTooltipGroup } from '@/components/WarmTooltip';
@@ -51,6 +54,9 @@ interface SelectionToolbarProps {
   onAlignNodes?: (alignment: NodeAlignment) => void;
   onRewireStart?: () => void;
   onRewireEnd?: () => void;
+  onInsertRerouteOnSelectedWire?: () => void;
+  onBranchFromSelectedReroute?: () => void;
+  onDissolveSelectedReroute?: () => void;
   onClearSelection: () => void;
 }
 
@@ -78,6 +84,9 @@ export function SelectionToolbar({
   onAlignNodes,
   onRewireStart,
   onRewireEnd,
+  onInsertRerouteOnSelectedWire,
+  onBranchFromSelectedReroute,
+  onDissolveSelectedReroute,
   onClearSelection,
 }: SelectionToolbarProps) {
   const [replaceMenuOpen, setReplaceMenuOpen] = useState(false);
@@ -85,10 +94,14 @@ export function SelectionToolbar({
   const toolbarRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
+  const isSingleRerouteSelected =
+    selectedNodeCount === 1 && selectedSingleNodeType === 'REROUTE';
+
   const canReplaceGate =
     selectedNodeCount === 1 &&
     selectedSingleNodeType !== null &&
     selectedSingleNodeType !== 'CUSTOM' &&
+    selectedSingleNodeType !== 'REROUTE' &&
     Boolean(onReplaceSelectedGate);
 
   useEffect(() => {
@@ -197,52 +210,121 @@ export function SelectionToolbar({
         {totalSelected > 0 && (
           <>
             <span className="px-2 text-xs font-medium text-[var(--text-secondary)] font-mono-tabular whitespace-nowrap shrink-0">
-              {isSingleWireOnly ? '配線' : `${totalSelected}件`}
+              {isSingleWireOnly ? '配線' : isSingleRerouteSelected ? '中継点' : `${totalSelected}件`}
             </span>
 
-            {isSingleWireOnly && onRewireStart && onRewireEnd && (
+            {isSingleWireOnly && (
               <>
-                <WarmTooltip
-                  content="出力側の接続先をつなぎかえ"
-                  side="bottom"
-                  size="sm"
-                  surfaceColor={tip.surfaceColor}
-                  inkColor={tip.inkColor}
-                  className="shrink-0"
-                >
-                  <button
-                    type="button"
-                    onClick={onRewireStart}
-                    aria-label="始点をつなぎかえ"
-                    className={actionBtn}
+                {onInsertRerouteOnSelectedWire && (
+                  <WarmTooltip
+                    content="配線の途中に中継点を置いて分岐・整理"
+                    side="bottom"
+                    size="sm"
+                    surfaceColor={tip.surfaceColor}
+                    inkColor={tip.inkColor}
+                    className="shrink-0"
                   >
-                    <ArrowLeftRight className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                    <span>始点を変更</span>
-                  </button>
-                </WarmTooltip>
-                <WarmTooltip
-                  content="入力側の接続先をつなぎかえ"
-                  side="bottom"
-                  size="sm"
-                  surfaceColor={tip.surfaceColor}
-                  inkColor={tip.inkColor}
-                  className="shrink-0"
-                >
-                  <button
-                    type="button"
-                    onClick={onRewireEnd}
-                    aria-label="終点をつなぎかえ"
-                    className={actionBtn}
-                  >
-                    <ArrowLeftRight className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                    <span>終点を変更</span>
-                  </button>
-                </WarmTooltip>
+                    <button
+                      type="button"
+                      data-testid="toolbar-wire-add-reroute-btn"
+                      onClick={onInsertRerouteOnSelectedWire}
+                      aria-label="配線に中継点を追加"
+                      className={actionBtn}
+                    >
+                      <PlusCircle className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                      <span>中継点を追加</span>
+                    </button>
+                  </WarmTooltip>
+                )}
+                {onRewireStart && onRewireEnd && (
+                  <>
+                    <WarmTooltip
+                      content="出力側の接続先をつなぎかえ"
+                      side="bottom"
+                      size="sm"
+                      surfaceColor={tip.surfaceColor}
+                      inkColor={tip.inkColor}
+                      className="shrink-0"
+                    >
+                      <button
+                        type="button"
+                        onClick={onRewireStart}
+                        aria-label="始点をつなぎかえ"
+                        className={actionBtn}
+                      >
+                        <ArrowLeftRight className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                        <span>始点を変更</span>
+                      </button>
+                    </WarmTooltip>
+                    <WarmTooltip
+                      content="入力側の接続先をつなぎかえ"
+                      side="bottom"
+                      size="sm"
+                      surfaceColor={tip.surfaceColor}
+                      inkColor={tip.inkColor}
+                      className="shrink-0"
+                    >
+                      <button
+                        type="button"
+                        onClick={onRewireEnd}
+                        aria-label="終点をつなぎかえ"
+                        className={actionBtn}
+                      >
+                        <ArrowLeftRight className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                        <span>終点を変更</span>
+                      </button>
+                    </WarmTooltip>
+                  </>
+                )}
               </>
             )}
 
             {selectedNodeCount > 0 && (
               <>
+                {isSingleRerouteSelected && onBranchFromSelectedReroute && (
+                  <WarmTooltip
+                    content="この中継点から新しい配線先へ分岐"
+                    side="bottom"
+                    size="sm"
+                    surfaceColor={tip.surfaceColor}
+                    inkColor={tip.inkColor}
+                    className="shrink-0"
+                  >
+                    <button
+                      type="button"
+                      data-testid="toolbar-reroute-branch-btn"
+                      onClick={onBranchFromSelectedReroute}
+                      aria-label="この中継点から分岐配線"
+                      className={actionBtn}
+                    >
+                      <GitFork className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                      <span>ここから分岐</span>
+                    </button>
+                  </WarmTooltip>
+                )}
+
+                {isSingleRerouteSelected && onDissolveSelectedReroute && (
+                  <WarmTooltip
+                    content="中継点を外して配線を元の接続先に直結"
+                    side="bottom"
+                    size="sm"
+                    surfaceColor={tip.surfaceColor}
+                    inkColor={tip.inkColor}
+                    className="shrink-0"
+                  >
+                    <button
+                      type="button"
+                      data-testid="toolbar-reroute-dissolve-btn"
+                      onClick={onDissolveSelectedReroute}
+                      aria-label="中継点を解除して配線を直結"
+                      className={actionBtn}
+                    >
+                      <Unlink2 className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                      <span>中継点を解除</span>
+                    </button>
+                  </WarmTooltip>
+                )}
+
                 {canReplaceGate && (
                   <WarmTooltip
                     content="配線を保ったまま別のゲートに置き換え"

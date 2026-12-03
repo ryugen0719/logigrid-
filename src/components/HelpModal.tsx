@@ -49,7 +49,7 @@ export function HelpModal({ isOpen, theme, onClose }: HelpModalProps) {
               LogiGrid について
             </h3>
             <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
-              高校「情報I」・大学・技術研修向けの無料ブラウザ論理回路シミュレータです。登録不要・広告なしで動作し、作成した回路は端末内に保存されるほか、JSONファイルでの書き出し・読み込みにも対応しています。
+              ブラウザ上で論理回路を設計・検証できる学習用シミュレータです。作成した回路は端末に自動保存され、JSON形式での書き出し・読み込みにも対応しています。
             </p>
           </div>
 
@@ -63,8 +63,8 @@ export function HelpModal({ isOpen, theme, onClose }: HelpModalProps) {
                 画面下のパレットをタップ（または上へドラッグ）して部品を配置します。
               </li>
               <li className="py-2.5">
-                <span className="font-semibold text-[var(--text-primary)]">2. 線をつなぐ・引きはがす：</span>
-                端子（○）をタップまたはドラッグして接続します。すでに線がつながった入力端子や選択中の端点ハンドルを空きスペースへドラッグすると、配線を引きはがして外せます。
+                <span className="font-semibold text-[var(--text-primary)]">2. 線をつなぐ・中継点で分岐：</span>
+                端子（○）をタップまたはドラッグして接続します。配線をダブルクリックするか「中継点」を置くと、1本の配線をすっきり分岐・整理できます。
               </li>
               <li className="py-2.5">
                 <span className="font-semibold text-[var(--text-primary)]">3. 動かして確かめる：</span>

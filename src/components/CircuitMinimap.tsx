@@ -310,9 +310,6 @@ export function CircuitMinimap({
 
           {nodes.map((node) => {
             const def = getNodeDefinition(node);
-            const p = worldToMinimap(node.x, node.y, layout);
-            const nw = Math.max(4.5, def.width * layout.scale);
-            const nh = Math.max(3.5, def.height * layout.scale);
             const isSelected = selectedNodeIds.has(node.id);
             const isHigh = (nodeValues[node.id] ?? 0) === 1;
             const isIo =
@@ -328,6 +325,27 @@ export function CircuitMinimap({
                 : isIo
                   ? tokens.nodeIo
                   : tokens.nodeIdle;
+
+            if (node.type === 'REROUTE') {
+              const center = worldToMinimap(
+                node.x + def.width / 2,
+                node.y + def.height / 2,
+                layout,
+              );
+              return (
+                <circle
+                  key={node.id}
+                  cx={center.x}
+                  cy={center.y}
+                  r={isSelected ? 2.6 : 2}
+                  fill={fill}
+                />
+              );
+            }
+
+            const p = worldToMinimap(node.x, node.y, layout);
+            const nw = Math.max(4.5, def.width * layout.scale);
+            const nh = Math.max(3.5, def.height * layout.scale);
 
             return (
               <rect

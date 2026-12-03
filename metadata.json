@@ -1,6 +1,6 @@
 {
   "name": "LogiGrid",
-  "description": "高校「情報I」の授業や大学・技術研修で使える無料ブラウザ論理回路シミュレータ。AND・OR・NOTなどの基本ゲートから加算器・順序回路まで安全に設計・検証できます。",
+  "description": "ブラウザ上で論理回路を組み立てて動作を確認できる学習用シミュレータ。AND・OR・NOTなどの基本ゲートから加算器・順序回路まで設計・検証できます。",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
