@@ -1,6 +1,7 @@
 import type React from 'react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpRight,
   Check,
   CopyPlus,
   Moon,
@@ -15,6 +16,7 @@ import {
   User,
   X,
 } from 'lucide-react';
+import TechText from '@/components/TechText';
 import WarmTooltip, { WarmTooltipGroup } from '@/components/WarmTooltip';
 import type {
   CircuitDocument,
@@ -25,6 +27,13 @@ import type {
 import { sortCircuitsByRecency } from '../utils/storage';
 import { CANVAS_THEMES } from '../utils/theme';
 import { CircuitThumbnail } from './CircuitThumbnail';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+
+export interface HomeSaveNotice {
+  circuitName: string;
+  syncedCloud: boolean;
+  savedAt: number;
+}
 
 interface HomeScreenProps {
   circuits: CircuitDocument[];
@@ -34,6 +43,9 @@ interface HomeScreenProps {
   cloudUser: CloudUserProfile | null;
   cloudSyncStatus: CloudSyncStatus;
   theme: ThemeMode;
+  recentlyDuplicatedId?: string | null;
+  saveNotice?: HomeSaveNotice | null;
+  onDismissSaveNotice?: () => void;
   onToggleTheme: () => void;
   onOpenCircuit: (id: string) => void;
   onCreateNew: () => void;
@@ -67,6 +79,9 @@ export function HomeScreen({
   cloudUser,
   cloudSyncStatus,
   theme,
+  recentlyDuplicatedId,
+  saveNotice,
+  onDismissSaveNotice,
   onToggleTheme,
   onOpenCircuit,
   onCreateNew,
@@ -82,10 +97,57 @@ export function HomeScreen({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
+  const [pendingDeleteDoc, setPendingDeleteDoc] = useState<CircuitDocument | null>(null);
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
+  const deleteTimersRef = useRef<Map<string, number>>(new Map());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
+  const [isCompactViewport, setIsCompactViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 560 : false,
+  );
 
-  const tip = CANVAS_THEMES[theme].tooltip;
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 559px)');
+    const update = () => setIsCompactViewport(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    const timers = deleteTimersRef.current;
+    return () => {
+      for (const timerId of timers.values()) {
+        window.clearTimeout(timerId);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  const handleConfirmDelete = () => {
+    if (!pendingDeleteDoc) return;
+    const targetId = pendingDeleteDoc.id;
+    setPendingDeleteDoc(null);
+    setDeletingIds((prev) => {
+      const next = new Set(prev);
+      next.add(targetId);
+      return next;
+    });
+    const timerId = window.setTimeout(() => {
+      deleteTimersRef.current.delete(targetId);
+      onDeleteCircuit(targetId);
+      setDeletingIds((prev) => {
+        if (!prev.has(targetId)) return prev;
+        const next = new Set(prev);
+        next.delete(targetId);
+        return next;
+      });
+    }, 230);
+    deleteTimersRef.current.set(targetId, timerId);
+  };
+
+  const palette = CANVAS_THEMES[theme];
+  const tip = palette.tooltip;
 
   const sortedCircuits = useMemo(
     () => sortCircuitsByRecency(circuits, activeCircuitId, openedAtMap),
@@ -199,9 +261,101 @@ export function HomeScreen({
     .charAt(0)
     .toUpperCase();
 
+  const renderNewCircuitCard = () => (
+    <article
+      key="__create_new__"
+      data-home-interactive="true"
+      data-testid="home-create-circuit-btn"
+      role="button"
+      tabIndex={0}
+      aria-label="新しい回路を作成"
+      onClick={onCreateNew}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onCreateNew();
+        }
+      }}
+      className="group surface-card rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-strong)] overflow-hidden transition-colors cursor-pointer flex flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)]"
+    >
+      {/* Matching h-32 preview zone styled as a blank drafting canvas */}
+      <div
+        className="relative h-32 w-full border-b border-[var(--border-divider)] overflow-hidden flex items-center justify-center"
+        style={{
+          backgroundColor: palette.canvasBg,
+          backgroundImage: `radial-gradient(circle, ${palette.gridDot} 0.9px, transparent 0.9px)`,
+          backgroundSize: '16px 16px',
+        }}
+      >
+        {/* Subtle technical blueprint framing corners */}
+        <svg
+          viewBox="0 0 280 128"
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          aria-hidden="true"
+        >
+          <path
+            d="M 88 38 H 76 V 50 M 192 38 H 204 V 50 M 88 90 H 76 V 78 M 192 90 H 204 V 78"
+            fill="none"
+            stroke={palette.gridMajor}
+            strokeWidth="1.25"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <line
+            x1="96"
+            y1="64"
+            x2="118"
+            y2="64"
+            stroke={palette.wireLow}
+            strokeWidth="1.25"
+            strokeDasharray="3 3"
+            opacity="0.55"
+          />
+          <line
+            x1="162"
+            y1="64"
+            x2="184"
+            y2="64"
+            stroke={palette.signalHigh}
+            strokeWidth="1.25"
+            strokeDasharray="3 3"
+            opacity="0.55"
+          />
+        </svg>
+
+        <span className="relative z-10 w-10 h-10 rounded-full bg-[var(--surface-panel)] border border-[var(--border-strong)] group-hover:border-[var(--signal-high)] group-hover:text-[var(--signal-high-text)] text-[var(--text-primary)] flex items-center justify-center transition-colors shadow-xs">
+          <Plus className="w-4 h-4 transition-transform duration-200 group-hover:scale-110" />
+        </span>
+      </div>
+
+      {/* Matching metadata footer (exact same height & rhythm as circuit cards) */}
+      <div className="p-3 flex flex-col gap-2">
+        <div className="flex items-start justify-between gap-2 min-h-[26px]">
+          <h3 className="text-[13px] font-semibold text-[var(--text-primary)] truncate leading-snug pt-0.5">
+            新しい回路を作成
+          </h3>
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-mono-tabular text-[var(--text-muted)] truncate">
+            空のキャンバスから始める
+          </span>
+          <span
+            className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-colors shrink-0"
+            aria-hidden="true"
+          >
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </span>
+        </div>
+      </div>
+    </article>
+  );
+
   const renderCircuitCard = (doc: CircuitDocument, isSample: boolean) => {
     const isMain = doc.id === mainCircuitId;
     const isEditing = editingId === doc.id;
+    const isDuplicated = doc.id === recentlyDuplicatedId;
+    const isDeleting = deletingIds.has(doc.id);
     const canDelete = circuits.length > 1;
 
     return (
@@ -210,9 +364,11 @@ export function HomeScreen({
         data-home-interactive="true"
         data-testid={`home-circuit-card-${doc.id}`}
         onClick={() => {
-          if (!isEditing) onOpenCircuit(doc.id);
+          if (!isEditing && !isDeleting) onOpenCircuit(doc.id);
         }}
-        className="group surface-card rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-strong)] overflow-hidden transition-colors cursor-pointer flex flex-col"
+        className={`group surface-card rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-strong)] overflow-hidden transition-colors cursor-pointer flex flex-col ${
+          isDuplicated ? 'animate-card-duplicate' : ''
+        } ${isDeleting ? 'animate-card-delete' : ''}`}
       >
         {/* Miniature schematic preview */}
         <div className="relative h-32 w-full border-b border-[var(--border-divider)] overflow-hidden">
@@ -329,7 +485,7 @@ export function HomeScreen({
                   <button
                     type="button"
                     data-testid={`home-delete-${doc.id}`}
-                    onClick={() => onDeleteCircuit(doc.id)}
+                    onClick={() => setPendingDeleteDoc(doc)}
                     aria-label="削除"
                     title="ゴミ箱へ移動"
                     className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--danger-text)] hover:bg-[var(--danger-bg)] transition-colors cursor-pointer"
@@ -357,6 +513,11 @@ export function HomeScreen({
           className="h-12 shrink-0 z-30 bg-[var(--surface-panel)] border-b border-[var(--border-subtle)] px-3 sm:px-5 flex items-center justify-between gap-2"
         >
           <div className="flex items-center gap-2">
+            <img
+              src="/favicon.svg"
+              alt=""
+              className="w-[22px] h-[22px] rounded-[5px] shrink-0 block"
+            />
             <span className="text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">
               LogiGrid
             </span>
@@ -466,19 +627,74 @@ export function HomeScreen({
           onClick={handleBackdropClick}
           className="flex-1 overflow-y-auto home-grid-bg cursor-crosshair"
         >
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-28 space-y-8">
-            {/* Top Action Bar */}
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 pb-28 space-y-7">
+            {/* Refined Architectural TechText Hero */}
+            <section className="flex flex-col items-center text-center pt-1 sm:pt-3 pb-2">
+              <div
+                data-home-interactive="true"
+                data-testid="home-tech-title"
+                className="w-full max-w-[680px] h-[96px] sm:h-[136px] cursor-default"
+              >
+                <TechText
+                  text="LogiGrid"
+                  fontFamily="'Plus Jakarta Sans', sans-serif"
+                  fontWeight={700}
+                  fontSize={isCompactViewport ? 74 : 114}
+                  letterSpacing={-0.04}
+                  align="center"
+                  color={theme === 'dark' ? '#F4F4F5' : '#18181B'}
+                  accentColor={theme === 'dark' ? '#F59E0B' : '#D97706'}
+                  reveal="letter"
+                  lineStyle="dashed"
+                  dashLength={4}
+                  dashGap={2.5}
+                  strokeWidth={1.4}
+                  specks={isCompactViewport ? 8 : 10}
+                  selection
+                  labels
+                  guides={!isCompactViewport}
+                  draggable
+                  clickKick
+                  sweep
+                  speed={0.65}
+                  intro="metrics"
+                  introDuration={1.35}
+                  style={undefined}
+                />
+              </div>
+              <p
+                data-home-interactive="true"
+                className="text-xs text-[var(--text-secondary)] tracking-wide cursor-default -mt-1 max-w-md"
+              >
+                論理回路を設計・検証するワークスペース — カードを選ぶか、空きグリッドをタップして作成
+              </p>
+            </section>
+
+            {/* Clean Search & Import Utility Strip */}
             <div
               data-home-interactive="true"
-              className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 cursor-default"
+              className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-divider)] cursor-default"
             >
-              <div className="space-y-1">
-                <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-[var(--text-primary)]">
-                  回路一覧
-                </h1>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  作成済みの回路を選ぶか、背景のグリッドをタップして新しく作り始められます。
-                </p>
+              <div className="relative flex-1 sm:max-w-xs min-w-0">
+                <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="回路名で検索..."
+                  aria-label="回路名で検索"
+                  className="w-full h-9 pl-9 pr-8 rounded-lg bg-[var(--surface-panel)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--border-strong)]"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="検索をクリア"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
@@ -495,16 +711,8 @@ export function HomeScreen({
                   className="h-9 px-3 rounded-lg bg-[var(--surface-panel)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                  <span>読み込み</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="home-create-circuit-btn"
-                  onClick={onCreateNew}
-                  className="h-9 px-4 rounded-lg bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>新規作成</span>
+                  <span className="hidden sm:inline">JSON読み込み</span>
+                  <span className="sm:hidden">読込</span>
                 </button>
               </div>
             </div>
@@ -526,33 +734,7 @@ export function HomeScreen({
               </div>
             )}
 
-            {/* Search Filter */}
-            <div
-              data-home-interactive="true"
-              className="relative max-w-sm cursor-default"
-            >
-              <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="回路名で検索..."
-                aria-label="回路名で検索"
-                className="w-full h-9 pl-9 pr-8 rounded-lg bg-[var(--surface-panel)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--border-strong)]"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="検索をクリア"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* Section 1: My Circuits */}
+            {/* Section 1: My Circuits — New Creation card lives seamlessly alongside circuit cards */}
             <section className="space-y-3">
               <div
                 data-home-interactive="true"
@@ -566,30 +748,13 @@ export function HomeScreen({
                 </span>
               </div>
 
-              {orderedUserCircuits.length === 0 ? (
-                <button
-                  type="button"
-                  data-home-interactive="true"
-                  onClick={onCreateNew}
-                  className="w-full py-10 px-4 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-panel)]/70 hover:bg-[var(--surface-panel)] text-center space-y-2 transition-colors cursor-pointer"
-                >
-                  <div className="w-9 h-9 mx-auto rounded-full bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-primary)]">
-                    <Plus className="w-4 h-4" />
-                  </div>
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">
-                    {normalizedQuery
-                      ? '一致するマイ回路がありません'
-                      : '最初の回路を作成する'}
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    ここをクリックするか、背景のグリッドをタップして開始できます
-                  </div>
-                </button>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {orderedUserCircuits.map((doc) => renderCircuitCard(doc, false))}
-                </div>
-              )}
+              <div
+                data-testid="home-my-circuits-grid"
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+              >
+                {renderNewCircuitCard()}
+                {orderedUserCircuits.map((doc) => renderCircuitCard(doc, false))}
+              </div>
             </section>
 
             {/* Section 2: Sample Circuits */}
@@ -622,6 +787,49 @@ export function HomeScreen({
             </div>
           </div>
         </div>
+
+        {/* Clear Save Confirmation Banner when returning from Editor */}
+        {saveNotice && (
+          <div
+            key={saveNotice.savedAt}
+            data-home-interactive="true"
+            data-testid="home-save-notice"
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-6 left-1/2 z-40 max-w-[calc(100vw-24px)] px-4 py-2.5 rounded-xl surface-floating border border-emerald-500/35 flex items-center gap-2.5 animate-save-notice"
+          >
+            <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
+              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+            </span>
+            <div className="flex items-center gap-2 min-w-0 text-xs">
+              <span className="font-semibold text-[var(--text-primary)] truncate">
+                「{saveNotice.circuitName}」を保存しました
+              </span>
+              {saveNotice.syncedCloud && (
+                <span className="hidden sm:inline text-[11px] text-emerald-500 font-medium shrink-0">
+                  · クラウド同期
+                </span>
+              )}
+            </div>
+            {onDismissSaveNotice && (
+              <button
+                type="button"
+                onClick={onDismissSaveNotice}
+                aria-label="通知を閉じる"
+                className="h-5 w-5 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        )}
+
+        <ConfirmDeleteModal
+          isOpen={pendingDeleteDoc !== null}
+          circuitName={pendingDeleteDoc?.name ?? ''}
+          onConfirm={handleConfirmDelete}
+          onCancel={() => setPendingDeleteDoc(null)}
+        />
       </div>
     </WarmTooltipGroup>
   );

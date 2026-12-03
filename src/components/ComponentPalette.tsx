@@ -1,7 +1,11 @@
-import React, { useRef, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { ChevronRight, Trash2 } from 'lucide-react';
 import type { CustomBlockLibraryItem, GateType, ThemeMode } from '../types/circuit';
-import { GATE_DEFINITIONS, GATE_ORDER } from '../utils/gates';
+import {
+  GATE_DEFINITIONS,
+  getGatesForPaletteTab,
+  type PaletteTabCategory,
+} from '../utils/gates';
 import { CANVAS_THEMES } from '../utils/theme';
 import { GateSymbol } from './GateSymbol';
 
@@ -14,8 +18,6 @@ interface ComponentPaletteProps {
   onDragStartGate: (type: GateType | null) => void;
   onPointerDropGate: (type: GateType, clientX: number, clientY: number) => void;
 }
-
-type PaletteCategory = 'all' | 'io' | 'basic' | 'advanced' | 'custom';
 
 interface DragGhost {
   type: GateType;
@@ -32,7 +34,8 @@ export function ComponentPalette({
   onDragStartGate,
   onPointerDropGate,
 }: ComponentPaletteProps) {
-  const [category, setCategory] = useState<PaletteCategory>('all');
+  const [category, setCategory] = useState<PaletteTabCategory>('starter');
+  const [hoveredGate, setHoveredGate] = useState<GateType | null>(null);
   const [ghost, setGhost] = useState<DragGhost | null>(null);
   const paletteTokens = CANVAS_THEMES[theme];
   const dragStateRef = useRef<{
@@ -43,14 +46,10 @@ export function ComponentPalette({
     draggingOut: boolean;
   } | null>(null);
 
-  const visibleGates = GATE_ORDER.filter((type) => {
-    const cat = GATE_DEFINITIONS[type].category;
-    if (category === 'all') return true;
-    if (category === 'io') return cat === 'io';
-    if (category === 'basic') return cat === 'basic';
-    if (category === 'advanced') return cat === 'advanced';
-    return false;
-  });
+  const visibleGates = useMemo(
+    () => getGatesForPaletteTab(category),
+    [category],
+  );
 
   const handleItemPointerDown = (e: React.PointerEvent, type: GateType) => {
     if (e.button === 2) return;
@@ -91,13 +90,73 @@ export function ComponentPalette({
     }
   };
 
-  const tabs: { id: PaletteCategory; label: string }[] = [
-    { id: 'all', label: 'すべて' },
-    { id: 'io', label: '入出力' },
-    { id: 'basic', label: '基本ゲート' },
-    { id: 'advanced', label: '応用・IC' },
-    { id: 'custom', label: `マイIC (${customLibrary.length})` },
+  const tabs: { id: PaletteTabCategory; label: string; mobileLabel: string }[] = [
+    { id: 'starter', label: '基本セット', mobileLabel: '基本' },
+    { id: 'io', label: '入出力部品', mobileLabel: '入出力' },
+    { id: 'basic', label: '基本ゲート', mobileLabel: 'ゲート' },
+    { id: 'advanced', label: '高度な回路', mobileLabel: '高度' },
+    {
+      id: 'custom',
+      label: `マイIC (${customLibrary.length})`,
+      mobileLabel: customLibrary.length > 0 ? `IC(${customLibrary.length})` : 'マイIC',
+    },
+    { id: 'all', label: 'すべて', mobileLabel: 'すべて' },
   ];
+
+  const hoveredDef = hoveredGate ? GATE_DEFINITIONS[hoveredGate] : null;
+  const defaultTabHint =
+    category === 'advanced'
+      ? 'カウンタ・メモリ・多ビット加算器など発展回路向けの部品'
+      : category === 'custom'
+        ? '複数部品を「1ブロック化」して保存すると再利用できます'
+        : 'タップまたはドラッグで配置';
+
+  const renderGateButton = (type: GateType) => {
+    const def = GATE_DEFINITIONS[type];
+    const isIo = def.category === 'io';
+
+    return (
+      <button
+        key={type}
+        type="button"
+        draggable
+        data-testid={`palette-${type}`}
+        aria-label={`${def.japaneseName}を追加（${def.shortHint}）`}
+        onClick={() => onAddGate(type)}
+        onMouseEnter={() => setHoveredGate(type)}
+        onMouseLeave={() => setHoveredGate((prev) => (prev === type ? null : prev))}
+        onFocus={() => setHoveredGate(type)}
+        onBlur={() => setHoveredGate((prev) => (prev === type ? null : prev))}
+        onDragStart={(e) => {
+          e.dataTransfer.setData('application/logigrid-gate', type);
+          e.dataTransfer.effectAllowed = 'copy';
+          onDragStartGate(type);
+        }}
+        onDragEnd={() => onDragStartGate(null)}
+        onPointerDown={(e) => handleItemPointerDown(e, type)}
+        onPointerMove={handleItemPointerMove}
+        onPointerUp={handleItemPointerUpOrCancel}
+        onPointerCancel={handleItemPointerUpOrCancel}
+        className="group relative flex flex-col items-center justify-center shrink-0 min-w-[78px] sm:min-w-[84px] h-[64px] px-2 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-colors cursor-grab active:cursor-grabbing"
+      >
+        <GateSymbol
+          type={type}
+          width={32}
+          height={19}
+          className="w-[32px] h-[19px]"
+          strokeColor={
+            isIo ? paletteTokens.signalHigh : paletteTokens.gateSymbolIdle
+          }
+        />
+        <span className="text-[11px] font-semibold font-mono-tabular text-[var(--text-primary)] leading-none mt-1.5 whitespace-nowrap">
+          {def.label}
+        </span>
+        <span className="text-[9.5px] text-[var(--text-muted)] group-hover:text-[var(--text-secondary)] leading-none mt-1 whitespace-nowrap">
+          {def.shortHint}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <>
@@ -105,9 +164,12 @@ export function ComponentPalette({
         aria-label="論理ゲートパレット"
         className="shrink-0 z-30 bg-[var(--surface-panel)] border-t border-[var(--border-subtle)] px-2 sm:px-4 pt-1.5 pb-2"
       >
-        {/* Flat underline category tabs */}
-        <div className="flex items-center justify-between gap-2 mb-1.5 border-b border-[var(--border-divider)]">
-          <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
+        {/* Flat underline category tabs + live contextual description */}
+        <div className="flex items-center justify-between gap-3 mb-1.5 border-b border-[var(--border-divider)]">
+          <div
+            data-testid="palette-tabs-strip"
+            className="grid grid-cols-6 w-full sm:flex sm:w-auto sm:items-center sm:gap-0.5 shrink-0"
+          >
             {tabs.map((tab) => {
               const active = category === tab.id;
               return (
@@ -115,94 +177,118 @@ export function ComponentPalette({
                   key={tab.id}
                   type="button"
                   data-testid={`palette-tab-${tab.id}`}
-                  onClick={() => setCategory(tab.id)}
-                  className={`h-7 px-2.5 text-[11px] font-medium border-b-2 -mb-px transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  aria-label={tab.label}
+                  onClick={() => {
+                    setCategory(tab.id);
+                    setHoveredGate(null);
+                  }}
+                  className={`h-8 sm:h-7 px-0.5 sm:px-2.5 text-[11px] font-medium border-b-2 -mb-px transition-colors whitespace-nowrap flex items-center justify-center shrink-0 cursor-pointer ${
                     active
                       ? 'border-[var(--text-primary)] text-[var(--text-primary)]'
                       : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  {tab.label}
+                  <span className="sm:hidden">{tab.mobileLabel}</span>
+                  <span className="hidden sm:inline">{tab.label}</span>
                 </button>
               );
             })}
           </div>
-          <span className="hidden md:inline text-[11px] text-[var(--text-muted)] whitespace-nowrap pb-1">
-            タップまたはドラッグで配置
-          </span>
+
+          {/* Inline calm learning guide — updates live on hover without layout shift */}
+          <div
+            data-testid="palette-guide-bar"
+            className="hidden md:flex items-center gap-2 min-w-0 pb-1 text-[11px] text-[var(--text-muted)]"
+          >
+            {hoveredDef ? (
+              <p className="truncate">
+                <span className="font-semibold text-[var(--text-primary)] mr-1.5">
+                  {hoveredDef.japaneseName}
+                </span>
+                <span className="text-[var(--text-secondary)]">
+                  {hoveredDef.description}
+                </span>
+              </p>
+            ) : (
+              <span className="truncate">{defaultTabHint}</span>
+            )}
+          </div>
         </div>
 
-        {/* Standard & Advanced Gates */}
+        {/* Standard, Starter & Advanced Gates */}
         {category !== 'custom' && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {visibleGates.map((type) => {
-              const def = GATE_DEFINITIONS[type];
-              const isIo = def.category === 'io';
+            {visibleGates.map((type, idx) => {
+              const prevType = idx > 0 ? visibleGates[idx - 1] : null;
+              const showGroupDivider =
+                (category === 'starter' || category === 'all') &&
+                prevType !== null &&
+                GATE_DEFINITIONS[prevType].category !==
+                  GATE_DEFINITIONS[type].category;
 
               return (
-                <button
-                  key={type}
-                  type="button"
-                  draggable
-                  data-testid={`palette-${type}`}
-                  aria-label={`${def.japaneseName}を追加`}
-                  onClick={() => onAddGate(type)}
-                  onDragStart={(e) => {
-                    e.dataTransfer.setData('application/logigrid-gate', type);
-                    e.dataTransfer.effectAllowed = 'copy';
-                    onDragStartGate(type);
-                  }}
-                  onDragEnd={() => onDragStartGate(null)}
-                  onPointerDown={(e) => handleItemPointerDown(e, type)}
-                  onPointerMove={handleItemPointerMove}
-                  onPointerUp={handleItemPointerUpOrCancel}
-                  onPointerCancel={handleItemPointerUpOrCancel}
-                  className="group relative flex flex-col items-center justify-center shrink-0 min-w-[66px] sm:min-w-[74px] h-[54px] px-2 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-colors cursor-grab active:cursor-grabbing"
-                >
-                  <GateSymbol
-                    type={type}
-                    width={34}
-                    height={21}
-                    className="w-[34px] h-[21px]"
-                    strokeColor={
-                      isIo
-                        ? paletteTokens.signalHigh
-                        : paletteTokens.gateSymbolIdle
-                    }
-                  />
-                  <span className="text-[10px] font-medium font-mono-tabular text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] leading-none mt-1.5 whitespace-nowrap">
-                    {def.label}
-                  </span>
-                </button>
+                <React.Fragment key={type}>
+                  {showGroupDivider && (
+                    <div
+                      className="w-px h-9 bg-[var(--border-subtle)] mx-1 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                  {renderGateButton(type)}
+                </React.Fragment>
               );
             })}
+
+            {/* Gentle progressive-disclosure bridge from Starter kit to Advanced circuits */}
+            {category === 'starter' && (
+              <>
+                <div
+                  className="w-px h-9 bg-[var(--border-subtle)] mx-1 shrink-0"
+                  aria-hidden="true"
+                />
+                <button
+                  type="button"
+                  data-testid="palette-open-advanced"
+                  onClick={() => setCategory('advanced')}
+                  className="group flex flex-col items-center justify-center shrink-0 min-w-[84px] h-[64px] px-2.5 rounded-lg border border-dashed border-[var(--border-strong)] bg-transparent hover:bg-[var(--surface-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold whitespace-nowrap">
+                    <span>高度な回路</span>
+                    <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:translate-x-0.5 transition-transform" />
+                  </span>
+                  <span className="text-[9.5px] text-[var(--text-muted)] leading-none mt-1.5 whitespace-nowrap">
+                    CLOCK・D-FF等
+                  </span>
+                </button>
+              </>
+            )}
           </div>
         )}
 
         {/* Saved Reusable Custom IC Library */}
         {category === 'custom' && (
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 min-h-[54px]">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 min-h-[64px]">
             {customLibrary.length === 0 ? (
               <div className="text-xs text-[var(--text-muted)] px-2 py-2">
-                複数の部品を「1ブロック化」→「マイICライブラリに保存」するとここに並びます。
+                複数の部品を選んで「1ブロック化」→「マイICライブラリに保存」すると、自分だけのオリジナルICをここから配置できます。
               </div>
             ) : (
               customLibrary.map((item) => (
                 <div
                   key={item.id}
                   data-testid={`custom-lib-${item.id}`}
-                  className="shrink-0 flex items-center gap-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] pl-2.5 pr-1 h-[54px] transition-colors"
+                  className="shrink-0 flex items-center gap-1 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] pl-2.5 pr-1 h-[64px] transition-colors"
                 >
                   <button
                     type="button"
                     onClick={() => onAddCustomBlock(item)}
-                    className="flex flex-col items-start justify-center text-left min-w-[92px] max-w-[144px] h-full cursor-pointer"
+                    className="flex flex-col items-start justify-center text-left min-w-[96px] max-w-[152px] h-full cursor-pointer"
                     title={`${item.title} をキャンバスに配置`}
                   >
                     <span className="text-xs font-semibold text-[var(--text-primary)] truncate w-full">
                       {item.title}
                     </span>
-                    <span className="text-[10px] font-mono-tabular text-[var(--text-muted)] mt-0.5">
+                    <span className="text-[10px] font-mono-tabular text-[var(--text-muted)] mt-1">
                       IN:{item.block.inputs.length} · OUT:{item.block.outputs.length} ·{' '}
                       {item.block.nodes.length}部品
                     </span>
@@ -237,9 +323,14 @@ export function ComponentPalette({
             height={22}
             strokeColor={paletteTokens.textPrimary}
           />
-          <span className="text-xs font-semibold font-mono-tabular text-[var(--text-primary)]">
-            {GATE_DEFINITIONS[ghost.type].label}
-          </span>
+          <div className="flex flex-col">
+            <span className="text-xs font-semibold font-mono-tabular text-[var(--text-primary)] leading-tight">
+              {GATE_DEFINITIONS[ghost.type].label}
+            </span>
+            <span className="text-[10px] text-[var(--text-muted)] leading-tight">
+              {GATE_DEFINITIONS[ghost.type].shortHint}
+            </span>
+          </div>
         </div>
       )}
     </>

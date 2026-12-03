@@ -9,7 +9,6 @@ export const GRID_SIZE = 20;
 
 export const GATE_ORDER: GateType[] = [
   'INPUT',
-  'CLOCK',
   'OUTPUT',
   'HEX7SEG',
   'AND',
@@ -19,6 +18,7 @@ export const GATE_ORDER: GateType[] = [
   'NOR',
   'XOR',
   'XNOR',
+  'CLOCK',
   'DFF',
   'MUX2',
   'ADDER',
@@ -32,7 +32,7 @@ export const GATE_DEFINITIONS: Record<
     type: 'INPUT',
     label: 'INPUT',
     japaneseName: '入力スイッチ',
-    shortHint: 'タップで0/1',
+    shortHint: '0/1を切替',
     category: 'io',
     description: 'タップして信号 0（OFF）と 1（ON）を切り替える入力スイッチです。',
     width: 120,
@@ -43,9 +43,9 @@ export const GATE_DEFINITIONS: Record<
     type: 'CLOCK',
     label: 'CLOCK',
     japaneseName: 'クロック発信器',
-    shortHint: '周期パルス',
-    category: 'io',
-    description: '一定周期またはステップ操作で 0 と 1 を交互に出力する同期クロック源です。順序回路の基準信号に使います。',
+    shortHint: '自動で0/1',
+    category: 'advanced',
+    description: '一定間隔で 0 と 1 を交互に出力する信号源です。カウンタなどの順序回路に使います。',
     width: 120,
     height: 80,
     ports: [{ id: 'out0', direction: 'out', label: 'CLK', dx: 120, dy: 40 }],
@@ -126,7 +126,7 @@ export const GATE_DEFINITIONS: Record<
     label: 'NAND',
     japaneseName: '否定論理積 (NAND)',
     shortHint: '両方1で0',
-    category: 'derived',
+    category: 'basic',
     description: 'AND の出力を反転します。両方 1 のときだけ 0 になります。',
     width: 120,
     height: 80,
@@ -141,7 +141,7 @@ export const GATE_DEFINITIONS: Record<
     label: 'NOR',
     japaneseName: '否定論理和 (NOR)',
     shortHint: '両方0で1',
-    category: 'derived',
+    category: 'basic',
     description: 'OR の出力を反転します。両方 0 のときだけ 1 になります。',
     width: 120,
     height: 80,
@@ -156,7 +156,7 @@ export const GATE_DEFINITIONS: Record<
     label: 'XOR',
     japaneseName: '排他的論理和 (XOR)',
     shortHint: '異なるとき1',
-    category: 'derived',
+    category: 'basic',
     description: '2つの入力が異なる（0と1）ときだけ 1 を出力します。',
     width: 120,
     height: 80,
@@ -171,7 +171,7 @@ export const GATE_DEFINITIONS: Record<
     label: 'XNOR',
     japaneseName: '一致回路 (XNOR)',
     shortHint: '同じとき1',
-    category: 'derived',
+    category: 'basic',
     description: '2つの入力が同じ（両方0または両方1）とき 1 を出力します。',
     width: 120,
     height: 80,
@@ -185,9 +185,9 @@ export const GATE_DEFINITIONS: Record<
     type: 'DFF',
     label: 'D-FF',
     japaneseName: 'Dフリップフロップ',
-    shortHint: '1bit記憶レジスタ',
+    shortHint: '1bit記憶',
     category: 'advanced',
-    description: 'CLK の立ち上がり（0→1）で入力 D の値を記憶し、Q と反転出力 Q̄ を保持します。RST=1 で即座に 0 に初期化します。',
+    description: 'CLK が 0→1 に変わる瞬間の入力 D を記憶し続けます。メモリやカウンタの基本部品です。',
     width: 140,
     height: 100,
     ports: [
@@ -201,10 +201,10 @@ export const GATE_DEFINITIONS: Record<
   MUX2: {
     type: 'MUX2',
     label: 'MUX 2:1',
-    japaneseName: '2:1 マルチプレクサ',
-    shortHint: 'SでA/Bを選択',
+    japaneseName: '2:1 セレクタ (MUX)',
+    shortHint: '入力を切替',
     category: 'advanced',
-    description: '選択信号 S が 0 のときは入力 A、S が 1 のときは入力 B を出力 Y に切り替えて流します。',
+    description: '選択信号 S が 0 なら A、1 なら B を出力 Y に切り替えます。データ経路の選択に使います。',
     width: 140,
     height: 100,
     ports: [
@@ -218,9 +218,9 @@ export const GATE_DEFINITIONS: Record<
     type: 'ADDER',
     label: 'FULL ADD',
     japaneseName: '1bit 全加算器',
-    shortHint: 'A+B+Cin計算',
+    shortHint: '1bit足し算',
     category: 'advanced',
-    description: 'A・B と下位からの桁上がり Cin を足し算し、和（S）と上位への桁上がり（Cout）を出力します。複数つなぐと多ビット加算器になります。',
+    description: 'A・B と桁上がり Cin を足し、和 (S) と次の桁上がり (Cout) を出力します。つなぐと多ビット加算器になります。',
     width: 140,
     height: 100,
     ports: [
@@ -243,6 +243,40 @@ export const GATE_DEFINITIONS: Record<
     ports: [],
   },
 };
+
+export type PaletteTabCategory =
+  | 'starter'
+  | 'io'
+  | 'basic'
+  | 'advanced'
+  | 'custom'
+  | 'all';
+
+/**
+ * Returns the ordered gates displayed for each component palette tab.
+ * `starter` (default) presents the approachable high-school core kit (I/O + Basic gates)
+ * without overwhelming beginners with sequential/IC components, while `advanced`, `custom`,
+ * and `all` unlock deeper digital-circuit building blocks on demand.
+ */
+export function getGatesForPaletteTab(tab: PaletteTabCategory): GateType[] {
+  if (tab === 'all') return GATE_ORDER;
+  if (tab === 'starter') {
+    return GATE_ORDER.filter((type) => {
+      const cat = GATE_DEFINITIONS[type].category;
+      return cat === 'io' || cat === 'basic';
+    });
+  }
+  if (tab === 'io') {
+    return GATE_ORDER.filter((type) => GATE_DEFINITIONS[type].category === 'io');
+  }
+  if (tab === 'basic') {
+    return GATE_ORDER.filter((type) => GATE_DEFINITIONS[type].category === 'basic');
+  }
+  if (tab === 'advanced') {
+    return GATE_ORDER.filter((type) => GATE_DEFINITIONS[type].category === 'advanced');
+  }
+  return [];
+}
 
 export function getNodeDefinition(
   node: CircuitNode,

@@ -15,7 +15,7 @@ export type GateType =
   | 'ADDER'
   | 'CUSTOM';
 
-export type GateCategory = 'io' | 'basic' | 'derived' | 'advanced';
+export type GateCategory = 'io' | 'basic' | 'advanced';
 
 export type WireStyle = 'bezier' | 'straight';
 

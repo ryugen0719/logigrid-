@@ -288,6 +288,12 @@ export default function App() {
     actionLabel?: string;
     onAction?: () => void;
   } | null>(null);
+  const [recentlyDuplicatedId, setRecentlyDuplicatedId] = useState<string | null>(null);
+  const [homeSaveNotice, setHomeSaveNotice] = useState<{
+    circuitName: string;
+    syncedCloud: boolean;
+    savedAt: number;
+  } | null>(null);
 
   const prevSimValuesRef = useRef<Record<string, 0 | 1>>({});
   const prevSeqStateRef = useRef<SequentialStateMap>({});
@@ -295,6 +301,8 @@ export default function App() {
   clockLevelRef.current = clockLevel;
 
   const toastTimerRef = useRef<number | null>(null);
+  const duplicateAnimTimerRef = useRef<number | null>(null);
+  const homeSaveNoticeTimerRef = useRef<number | null>(null);
   const autosaveTimerRef = useRef<number | null>(null);
   const cloudSyncTimerRef = useRef<number | null>(null);
   const isDirtyRef = useRef(false);
@@ -345,6 +353,18 @@ export default function App() {
     },
     [],
   );
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (duplicateAnimTimerRef.current !== null) {
+        window.clearTimeout(duplicateAnimTimerRef.current);
+      }
+      if (homeSaveNoticeTimerRef.current !== null) {
+        window.clearTimeout(homeSaveNoticeTimerRef.current);
+      }
+    };
+  }, []);
 
   // Auto-clock oscillator when sequential clock is running
   useEffect(() => {
@@ -2047,6 +2067,7 @@ export default function App() {
     setCircuits(nextList);
     switchToCircuit(newDoc);
     setActiveView('editor');
+    setHomeSaveNotice(null);
     persistWorkspace(nextList, trashRef.current, snapshotsRef.current, newDoc.id);
     if (cloudUserRef.current) void pushCircuitToCloud(newDoc);
   };
@@ -2054,6 +2075,7 @@ export default function App() {
   const handleOpenCircuitFromHome = (id: string) => {
     const found = circuitsRef.current.find((c) => c.id === id);
     if (!found) return;
+    setHomeSaveNotice(null);
     if (found.id !== activeIdRef.current) {
       switchToCircuit(found);
       persistWorkspace(
@@ -2070,11 +2092,24 @@ export default function App() {
   };
 
   const handleGoHome = () => {
+    const savedName = activeDoc?.name ?? '無題の回路';
     flushActiveCircuit({ immediateCloud: true });
     setClockRunning(false);
     setPendingConnection(null);
     setContextMenuTarget(null);
     setActiveView('home');
+    setHomeSaveNotice({
+      circuitName: savedName,
+      syncedCloud: Boolean(cloudUserRef.current),
+      savedAt: Date.now(),
+    });
+    if (homeSaveNoticeTimerRef.current !== null) {
+      window.clearTimeout(homeSaveNoticeTimerRef.current);
+    }
+    homeSaveNoticeTimerRef.current = window.setTimeout(() => {
+      setHomeSaveNotice(null);
+      homeSaveNoticeTimerRef.current = null;
+    }, 3400);
   };
 
   const handleSaveAsNew = (name: string) => {
@@ -2163,6 +2198,14 @@ export default function App() {
     const nextList = [copyDoc, ...latestList];
     circuitsRef.current = nextList;
     setCircuits(nextList);
+    setRecentlyDuplicatedId(copyDoc.id);
+    if (duplicateAnimTimerRef.current !== null) {
+      window.clearTimeout(duplicateAnimTimerRef.current);
+    }
+    duplicateAnimTimerRef.current = window.setTimeout(() => {
+      setRecentlyDuplicatedId(null);
+      duplicateAnimTimerRef.current = null;
+    }, 900);
     const res = persistWorkspace(
       nextList,
       trashRef.current,
@@ -2529,6 +2572,15 @@ export default function App() {
           cloudUser={cloudUser}
           cloudSyncStatus={cloudSyncStatus}
           theme={settings.theme}
+          recentlyDuplicatedId={recentlyDuplicatedId}
+          saveNotice={homeSaveNotice}
+          onDismissSaveNotice={() => {
+            if (homeSaveNoticeTimerRef.current !== null) {
+              window.clearTimeout(homeSaveNoticeTimerRef.current);
+              homeSaveNoticeTimerRef.current = null;
+            }
+            setHomeSaveNotice(null);
+          }}
           onToggleTheme={() =>
             setSettings((prev) => ({
               ...prev,
@@ -2816,6 +2868,7 @@ export default function App() {
       {/* Subtle non-intrusive feedback toast (visible on both Home & Editor) */}
       {toastState && (
         <div
+          data-home-interactive="true"
           role="status"
           aria-live="polite"
           className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-lg surface-floating border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-3 whitespace-nowrap"
@@ -2850,6 +2903,7 @@ export default function App() {
         activeCircuitName={activeDoc?.name ?? '無題の回路'}
         openedAtMap={openedAtMap}
         mainCircuitId={mainCircuitId}
+        recentlyDuplicatedId={recentlyDuplicatedId}
         theme={settings.theme}
         onClose={() => setIsCircuitsOpen(false)}
         onOpenAccount={() => {

@@ -37,6 +37,7 @@ import {
 import { CANVAS_THEMES } from '../utils/theme';
 import { CircuitMinimap } from './CircuitMinimap';
 import { CircuitNodeView } from './CircuitNodeView';
+import { InfiniteGridCanvas } from './InfiniteGridCanvas';
 
 export type InteractionMode = 'pan' | 'select';
 
@@ -1105,31 +1106,17 @@ export function CircuitCanvas({
   const palette = CANVAS_THEMES[theme];
   const tip = palette.tooltip;
 
-  const minorStep = GRID_SIZE * viewport.zoom;
-  const majorStep = GRID_SIZE * 5 * viewport.zoom;
-  const showMinorDots = minorStep >= 7;
-  const dotRadius = Math.max(0.75, Math.min(1.35, 0.95 * viewport.zoom));
-  const gridBgStyle: React.CSSProperties = {
-    backgroundColor: palette.canvasBg,
-    backgroundImage: showMinorDots
-      ? `radial-gradient(circle, ${palette.gridDot} ${dotRadius}px, transparent ${dotRadius}px), linear-gradient(to right, ${palette.gridMajor} 1px, transparent 1px), linear-gradient(to bottom, ${palette.gridMajor} 1px, transparent 1px)`
-      : `linear-gradient(to right, ${palette.gridMajor} 1px, transparent 1px), linear-gradient(to bottom, ${palette.gridMajor} 1px, transparent 1px)`,
-    backgroundSize: showMinorDots
-      ? `${minorStep}px ${minorStep}px, ${majorStep}px ${majorStep}px, ${majorStep}px ${majorStep}px`
-      : `${majorStep}px ${majorStep}px, ${majorStep}px ${majorStep}px`,
-    backgroundPosition: `${viewport.x}px ${viewport.y}px`,
-  };
-
   return (
     <div
       data-testid="workspace-grid-infinite"
       className="relative flex-1 w-full h-full overflow-hidden"
-      style={gridBgStyle}
+      style={{ backgroundColor: palette.canvasBg }}
     >
+      <InfiniteGridCanvas viewport={viewport} theme={theme} />
       <svg
         ref={svgRef}
         data-testid="circuit-canvas"
-        className="w-full h-full block touch-none"
+        className="relative w-full h-full block touch-none"
         onPointerDown={handleBackgroundPointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUpOrCancel}

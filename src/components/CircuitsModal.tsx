@@ -25,6 +25,7 @@ import type {
 } from '../types/circuit';
 import { sortCircuitsByRecency } from '../utils/storage';
 import { CircuitThumbnail } from './CircuitThumbnail';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 interface CircuitsModalProps {
   isOpen: boolean;
@@ -38,6 +39,7 @@ interface CircuitsModalProps {
   activeCircuitName: string;
   openedAtMap: Record<string, number>;
   mainCircuitId: string | null;
+  recentlyDuplicatedId?: string | null;
   theme: ThemeMode;
   onClose: () => void;
   onOpenAccount: () => void;
@@ -82,6 +84,7 @@ export function CircuitsModal({
   activeCircuitName,
   openedAtMap,
   mainCircuitId,
+  recentlyDuplicatedId,
   theme,
   onClose,
   onSetMainCircuit,
@@ -109,19 +112,63 @@ export function CircuitsModal({
     type: 'ok' | 'error';
     text: string;
   } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{
+    type: 'trash' | 'purge';
+    id: string;
+    name: string;
+  } | null>(null);
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
+  const deleteTimersRef = useRef<Map<string, number>>(new Map());
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const timers = deleteTimersRef.current;
+    return () => {
+      for (const timerId of timers.values()) {
+        window.clearTimeout(timerId);
+      }
+      timers.clear();
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (pendingDelete) return;
         e.preventDefault();
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, pendingDelete]);
+
+  const handleConfirmDelete = () => {
+    if (!pendingDelete) return;
+    const target = pendingDelete;
+    setPendingDelete(null);
+    setDeletingIds((prev) => {
+      const next = new Set(prev);
+      next.add(target.id);
+      return next;
+    });
+    const timerId = window.setTimeout(() => {
+      deleteTimersRef.current.delete(target.id);
+      if (target.type === 'trash') {
+        onDeleteCircuit(target.id);
+      } else {
+        onPurgeFromTrash(target.id);
+      }
+      setDeletingIds((prev) => {
+        if (!prev.has(target.id)) return prev;
+        const next = new Set(prev);
+        next.delete(target.id);
+        return next;
+      });
+    }, 230);
+    deleteTimersRef.current.set(target.id, timerId);
+  };
 
   const sortedAll = useMemo(
     () => sortCircuitsByRecency(circuits, activeCircuitId, openedAtMap),
@@ -343,6 +390,8 @@ export function CircuitsModal({
                   const isActive = doc.id === activeCircuitId;
                   const isMain = doc.id === mainCircuitId;
                   const isSample = isSampleCircuit(doc.id);
+                  const isDuplicated = doc.id === recentlyDuplicatedId;
+                  const isDeleting = deletingIds.has(doc.id);
                   const canDelete = circuits.length > 1;
 
                   return (
@@ -350,6 +399,7 @@ export function CircuitsModal({
                       key={doc.id}
                       data-testid={`circuit-row-${doc.id}`}
                       onClick={() => {
+                        if (isDeleting) return;
                         onLoadCircuit(doc.id);
                         onClose();
                       }}
@@ -357,6 +407,8 @@ export function CircuitsModal({
                         isActive
                           ? 'bg-[var(--surface-elevated)]'
                           : 'hover:bg-[var(--surface-hover)]'
+                      } ${isDuplicated ? 'animate-card-duplicate' : ''} ${
+                        isDeleting ? 'animate-card-delete' : ''
                       }`}
                     >
                       {/* Clean miniature preview */}
@@ -422,7 +474,13 @@ export function CircuitsModal({
                         {canDelete && (
                           <button
                             type="button"
-                            onClick={() => onDeleteCircuit(doc.id)}
+                            onClick={() =>
+                              setPendingDelete({
+                                type: 'trash',
+                                id: doc.id,
+                                name: doc.name,
+                              })
+                            }
                             aria-label="ゴミ箱へ移動"
                             title="ゴミ箱へ移動"
                             className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--danger-text)] hover:bg-[var(--danger-bg)] transition-colors cursor-pointer"
@@ -589,43 +647,72 @@ export function CircuitsModal({
                 </p>
               ) : (
                 <div className="divide-y divide-[var(--border-divider)] border border-[var(--border-subtle)] rounded-lg overflow-hidden">
-                  {trash.map((item) => (
-                    <div
-                      key={item.circuit.id}
-                      className="px-3 py-2 flex items-center justify-between gap-2 bg-[var(--surface-subtle)]"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-medium text-[var(--text-primary)] truncate">
-                          {item.circuit.name}
+                  {trash.map((item) => {
+                    const isDeleting = deletingIds.has(item.circuit.id);
+                    return (
+                      <div
+                        key={item.circuit.id}
+                        className={`px-3 py-2 flex items-center justify-between gap-2 bg-[var(--surface-subtle)] ${
+                          isDeleting ? 'animate-card-delete' : ''
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-[var(--text-primary)] truncate">
+                            {item.circuit.name}
+                          </div>
+                          <div className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                            削除: {formatDate(item.deletedAt)}
+                          </div>
                         </div>
-                        <div className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
-                          削除: {formatDate(item.deletedAt)}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onRestoreFromTrash(item.circuit.id)}
+                            className="h-7 px-2.5 rounded-md bg-[var(--surface-panel)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer"
+                          >
+                            復元
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPendingDelete({
+                                type: 'purge',
+                                id: item.circuit.id,
+                                name: item.circuit.name,
+                              })
+                            }
+                            className="h-7 px-2 rounded-md text-[11px] font-medium text-[var(--danger-text)] hover:bg-[var(--danger-bg)] cursor-pointer"
+                          >
+                            完全削除
+                          </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onRestoreFromTrash(item.circuit.id)}
-                          className="h-7 px-2.5 rounded-md bg-[var(--surface-panel)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer"
-                        >
-                          復元
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onPurgeFromTrash(item.circuit.id)}
-                          className="h-7 px-2 rounded-md text-[11px] font-medium text-[var(--danger-text)] hover:bg-[var(--danger-bg)] cursor-pointer"
-                        >
-                          完全削除
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
           </div>
         )}
       </div>
+
+      <ConfirmDeleteModal
+        isOpen={pendingDelete !== null}
+        circuitName={pendingDelete?.name ?? ''}
+        title={
+          pendingDelete?.type === 'purge'
+            ? 'この回路を完全に削除しますか？'
+            : 'この回路を削除しますか？'
+        }
+        description={
+          pendingDelete?.type === 'purge'
+            ? '完全に削除すると、この回路は元に戻せなくなります。'
+            : '削除した回路はゴミ箱へ移動され、管理画面のゴミ箱からいつでも復元できます。'
+        }
+        confirmLabel={pendingDelete?.type === 'purge' ? '完全に削除' : '削除する'}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
   );
 }
