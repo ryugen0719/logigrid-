@@ -24,6 +24,8 @@ export interface ChallengeDefinition {
   level: ChallengeLevel;
   order: number;
   title: string;
+  /** Short computer-science / digital-logic concept label (e.g. 'ド・モルガンの法則') */
+  concept: string;
   summary: string;
   mission: string;
   inputs: ChallengePinSpec[];
@@ -39,6 +41,8 @@ export interface ChallengeDefinition {
   goodGates: number;
   /** Two-stage progressive hints: [Hint 1: concept nudge, Hint 2: concrete recipe] */
   hints: [string, string];
+  /** Concise educational explanation unlocked after clearing the challenge */
+  explanation: string;
 }
 
 export type ChallengeStatus = 'untouched' | 'in_progress' | 'cleared';

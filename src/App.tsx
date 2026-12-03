@@ -308,15 +308,12 @@ function createInitialWorkspace(): BootstrapData {
 }
 
 /**
- * On smartphone viewports (< 768px), keep the floating inspector dismissed when
- * selecting or placing a gate so it never obstructs the canvas. Users can still
- * open it explicitly via the toolbar "編集" button or context menu.
+ * Keep the floating inspector dismissed by default when selecting or placing a gate
+ * so the canvas stays clean and unobstructed. Users can open it on demand via the
+ * toolbar "編集" button or right-click context menu.
  */
-function shouldAutoDismissInspector(nodeType?: GateType): boolean {
-  if (typeof window !== 'undefined' && window.innerWidth < 768) {
-    return true;
-  }
-  return nodeType === 'INPUT' || nodeType === 'REROUTE';
+function shouldAutoDismissInspector(_nodeType?: GateType): boolean {
+  return true;
 }
 
 export default function App() {
@@ -465,7 +462,7 @@ export default function App() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
-  const [inspectorDismissed, setInspectorDismissed] = useState(false);
+  const [inspectorDismissed, setInspectorDismissed] = useState(true);
   const [toastState, setToastState] = useState<{
     id: number;
     title: string;
@@ -3856,15 +3853,10 @@ export default function App() {
               selectedSingleNodeType={selectedSingleNode?.type ?? null}
               isSingleCustomSelected={selectedSingleNode?.type === 'CUSTOM'}
               canEditSelectedNode={selectedSingleNode !== null}
-              isInspectorOpen={singleSelectedNode !== null}
+              isInspectorOpen={singleSelectedNode !== null || selectedGroup !== null}
               hasClipboard={clipboard !== null && clipboard.nodes.length > 0}
               theme={settings.theme}
               onToggleInspector={() => setInspectorDismissed((prev) => !prev)}
-              onReplaceSelectedGate={(nextType) => {
-                if (selectedSingleNode) {
-                  handleReplaceGate(selectedSingleNode.id, nextType);
-                }
-              }}
               onCopy={() => handleCopySelection()}
               onPaste={() => handlePaste()}
               onDuplicate={() => handleDuplicateSelection()}

@@ -24,16 +24,26 @@ function w(
   return { id, fromNodeId, fromPortId, toNodeId, toPortId };
 }
 
-test('all 12 challenges have unique Firestore-safe IDs, slugs, and 20px-aligned fixed pins', () => {
-  assert.equal(CHALLENGES.length, 12);
+test('all 24 challenges (6 per level) have unique Firestore-safe IDs, slugs, metadata, and 20px-aligned fixed pins', () => {
+  assert.equal(CHALLENGES.length, 24);
   const ids = new Set<string>();
   const slugs = new Set<string>();
-  for (const ch of CHALLENGES) {
+  const levelCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+
+  CHALLENGES.forEach((ch, idx) => {
+    assert.equal(ch.order, idx + 1, `${ch.id} order should be sequential`);
     assert.match(ch.id, /^[a-zA-Z0-9_-]{1,128}$/);
     assert.ok(!ids.has(ch.id), `duplicate challenge id ${ch.id}`);
     assert.ok(!slugs.has(ch.slug), `duplicate challenge slug ${ch.slug}`);
+    assert.ok(ch.concept.trim().length > 0, `${ch.id} missing concept`);
+    assert.ok(ch.explanation.trim().length >= 20, `${ch.id} missing explanation`);
+    assert.ok(ch.hints[0].trim().length > 0 && ch.hints[1].trim().length > 0);
+    assert.ok(ch.inputs.length >= 1 && ch.inputs.length <= 4);
+    assert.ok(ch.outputs.length >= 1 && ch.outputs.length <= 4);
     ids.add(ch.id);
     slugs.add(ch.slug);
+    levelCounts[ch.level] = (levelCounts[ch.level] ?? 0) + 1;
+
     for (const pin of [...ch.inputs, ...ch.outputs]) {
       assert.equal(pin.x % GRID_SIZE, 0);
       assert.equal(pin.y % GRID_SIZE, 0);
@@ -44,14 +54,17 @@ test('all 12 challenges have unique Firestore-safe IDs, slugs, and 20px-aligned 
       challengeId: ch.id,
       slug: ch.slug,
     });
-  }
+  });
+
+  assert.deepEqual(levelCounts, { 1: 6, 2: 6, 3: 6, 4: 6 });
 });
 
-test('all 12 challenges have verified optimal 3-star reference solutions', () => {
+test('all 24 challenges have verified optimal 3-star reference solutions', () => {
   const solutions: Record<
     string,
     { extraNodes: CircuitNode[]; wires: CircuitWire[] }
   > = {
+    // Lv.1
     ch_lv1_not: {
       extraNodes: [{ id: 'g1', type: 'NOT', x: 300, y: 180 }],
       wires: [w('w1', 'ch_in_a', 'g1', 'in0'), w('w2', 'g1', 'ch_out_y', 'in0')],
@@ -72,12 +85,78 @@ test('all 12 challenges have verified optimal 3-star reference solutions', () =>
         w('w3', 'g1', 'ch_out_y', 'in0'),
       ],
     },
+    ch_lv1_nor_zero: {
+      extraNodes: [{ id: 'g1', type: 'NOR', x: 300, y: 180 }],
+      wires: [
+        w('w1', 'ch_in_a', 'g1', 'in0'),
+        w('w2', 'ch_in_b', 'g1', 'in1'),
+        w('w3', 'g1', 'ch_out_y', 'in0'),
+      ],
+    },
+    ch_lv1_inhibit: {
+      extraNodes: [
+        { id: 'not_b', type: 'NOT', x: 240, y: 260 },
+        { id: 'and1', type: 'AND', x: 420, y: 180 },
+      ],
+      wires: [
+        w('w1', 'ch_in_b', 'not_b', 'in0'),
+        w('w2', 'ch_in_a', 'and1', 'in0'),
+        w('w3', 'not_b', 'and1', 'in1'),
+        w('w4', 'and1', 'ch_out_y', 'in0'),
+      ],
+    },
+    ch_lv1_imply: {
+      extraNodes: [
+        { id: 'not_a', type: 'NOT', x: 240, y: 120 },
+        { id: 'or1', type: 'OR', x: 420, y: 180 },
+      ],
+      wires: [
+        w('w1', 'ch_in_a', 'not_a', 'in0'),
+        w('w2', 'not_a', 'or1', 'in0'),
+        w('w3', 'ch_in_b', 'or1', 'in1'),
+        w('w4', 'or1', 'ch_out_y', 'in0'),
+      ],
+    },
+
+    // Lv.2
     ch_lv2_nand_not: {
       extraNodes: [{ id: 'g1', type: 'NAND', x: 300, y: 180 }],
       wires: [
         w('w1', 'ch_in_a', 'g1', 'in0'),
         w('w2', 'ch_in_a', 'g1', 'in1'),
         w('w3', 'g1', 'ch_out_y', 'in0'),
+      ],
+    },
+    ch_lv2_nand_or: {
+      extraNodes: [
+        { id: 'na', type: 'NAND', x: 260, y: 120 },
+        { id: 'nb', type: 'NAND', x: 260, y: 280 },
+        { id: 'n_out', type: 'NAND', x: 480, y: 200 },
+      ],
+      wires: [
+        w('w1', 'ch_in_a', 'na', 'in0'),
+        w('w2', 'ch_in_a', 'na', 'in1'),
+        w('w3', 'ch_in_b', 'nb', 'in0'),
+        w('w4', 'ch_in_b', 'nb', 'in1'),
+        w('w5', 'na', 'n_out', 'in0'),
+        w('w6', 'nb', 'n_out', 'in1'),
+        w('w7', 'n_out', 'ch_out_y', 'in0'),
+      ],
+    },
+    ch_lv2_nor_and: {
+      extraNodes: [
+        { id: 'na', type: 'NOR', x: 260, y: 120 },
+        { id: 'nb', type: 'NOR', x: 260, y: 280 },
+        { id: 'n_out', type: 'NOR', x: 480, y: 200 },
+      ],
+      wires: [
+        w('w1', 'ch_in_a', 'na', 'in0'),
+        w('w2', 'ch_in_a', 'na', 'in1'),
+        w('w3', 'ch_in_b', 'nb', 'in0'),
+        w('w4', 'ch_in_b', 'nb', 'in1'),
+        w('w5', 'na', 'n_out', 'in0'),
+        w('w6', 'nb', 'n_out', 'in1'),
+        w('w7', 'n_out', 'ch_out_y', 'in0'),
       ],
     },
     ch_lv2_xor_basic: {
@@ -110,6 +189,28 @@ test('all 12 challenges have verified optimal 3-star reference solutions', () =>
         w('w4', 'not1', 'ch_out_y', 'in0'),
       ],
     },
+    ch_lv2_and3_all: {
+      extraNodes: [
+        { id: 'and_ab', type: 'AND', x: 280, y: 100 },
+        { id: 'and_all', type: 'AND', x: 480, y: 120 },
+        { id: 'or_ab', type: 'OR', x: 280, y: 260 },
+        { id: 'nor_zero', type: 'NOR', x: 480, y: 280 },
+      ],
+      wires: [
+        w('w1', 'ch_in_a', 'and_ab', 'in0'),
+        w('w2', 'ch_in_b', 'and_ab', 'in1'),
+        w('w3', 'and_ab', 'and_all', 'in0'),
+        w('w4', 'ch_in_c', 'and_all', 'in1'),
+        w('w5', 'and_all', 'ch_out_all', 'in0'),
+        w('w6', 'ch_in_a', 'or_ab', 'in0'),
+        w('w7', 'ch_in_b', 'or_ab', 'in1'),
+        w('w8', 'or_ab', 'nor_zero', 'in0'),
+        w('w9', 'ch_in_c', 'nor_zero', 'in1'),
+        w('w10', 'nor_zero', 'ch_out_zero', 'in0'),
+      ],
+    },
+
+    // Lv.3
     ch_lv3_half_adder: {
       extraNodes: [
         { id: 'xor1', type: 'XOR', x: 320, y: 120 },
@@ -122,6 +223,35 @@ test('all 12 challenges have verified optimal 3-star reference solutions', () =>
         w('w4', 'ch_in_b', 'and1', 'in1'),
         w('w5', 'xor1', 'ch_out_s', 'in0'),
         w('w6', 'and1', 'ch_out_c', 'in0'),
+      ],
+    },
+    ch_lv3_half_sub: {
+      extraNodes: [
+        { id: 'xor1', type: 'XOR', x: 320, y: 120 },
+        { id: 'not_a', type: 'NOT', x: 240, y: 240 },
+        { id: 'and1', type: 'AND', x: 420, y: 280 },
+      ],
+      wires: [
+        w('w1', 'ch_in_a', 'xor1', 'in0'),
+        w('w2', 'ch_in_b', 'xor1', 'in1'),
+        w('w3', 'xor1', 'ch_out_d', 'in0'),
+        w('w4', 'ch_in_a', 'not_a', 'in0'),
+        w('w5', 'not_a', 'and1', 'in0'),
+        w('w6', 'ch_in_b', 'and1', 'in1'),
+        w('w7', 'and1', 'ch_out_bout', 'in0'),
+      ],
+    },
+    ch_lv3_parity3: {
+      extraNodes: [
+        { id: 'xor1', type: 'XOR', x: 280, y: 140 },
+        { id: 'xor2', type: 'XOR', x: 460, y: 200 },
+      ],
+      wires: [
+        w('w1', 'ch_in_a', 'xor1', 'in0'),
+        w('w2', 'ch_in_b', 'xor1', 'in1'),
+        w('w3', 'xor1', 'xor2', 'in0'),
+        w('w4', 'ch_in_c', 'xor2', 'in1'),
+        w('w5', 'xor2', 'ch_out_p', 'in0'),
       ],
     },
     ch_lv3_majority3: {
@@ -161,6 +291,24 @@ test('all 12 challenges have verified optimal 3-star reference solutions', () =>
         w('w8', 'or_y', 'ch_out_y', 'in0'),
       ],
     },
+    ch_lv3_demux2: {
+      extraNodes: [
+        { id: 'not_s', type: 'NOT', x: 240, y: 220 },
+        { id: 'and0', type: 'AND', x: 420, y: 120 },
+        { id: 'and1', type: 'AND', x: 420, y: 280 },
+      ],
+      wires: [
+        w('w1', 'ch_in_s', 'not_s', 'in0'),
+        w('w2', 'ch_in_d', 'and0', 'in0'),
+        w('w3', 'not_s', 'and0', 'in1'),
+        w('w4', 'ch_in_d', 'and1', 'in0'),
+        w('w5', 'ch_in_s', 'and1', 'in1'),
+        w('w6', 'and0', 'ch_out_y0', 'in0'),
+        w('w7', 'and1', 'ch_out_y1', 'in0'),
+      ],
+    },
+
+    // Lv.4
     ch_lv4_full_adder: {
       extraNodes: [
         { id: 'xor1', type: 'XOR', x: 260, y: 100 },
@@ -217,6 +365,88 @@ test('all 12 challenges have verified optimal 3-star reference solutions', () =>
         w('w5', 'x1', 'and1', 'in0'),
         w('w6', 'x0', 'and1', 'in1'),
         w('w7', 'and1', 'ch_out_eq', 'in0'),
+      ],
+    },
+    ch_lv4_decoder2to4: {
+      extraNodes: [
+        { id: 'not_a1', type: 'NOT', x: 240, y: 120 },
+        { id: 'not_a0', type: 'NOT', x: 240, y: 280 },
+        { id: 'and0', type: 'AND', x: 480, y: 60 },
+        { id: 'and1', type: 'AND', x: 480, y: 160 },
+        { id: 'and2', type: 'AND', x: 480, y: 260 },
+        { id: 'and3', type: 'AND', x: 480, y: 360 },
+      ],
+      wires: [
+        w('w1', 'ch_in_a1', 'not_a1', 'in0'),
+        w('w2', 'ch_in_a0', 'not_a0', 'in0'),
+        w('w3', 'not_a1', 'and0', 'in0'),
+        w('w4', 'not_a0', 'and0', 'in1'),
+        w('w5', 'not_a1', 'and1', 'in0'),
+        w('w6', 'ch_in_a0', 'and1', 'in1'),
+        w('w7', 'ch_in_a1', 'and2', 'in0'),
+        w('w8', 'not_a0', 'and2', 'in1'),
+        w('w9', 'ch_in_a1', 'and3', 'in0'),
+        w('w10', 'ch_in_a0', 'and3', 'in1'),
+        w('w11', 'and0', 'ch_out_y0', 'in0'),
+        w('w12', 'and1', 'ch_out_y1', 'in0'),
+        w('w13', 'and2', 'ch_out_y2', 'in0'),
+        w('w14', 'and3', 'ch_out_y3', 'in0'),
+      ],
+    },
+    ch_lv4_gt2bit: {
+      extraNodes: [
+        { id: 'not_b1', type: 'NOT', x: 220, y: 260 },
+        { id: 'gt1', type: 'AND', x: 400, y: 100 },
+        { id: 'eq1', type: 'XNOR', x: 400, y: 200 },
+        { id: 'not_b0', type: 'NOT', x: 220, y: 380 },
+        { id: 'gt0', type: 'AND', x: 400, y: 320 },
+        { id: 'low_gt', type: 'AND', x: 560, y: 280 },
+        { id: 'or_gt', type: 'OR', x: 700, y: 220 },
+      ],
+      wires: [
+        w('w1', 'ch_in_b1', 'not_b1', 'in0'),
+        w('w2', 'ch_in_a1', 'gt1', 'in0'),
+        w('w3', 'not_b1', 'gt1', 'in1'),
+        w('w4', 'ch_in_a1', 'eq1', 'in0'),
+        w('w5', 'ch_in_b1', 'eq1', 'in1'),
+        w('w6', 'ch_in_b0', 'not_b0', 'in0'),
+        w('w7', 'ch_in_a0', 'gt0', 'in0'),
+        w('w8', 'not_b0', 'gt0', 'in1'),
+        w('w9', 'eq1', 'low_gt', 'in0'),
+        w('w10', 'gt0', 'low_gt', 'in1'),
+        w('w11', 'gt1', 'or_gt', 'in0'),
+        w('w12', 'low_gt', 'or_gt', 'in1'),
+        w('w13', 'or_gt', 'ch_out_gt', 'in0'),
+      ],
+    },
+    ch_lv4_adder2bit: {
+      extraNodes: [
+        { id: 'xor0', type: 'XOR', x: 280, y: 340 },
+        { id: 'and0', type: 'AND', x: 280, y: 240 },
+        { id: 'xor1', type: 'XOR', x: 280, y: 80 },
+        { id: 'and1', type: 'AND', x: 280, y: 160 },
+        { id: 'xor_s1', type: 'XOR', x: 520, y: 200 },
+        { id: 'and_c1', type: 'AND', x: 520, y: 100 },
+        { id: 'or_cout', type: 'OR', x: 720, y: 100 },
+      ],
+      wires: [
+        w('w1', 'ch_in_a0', 'xor0', 'in0'),
+        w('w2', 'ch_in_b0', 'xor0', 'in1'),
+        w('w3', 'xor0', 'ch_out_s0', 'in0'),
+        w('w4', 'ch_in_a0', 'and0', 'in0'),
+        w('w5', 'ch_in_b0', 'and0', 'in1'),
+        w('w6', 'ch_in_a1', 'xor1', 'in0'),
+        w('w7', 'ch_in_b1', 'xor1', 'in1'),
+        w('w8', 'ch_in_a1', 'and1', 'in0'),
+        w('w9', 'ch_in_b1', 'and1', 'in1'),
+        w('w10', 'xor1', 'xor_s1', 'in0'),
+        w('w11', 'and0', 'xor_s1', 'in1'),
+        w('w12', 'xor_s1', 'ch_out_s1', 'in0'),
+        w('w13', 'xor1', 'and_c1', 'in0'),
+        w('w14', 'and0', 'and_c1', 'in1'),
+        w('w15', 'and1', 'or_cout', 'in0'),
+        w('w16', 'and_c1', 'or_cout', 'in1'),
+        w('w17', 'or_cout', 'ch_out_cout', 'in0'),
       ],
     },
   };
@@ -336,5 +566,6 @@ test('mergeChallengeProgressMaps preserves cleared status, max stars, min gate c
   const summary = summarizeChallengeProgress(merged);
   assert.equal(summary.clearedCount, 1);
   assert.equal(summary.earnedStars, 3);
-  assert.equal(summary.totalCount, 12);
+  assert.equal(summary.totalCount, 24);
+  assert.equal(summary.maxStars, 72);
 });

@@ -184,6 +184,7 @@ export function HomeChallengesSection({
     }
   });
   const [selectedLevel, setSelectedLevel] = useState<ChallengeLevel | 'all'>('all');
+  const [unsolvedOnly, setUnsolvedOnly] = useState(false);
 
   const toggleCollapsed = () => {
     setIsCollapsed((prev) => {
@@ -211,15 +212,27 @@ export function HomeChallengesSection({
     return CHALLENGES.filter((ch) => {
       const levelMeta = CHALLENGE_LEVELS.find((l) => l.level === ch.level);
       const restriction = getChallengeRestrictionLabel(ch);
-      const hay = `${ch.title} ${ch.summary} ${ch.mission} ${levelMeta?.label ?? ''} ${restriction}`.toLowerCase();
+      const hay = `${ch.title} ${ch.concept} ${ch.summary} ${ch.mission} ${ch.explanation} ${levelMeta?.label ?? ''} ${restriction}`.toLowerCase();
       return hay.includes(normalizedQuery);
     });
   }, [normalizedQuery]);
 
   const visibleChallenges = useMemo(() => {
-    if (selectedLevel === 'all') return searchFiltered;
-    return searchFiltered.filter((ch) => ch.level === selectedLevel);
-  }, [searchFiltered, selectedLevel]);
+    const byLevel =
+      normalizedQuery.length > 0 || selectedLevel === 'all'
+        ? searchFiltered
+        : searchFiltered.filter((ch) => ch.level === selectedLevel);
+    if (!unsolvedOnly) return byLevel;
+    return byLevel.filter((ch) => progressMap[ch.id]?.status !== 'cleared');
+  }, [searchFiltered, normalizedQuery, selectedLevel, unsolvedOnly, progressMap]);
+
+  const activeLevelMeta = useMemo(
+    () =>
+      normalizedQuery.length > 0 || selectedLevel === 'all'
+        ? null
+        : CHALLENGE_LEVELS.find((lv) => lv.level === selectedLevel) ?? null,
+    [normalizedQuery, selectedLevel],
+  );
 
   if (normalizedQuery.length > 0 && searchFiltered.length === 0) {
     return null;
@@ -291,57 +304,103 @@ export function HomeChallengesSection({
       >
         <div className="overflow-hidden">
           <div className="space-y-3 pt-0.5 pb-1">
-            {/* Segmented Level Filter Tabs (interactive buttons) */}
-            <div
-              data-home-interactive="true"
-              role="tablist"
-              aria-label="課題レベル絞り込み"
-              className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 rounded-lg bg-[var(--surface-recessed)] border border-[var(--border-divider)] w-fit max-w-full"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={selectedLevel === 'all'}
-                data-testid="challenge-level-tab-all"
-                onClick={() => setSelectedLevel('all')}
-                className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  selectedLevel === 'all'
-                    ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
+            {/* Segmented Level Filter Tabs + Optional Unsolved Filter */}
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div
+                data-home-interactive="true"
+                role="tablist"
+                aria-label="課題レベル絞り込み"
+                className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 rounded-lg bg-[var(--surface-recessed)] border border-[var(--border-divider)] w-fit max-w-full"
               >
-                すべて ({searchFiltered.length})
-              </button>
-              {CHALLENGE_LEVELS.map((lv) => {
-                const lvItems = searchFiltered.filter((c) => c.level === lv.level);
-                const lvCleared = lvItems.filter(
-                  (c) => progressMap[c.id]?.status === 'cleared',
-                ).length;
-                const active = selectedLevel === lv.level;
-                return (
-                  <button
-                    key={lv.level}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    data-testid={`challenge-level-tab-${lv.level}`}
-                    onClick={() => setSelectedLevel(lv.level)}
-                    className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
-                      active
-                        ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <span>{lv.shortLabel}</span>
-                    <span className="font-mono-tabular text-[10px] opacity-75">
-                      {lvCleared}/{lvItems.length}
-                    </span>
-                  </button>
-                );
-              })}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedLevel === 'all'}
+                  data-testid="challenge-level-tab-all"
+                  onClick={() => setSelectedLevel('all')}
+                  className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    selectedLevel === 'all'
+                      ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  すべて ({searchFiltered.length})
+                </button>
+                {CHALLENGE_LEVELS.map((lv) => {
+                  const lvItems = searchFiltered.filter((c) => c.level === lv.level);
+                  const lvCleared = lvItems.filter(
+                    (c) => progressMap[c.id]?.status === 'cleared',
+                  ).length;
+                  const active = selectedLevel === lv.level;
+                  return (
+                    <button
+                      key={lv.level}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      data-testid={`challenge-level-tab-${lv.level}`}
+                      onClick={() => setSelectedLevel(lv.level)}
+                      className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
+                        active
+                          ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <span>{lv.shortLabel}</span>
+                      <span className="font-mono-tabular text-[10px] opacity-75">
+                        {lvCleared}/{lvItems.length}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {summary.clearedCount > 0 && (
+                <button
+                  type="button"
+                  data-home-interactive="true"
+                  data-testid="challenge-unsolved-toggle"
+                  aria-pressed={unsolvedOnly}
+                  onClick={() => setUnsolvedOnly((v) => !v)}
+                  className={`h-8 px-2.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    unsolvedOnly
+                      ? 'bg-[var(--surface-panel)] border-[var(--border-strong)] text-[var(--text-primary)]'
+                      : 'bg-[var(--surface-recessed)] border-[var(--border-divider)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  未クリアのみ
+                </button>
+              )}
             </div>
 
+            {activeLevelMeta && (
+              <p className="text-[11.5px] text-[var(--text-muted)] leading-relaxed">
+                {activeLevelMeta.label} — {activeLevelMeta.description}
+              </p>
+            )}
+
             {/* Challenge Cards Grid */}
+            {visibleChallenges.length === 0 ? (
+              <div
+                data-home-interactive="true"
+                className="py-8 px-4 rounded-xl border border-dashed border-[var(--border-subtle)] text-center space-y-2"
+              >
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {unsolvedOnly
+                    ? '条件に合う未クリア課題はありません'
+                    : '条件に一致する課題がありません'}
+                </p>
+                {unsolvedOnly && (
+                  <button
+                    type="button"
+                    onClick={() => setUnsolvedOnly(false)}
+                    className="h-7 px-3 rounded-md bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-primary)] transition-colors cursor-pointer"
+                  >
+                    クリア済みも含めて表示
+                  </button>
+                )}
+              </div>
+            ) : (
             <div
               data-testid="home-challenges-grid"
               className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
@@ -401,12 +460,13 @@ export function HomeChallengesSection({
 
                     {/* Metadata & Link Body */}
                     <div className="p-3 flex flex-col gap-1.5 flex-1">
-                      <div className="flex items-center gap-1.5 text-[11px] font-mono-tabular text-[var(--text-muted)] truncate">
-                        <span>Lv.{ch.level}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="truncate">{restrictionLabel}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>目標 {ch.parGates}ゲート</span>
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                        <div className="flex items-center gap-1.5 min-w-0 truncate">
+                          <span className="shrink-0">Lv.{ch.level}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">{ch.concept}</span>
+                        </div>
+                        <span className="shrink-0">目標 {ch.parGates}ゲート</span>
                       </div>
 
                       <h3 className="text-[13px] font-semibold text-[var(--text-primary)] truncate leading-snug">
@@ -429,32 +489,42 @@ export function HomeChallengesSection({
                       </p>
 
                       <div className="mt-auto pt-1.5 flex items-center justify-between gap-2 text-[11px]">
-                        <span
-                          className={`inline-flex items-center gap-1 font-mono-tabular ${
-                            isCleared
-                              ? 'text-[var(--success-text)] font-medium'
-                              : isInProgress
-                                ? 'text-[var(--signal-high-text)]'
-                                : 'text-[var(--text-muted)]'
-                          }`}
-                        >
-                          {isCleared ? (
+                        <div className="flex items-center gap-1.5 min-w-0 truncate font-mono-tabular">
+                          <span
+                            className={`inline-flex items-center gap-1 shrink-0 ${
+                              isCleared
+                                ? 'text-[var(--success-text)] font-medium'
+                                : isInProgress
+                                  ? 'text-[var(--signal-high-text)]'
+                                  : 'text-[var(--text-muted)]'
+                            }`}
+                          >
+                            {isCleared ? (
+                              <>
+                                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                <span>
+                                  クリア
+                                  {record?.bestGateCount !== null &&
+                                  record?.bestGateCount !== undefined
+                                    ? ` · 最少 ${record.bestGateCount}G`
+                                    : ''}
+                                </span>
+                              </>
+                            ) : isInProgress ? (
+                              <span>作成中</span>
+                            ) : (
+                              <span>未挑戦</span>
+                            )}
+                          </span>
+                          {restrictionLabel !== '制限なし' && (
                             <>
-                              <CheckCircle2 className="w-3 h-3 shrink-0" />
-                              <span>
-                                クリア
-                                {record?.bestGateCount !== null &&
-                                record?.bestGateCount !== undefined
-                                  ? ` · 最少 ${record.bestGateCount}ゲート`
-                                  : ''}
+                              <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
+                              <span className="text-[var(--text-muted)] truncate">
+                                {restrictionLabel}
                               </span>
                             </>
-                          ) : isInProgress ? (
-                            <span>作成中</span>
-                          ) : (
-                            <span>未挑戦</span>
                           )}
-                        </span>
+                        </div>
 
                         <span
                           className="text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-colors shrink-0"
@@ -468,6 +538,7 @@ export function HomeChallengesSection({
                 );
               })}
             </div>
+            )}
           </div>
         </div>
       </div>

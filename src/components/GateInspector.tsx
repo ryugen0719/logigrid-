@@ -110,6 +110,7 @@ export function GateInspector({
   onDismiss,
 }: GateInspectorProps) {
   const [showTruthTable, setShowTruthTable] = useState(false);
+  const [showReplaceGate, setShowReplaceGate] = useState(false);
   const [showAllReplace, setShowAllReplace] = useState(false);
   const def = getNodeDefinition(node);
   const palette = CANVAS_THEMES[theme];
@@ -395,50 +396,68 @@ export function GateInspector({
       )}
 
       {!isCustom && !isReroute && onReplaceGate && replaceGroups.length > 0 && (
-        <div className="pt-2 border-t border-[var(--border-divider)] space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
-              <RefreshCw className="w-3 h-3" />
+        <div className="pt-1 border-t border-[var(--border-divider)]">
+          <button
+            type="button"
+            data-testid="inspector-replace-toggle"
+            onClick={() => setShowReplaceGate((v) => !v)}
+            aria-expanded={showReplaceGate}
+            className="w-full h-8 px-2 rounded-md hover:bg-[var(--surface-hover)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-between transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-1.5">
+              <RefreshCw className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
               <span>ゲートを置き換え</span>
             </span>
-            {replaceGroups.length > 1 && (
-              <button
-                type="button"
-                onClick={() => setShowAllReplace((v) => !v)}
-                className="text-[10.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-              >
-                {showAllReplace ? '基本のみ' : 'すべて表示'}
-              </button>
+            {showReplaceGate ? (
+              <ChevronUp className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
             )}
-          </div>
-          <div className="space-y-1.5">
-            {replaceGroups
-              .slice(0, showAllReplace ? replaceGroups.length : 1)
-              .map((group) => (
-                <div key={group.id} className="grid grid-cols-4 gap-1">
-                  {group.gates.map((gateType) => {
-                    const gDef = GATE_DEFINITIONS[gateType];
-                    const isCurrent = gateType === node.type;
-                    return (
-                      <button
-                        key={gateType}
-                        type="button"
-                        disabled={isCurrent}
-                        data-testid={`inspector-replace-${gateType}`}
-                        onClick={() => onReplaceGate(node.id, gateType)}
-                        className={`h-7 px-1 rounded-md text-[10.5px] font-semibold font-mono-tabular border transition-colors truncate ${
-                          isCurrent
-                            ? 'bg-[var(--surface-active)] border-[var(--signal-high-border)] text-[var(--signal-high-text)] cursor-default'
-                            : 'bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)] cursor-pointer'
-                        }`}
-                      >
-                        {gDef.label}
-                      </button>
-                    );
-                  })}
+          </button>
+
+          {showReplaceGate && (
+            <div className="mt-2 space-y-2">
+              {replaceGroups.length > 1 && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllReplace((v) => !v)}
+                    className="text-[10.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                  >
+                    {showAllReplace ? '基本のみ' : 'すべて表示'}
+                  </button>
                 </div>
-              ))}
-          </div>
+              )}
+              <div className="space-y-1.5">
+                {replaceGroups
+                  .slice(0, showAllReplace ? replaceGroups.length : 1)
+                  .map((group) => (
+                    <div key={group.id} className="grid grid-cols-4 gap-1">
+                      {group.gates.map((gateType) => {
+                        const gDef = GATE_DEFINITIONS[gateType];
+                        const isCurrent = gateType === node.type;
+                        return (
+                          <button
+                            key={gateType}
+                            type="button"
+                            disabled={isCurrent}
+                            data-testid={`inspector-replace-${gateType}`}
+                            onClick={() => onReplaceGate(node.id, gateType)}
+                            className={`h-7 px-1 rounded-md text-[10.5px] font-semibold font-mono-tabular border transition-colors truncate ${
+                              isCurrent
+                                ? 'bg-[var(--surface-active)] border-[var(--signal-high-border)] text-[var(--signal-high-text)] cursor-default'
+                                : 'bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)] cursor-pointer'
+                            }`}
+                          >
+                            {gDef.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

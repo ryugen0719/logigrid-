@@ -2,6 +2,7 @@ import type React from 'react';
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -20,6 +21,7 @@ import type {
   ChallengeProgressRecord,
 } from '../types/challenge';
 import {
+  CHALLENGES,
   getChallengeRestrictionLabel,
   getNextChallenge,
 } from '../utils/challenges';
@@ -131,7 +133,7 @@ export function ChallengePanel({
           <div className="flex items-center gap-1.5 text-[10.5px] font-mono-tabular text-[var(--text-muted)]">
             <span>Lv.{challenge.level}</span>
             <span aria-hidden="true">·</span>
-            <span>課題 {challenge.order}/12</span>
+            <span>課題 {challenge.order}/{CHALLENGES.length}</span>
             {progress.status === 'cleared' && (
               <>
                 <span aria-hidden="true">·</span>
@@ -186,6 +188,8 @@ export function ChallengePanel({
             {challenge.mission}
           </p>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono-tabular text-[var(--text-secondary)]">
+            <span>テーマ: {challenge.concept}</span>
+            <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
             <span>条件: {restrictionLabel}</span>
             <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
             <span>
@@ -357,6 +361,22 @@ export function ChallengePanel({
           </div>
         )}
 
+        {/* Post-Clear Educational Explanation */}
+        {(gradeResult?.passed || progress.status === 'cleared') && (
+          <div
+            data-testid="challenge-explanation"
+            className="p-2.5 rounded-lg bg-[var(--surface-recessed)] border border-[var(--border-divider)] space-y-1"
+          >
+            <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-[var(--text-secondary)]">
+              <BookOpen className="w-3.5 h-3.5 text-[var(--signal-high-text)] shrink-0" />
+              <span>解説・ポイント（{challenge.concept}）</span>
+            </div>
+            <p className="text-[11.5px] text-[var(--text-primary)] leading-relaxed">
+              {challenge.explanation}
+            </p>
+          </div>
+        )}
+
         {/* Interactive Truth Table (click any row to load inputs onto canvas) */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
@@ -371,48 +391,113 @@ export function ChallengePanel({
           </div>
 
           <div className="rounded-lg border border-[var(--border-divider)] overflow-hidden bg-[var(--surface-recessed)]">
-            <div className="max-h-[210px] overflow-y-auto">
+            <div className="max-h-[224px] overflow-auto">
               <table
                 data-testid="challenge-truth-table"
                 className="w-full text-[11px] font-mono-tabular border-collapse"
               >
-                <thead className="sticky top-0 bg-[var(--surface-panel)] border-b border-[var(--border-divider)] text-[var(--text-muted)]">
-                  <tr>
-                    {challenge.inputs.map((pin) => (
-                      <th
-                        key={pin.id}
-                        className="py-1.5 px-1.5 text-center font-medium"
-                      >
-                        {pin.label}
-                      </th>
-                    ))}
-                    <th className="py-1.5 px-1 text-center font-normal text-[var(--border-strong)]">
-                      →
-                    </th>
-                    {challenge.outputs.map((pin) => (
-                      <th
-                        key={pin.id}
-                        className="py-1.5 px-1.5 text-center font-medium text-[var(--text-secondary)]"
-                      >
-                        {pin.label}
-                        {gradeResult ? ' 期待' : ''}
-                      </th>
-                    ))}
-                    {gradeResult &&
-                      challenge.outputs.map((pin) => (
+                <thead className="sticky top-0 z-10 bg-[var(--surface-panel)] border-b border-[var(--border-divider)] text-[var(--text-muted)]">
+                  {gradeResult && challenge.outputs.length >= 2 ? (
+                    <>
+                      <tr className="border-b border-[var(--border-divider)] text-[9.5px]">
                         <th
-                          key={`act_${pin.id}`}
-                          className="py-1.5 px-1.5 text-center font-medium text-[var(--text-primary)]"
+                          colSpan={challenge.inputs.length}
+                          className="py-1 px-1.5 text-center font-medium"
                         >
-                          {pin.label} 実測
+                          入力
+                        </th>
+                        <th className="py-1 px-0.5 text-center font-normal text-[var(--border-strong)]">
+                          →
+                        </th>
+                        <th
+                          colSpan={challenge.outputs.length}
+                          className="py-1 px-1.5 text-center font-medium text-[var(--text-secondary)] border-l border-[var(--border-divider)]"
+                        >
+                          期待
+                        </th>
+                        <th
+                          colSpan={challenge.outputs.length}
+                          className="py-1 px-1.5 text-center font-medium text-[var(--text-primary)] border-l border-[var(--border-divider)]"
+                        >
+                          実測
+                        </th>
+                        <th
+                          rowSpan={2}
+                          className="py-1 px-1.5 text-center font-medium border-l border-[var(--border-divider)] whitespace-nowrap"
+                        >
+                          判定
+                        </th>
+                      </tr>
+                      <tr>
+                        {challenge.inputs.map((pin) => (
+                          <th
+                            key={pin.id}
+                            className="py-1 px-1 text-center font-medium whitespace-nowrap"
+                          >
+                            {pin.label}
+                          </th>
+                        ))}
+                        <th className="py-1 px-0.5 text-center font-normal text-[var(--border-strong)]" />
+                        {challenge.outputs.map((pin, idx) => (
+                          <th
+                            key={pin.id}
+                            className={`py-1 px-1 text-center font-medium text-[var(--text-secondary)] whitespace-nowrap ${
+                              idx === 0 ? 'border-l border-[var(--border-divider)]' : ''
+                            }`}
+                          >
+                            {pin.label}
+                          </th>
+                        ))}
+                        {challenge.outputs.map((pin, idx) => (
+                          <th
+                            key={`act_${pin.id}`}
+                            className={`py-1 px-1 text-center font-medium text-[var(--text-primary)] whitespace-nowrap ${
+                              idx === 0 ? 'border-l border-[var(--border-divider)]' : ''
+                            }`}
+                          >
+                            {pin.label}
+                          </th>
+                        ))}
+                      </tr>
+                    </>
+                  ) : (
+                    <tr>
+                      {challenge.inputs.map((pin) => (
+                        <th
+                          key={pin.id}
+                          className="py-1.5 px-1.5 text-center font-medium whitespace-nowrap"
+                        >
+                          {pin.label}
                         </th>
                       ))}
-                    {gradeResult && (
-                      <th className="py-1.5 px-1.5 text-center font-medium">
-                        判定
+                      <th className="py-1.5 px-1 text-center font-normal text-[var(--border-strong)]">
+                        →
                       </th>
-                    )}
-                  </tr>
+                      {challenge.outputs.map((pin) => (
+                        <th
+                          key={pin.id}
+                          className="py-1.5 px-1.5 text-center font-medium text-[var(--text-secondary)] whitespace-nowrap"
+                        >
+                          {pin.label}
+                          {gradeResult ? ' 期待' : ''}
+                        </th>
+                      ))}
+                      {gradeResult &&
+                        challenge.outputs.map((pin) => (
+                          <th
+                            key={`act_${pin.id}`}
+                            className="py-1.5 px-1.5 text-center font-medium text-[var(--text-primary)] whitespace-nowrap"
+                          >
+                            {pin.label} 実測
+                          </th>
+                        ))}
+                      {gradeResult && (
+                        <th className="py-1.5 px-1.5 text-center font-medium whitespace-nowrap">
+                          判定
+                        </th>
+                      )}
+                    </tr>
+                  )}
                 </thead>
                 <tbody>
                   {previewRows.map((row, rowIdx) => {
