@@ -145,6 +145,71 @@
         }
       },
       "required": ["id", "ownerId", "title", "block", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "ChallengeProgress": {
+      "title": "ChallengeProgress",
+      "description": "User progress, star rating, and draft circuit for a level-based logic circuit challenge.",
+      "type": "object",
+      "properties": {
+        "challengeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Challenge catalog identifier."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["untouched", "in_progress", "cleared"],
+          "description": "Completion state of the challenge."
+        },
+        "bestStars": {
+          "type": "number",
+          "description": "Highest earned star rating (0 to 3)."
+        },
+        "bestGateCount": {
+          "type": "number",
+          "description": "Lowest logic gate count used in a passing submission (0 to 600)."
+        },
+        "hintsRevealed": {
+          "type": "number",
+          "description": "Number of progressive hints revealed (0 to 2)."
+        },
+        "draftNodes": {
+          "type": "array",
+          "description": "Draft circuit nodes for resuming work (max 250)."
+        },
+        "draftWires": {
+          "type": "array",
+          "description": "Draft circuit wires for resuming work (max 600)."
+        },
+        "clearedAt": {
+          "type": "number",
+          "description": "Client epoch millisecond timestamp when first cleared."
+        },
+        "clientUpdatedAt": {
+          "type": "number",
+          "description": "Client epoch millisecond timestamp for merge ordering."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when progress record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when progress record was last updated."
+        }
+      },
+      "required": ["challengeId", "ownerId", "status", "bestStars", "hintsRevealed", "draftNodes", "draftWires", "clientUpdatedAt", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -159,6 +224,10 @@
     "/users/{userId}/customBlocks/{blockId}": {
       "schema": { "$ref": "#/entities/CustomBlockLibraryItem" },
       "description": "Reusable custom IC library templates owned strictly by {userId}."
+    },
+    "/users/{userId}/challengeProgress/{challengeId}": {
+      "schema": { "$ref": "#/entities/ChallengeProgress" },
+      "description": "Per-challenge completion status, star ratings, and draft solutions owned strictly by {userId}."
     }
   }
 }

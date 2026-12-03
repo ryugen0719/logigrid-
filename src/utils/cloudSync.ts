@@ -13,10 +13,15 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
+  ChallengeProgressMap,
+  ChallengeProgressRecord,
+} from '../types/challenge';
+import type {
   CircuitDocument,
   CustomBlockLibraryItem,
   WireStyle,
 } from '../types/circuit';
+import { sanitizeChallengeProgressRecord } from './challengeStorage';
 import {
   sanitizeCircuitDocument,
   sanitizeCustomBlockLibraryItem,
@@ -400,3 +405,158 @@ export function subscribeUserCustomBlocks(
     },
   );
 }
+
+/**
+ * Writes a challenge progress document using direct updateDoc/setDoc (0 reads + 1 write)
+ * with defensive payload clamping matching firebase-blueprint.json & firestore.rules.
+ */
+export async function upsertCloudChallengeProgress(
+  uid: string,
+  record: ChallengeProgressRecord,
+  existsInCloud?: boolean,
+): Promise<void> {
+  if (!isFirestoreSafeId(uid) || !isFirestoreSafeId(record.challengeId)) return;
+  const path = `users/${uid}/challengeProgress/${record.challengeId}`;
+  const ref = doc(db, 'users', uid, 'challengeProgress', record.challengeId);
+
+  const cleanStatus =
+    record.status === 'cleared'
+      ? 'cleared'
+      : record.status === 'in_progress'
+        ? 'in_progress'
+        : 'untouched';
+  const cleanBestStars = Math.max(0, Math.min(3, Math.round(record.bestStars)));
+  const cleanHints = Math.max(0, Math.min(2, Math.round(record.hintsRevealed)));
+  const cleanDraftNodes = stripUndefinedDeep(record.draftNodes.slice(0, 250));
+  const cleanDraftWires = stripUndefinedDeep(record.draftWires.slice(0, 600));
+  const clientUpdatedAt =
+    typeof record.updatedAt === 'number' &&
+    Number.isFinite(record.updatedAt) &&
+    record.updatedAt >= 0
+      ? record.updatedAt
+      : Date.now();
+
+  const updatePayload: Record<string, unknown> = {
+    status: cleanStatus,
+    bestStars: cleanBestStars,
+    hintsRevealed: cleanHints,
+    draftNodes: cleanDraftNodes,
+    draftWires: cleanDraftWires,
+    clientUpdatedAt,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (
+    typeof record.bestGateCount === 'number' &&
+    Number.isFinite(record.bestGateCount) &&
+    record.bestGateCount >= 0
+  ) {
+    updatePayload.bestGateCount = Math.min(600, Math.round(record.bestGateCount));
+  }
+  if (
+    typeof record.clearedAt === 'number' &&
+    Number.isFinite(record.clearedAt) &&
+    record.clearedAt >= 0
+  ) {
+    updatePayload.clearedAt = record.clearedAt;
+  }
+
+  const createPayload = {
+    challengeId: record.challengeId,
+    ownerId: uid,
+    ...updatePayload,
+    createdAt: serverTimestamp(),
+  };
+
+  if (existsInCloud) {
+    try {
+      await updateDoc(ref, updatePayload);
+      return;
+    } catch (error) {
+      const code = getFirestoreErrorCode(error);
+      if (code === 'not-found') {
+        try {
+          await setDoc(ref, createPayload);
+          return;
+        } catch (createErr) {
+          handleFirestoreError(createErr, OperationType.CREATE, path);
+        }
+      }
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+    return;
+  }
+
+  try {
+    await setDoc(ref, createPayload);
+  } catch (error) {
+    const code = getFirestoreErrorCode(error);
+    if (code === 'permission-denied' || code === 'already-exists') {
+      try {
+        await updateDoc(ref, updatePayload);
+        return;
+      } catch (updateErr) {
+        handleFirestoreError(updateErr, OperationType.UPDATE, path);
+      }
+    }
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeUserChallengeProgress(
+  uid: string,
+  onData: (
+    progressMap: ChallengeProgressMap,
+    cloudIds: Set<string>,
+    meta: SnapshotSyncMeta,
+  ) => void,
+  onError: (err: Error) => void,
+): Unsubscribe {
+  const path = `users/${uid}/challengeProgress`;
+  const q = query(
+    collection(db, 'users', uid, 'challengeProgress'),
+    where('ownerId', '==', uid),
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const map: ChallengeProgressMap = {};
+      const ids = new Set<string>();
+      for (const docSnap of snapshot.docs) {
+        ids.add(docSnap.id);
+        const raw = docSnap.data();
+        const sanitized = sanitizeChallengeProgressRecord({
+          challengeId: docSnap.id,
+          status: raw.status,
+          bestStars: raw.bestStars,
+          bestGateCount:
+            typeof raw.bestGateCount === 'number' ? raw.bestGateCount : null,
+          hintsRevealed: raw.hintsRevealed,
+          draftNodes: raw.draftNodes,
+          draftWires: raw.draftWires,
+          clearedAt: typeof raw.clearedAt === 'number' ? raw.clearedAt : null,
+          updatedAt:
+            typeof raw.clientUpdatedAt === 'number'
+              ? raw.clientUpdatedAt
+              : Date.now(),
+        });
+        if (sanitized) {
+          map[sanitized.challengeId] = sanitized;
+        }
+      }
+      onData(map, ids, {
+        fromCache: snapshot.metadata.fromCache,
+        hasPendingWrites: snapshot.metadata.hasPendingWrites,
+      });
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    },
+  );
+}
+

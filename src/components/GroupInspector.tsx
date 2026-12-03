@@ -11,6 +11,7 @@ interface GroupInspectorProps {
   onFitToNodes: (groupId: string) => void;
   onBundleGroup: (groupId: string) => void;
   onDeleteGroupOnly: (groupId: string) => void;
+  dockSide?: 'right' | 'left';
   onDismiss: () => void;
 }
 
@@ -28,13 +29,16 @@ export function GroupInspector({
   onFitToNodes,
   onBundleGroup,
   onDeleteGroupOnly,
+  dockSide = 'right',
   onDismiss,
 }: GroupInspectorProps) {
   return (
     <aside
       data-testid="group-inspector"
       aria-label="グループ枠とメモの編集"
-      className="fixed left-3 bottom-[152px] sm:left-auto sm:right-3 sm:top-14 sm:bottom-auto z-25 w-[calc(100vw-24px)] max-w-[320px] surface-floating border border-[var(--border-subtle)] rounded-xl p-3.5 space-y-3"
+      className={`fixed left-3 bottom-[152px] sm:top-14 sm:bottom-auto z-25 w-[calc(100vw-24px)] max-w-[320px] surface-floating border border-[var(--border-subtle)] rounded-xl p-3.5 space-y-3 ${
+        dockSide === 'left' ? 'sm:left-3 sm:right-auto' : 'sm:left-auto sm:right-3'
+      }`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">

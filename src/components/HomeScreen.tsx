@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import TechText from '@/components/TechText';
 import WarmTooltip, { WarmTooltipGroup } from '@/components/WarmTooltip';
+import type { ChallengeProgressMap } from '../types/challenge';
 import type {
   CircuitDocument,
   CloudSyncStatus,
@@ -36,6 +37,7 @@ import { sortCircuitsByRecency } from '../utils/storage';
 import { CANVAS_THEMES } from '../utils/theme';
 import { CircuitThumbnail } from './CircuitThumbnail';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { HomeChallengesSection } from './HomeChallengesSection';
 
 let hasPlayedHeroIntro = false;
 
@@ -49,8 +51,10 @@ interface HomeScreenProps {
   theme: ThemeMode;
   recentlyDuplicatedId?: string | null;
   animateEnter?: boolean;
+  challengeProgress: ChallengeProgressMap;
   onToggleTheme: () => void;
   onOpenCircuit: (id: string) => void;
+  onOpenChallenge: (challengeId: string) => void;
   onCreateNew: () => void;
   onRenameCircuit: (id: string, name: string) => void;
   onDuplicateCircuit: (id: string) => void;
@@ -84,8 +88,10 @@ export function HomeScreen({
   theme,
   recentlyDuplicatedId,
   animateEnter = false,
+  challengeProgress,
   onToggleTheme,
   onOpenCircuit,
+  onOpenChallenge,
   onCreateNew,
   onRenameCircuit,
   onDuplicateCircuit,
@@ -799,8 +805,8 @@ export function HomeScreen({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="回路名で検索..."
-                  aria-label="回路名で検索"
+                  placeholder="回路・課題名で検索..."
+                  aria-label="回路・課題名で検索"
                   className="w-full h-9 pl-9 pr-8 rounded-lg bg-[var(--surface-panel)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--border-strong)]"
                 />
                 {searchQuery && (
@@ -875,7 +881,22 @@ export function HomeScreen({
               </div>
             </section>
 
-            {/* Section 2: Sample Circuits (Collapsible) */}
+            {/* Section 2: Level-Based Quizzes & Challenges (Collapsible) */}
+            <HomeChallengesSection
+              progressMap={challengeProgress}
+              searchQuery={searchQuery}
+              theme={theme}
+              launchingTarget={launchingTarget}
+              onOpenChallenge={(challengeId, originEl) => {
+                triggerLaunch(
+                  challengeId,
+                  () => onOpenChallenge(challengeId),
+                  originEl,
+                );
+              }}
+            />
+
+            {/* Section 3: Sample Circuits (Collapsible) */}
             {sampleCircuits.length > 0 && (() => {
               const isSamplesExpanded = normalizedQuery.length > 0 || !isSamplesCollapsed;
               return (

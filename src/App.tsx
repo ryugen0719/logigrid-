@@ -10,6 +10,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { Check, Info } from 'lucide-react';
 import SwipeToast from '@/components/SwipeToast';
 import { AccountModal } from './components/AccountModal';
+import { ChallengePanel } from './components/ChallengePanel';
 import {
   CircuitCanvas,
   type ContextMenuTarget,
@@ -77,17 +78,46 @@ import {
   unpackCustomBlock,
   type NodeAlignment,
 } from './utils/circuitOps';
+import type {
+  ChallengeGradeResult,
+  ChallengeProgressMap,
+  ChallengeProgressRecord,
+} from './types/challenge';
+import {
+  countChallengeLogicGates,
+  createEmptyChallengeProgress,
+  createInitialChallengeCircuit,
+  ensureChallengeFixedPins,
+  getChallengeById,
+  getChallengeGateRestrictionReason,
+  gradeChallengeCircuit,
+  isFixedChallengeNode,
+  isGateAllowedInChallenge,
+  mergeChallengeProgressMaps,
+} from './utils/challenges';
+import {
+  computeChallengeProgressFingerprint,
+  loadChallengeProgress,
+  saveChallengeProgress,
+} from './utils/challengeStorage';
 import {
   deleteCloudCircuit,
   deleteCloudCustomBlock,
   ensureUserWorkspace,
+  subscribeUserChallengeProgress,
   subscribeUserCircuits,
   subscribeUserCustomBlocks,
+  upsertCloudChallengeProgress,
   upsertCloudCircuit,
   upsertCloudCustomBlock,
 } from './utils/cloudSync';
 import { GATE_DEFINITIONS, getNodeDefinition } from './utils/gates';
-import { getCircuitPath, HOME_PATH, parseAppRoute } from './utils/routes';
+import {
+  getChallengePath,
+  getCircuitPath,
+  HOME_PATH,
+  parseAppRoute,
+} from './utils/routes';
 import { simulateCircuit } from './utils/simulation';
 import {
   clearActiveDraft,
@@ -139,6 +169,8 @@ interface BootstrapData {
   circuits: CircuitDocument[];
   activeId: string;
   initialView: 'home' | 'editor';
+  initialChallengeId: string | null;
+  initialChallengeProgress: ChallengeProgressMap;
   initialPendingRouteId: string | null;
   initialUrlToReplace: string | null;
   trash: TrashedCircuit[];
@@ -201,8 +233,10 @@ function createInitialWorkspace(): BootstrapData {
     (lastId && circuits.some((c) => c.id === lastId) ? lastId : circuits[0]?.id ?? '');
 
   let initialView: 'home' | 'editor' = 'home';
+  let initialChallengeId: string | null = null;
   let initialPendingRouteId: string | null = null;
   let initialUrlToReplace: string | null = null;
+  const initialChallengeProgress = loadChallengeProgress();
 
   if (typeof window !== 'undefined') {
     const initialRoute = parseAppRoute(window.location.pathname);
@@ -223,6 +257,16 @@ function createInitialWorkspace(): BootstrapData {
       activeId = newDoc.id;
       initialView = 'editor';
       initialUrlToReplace = getCircuitPath(newDoc.id);
+    } else if (initialRoute.kind === 'challenge') {
+      const matchedChallenge = getChallengeById(initialRoute.challengeId);
+      if (matchedChallenge) {
+        initialChallengeId = matchedChallenge.id;
+        initialView = 'editor';
+        const canonical = getChallengePath(matchedChallenge.slug);
+        if (window.location.pathname !== canonical) {
+          initialUrlToReplace = canonical;
+        }
+      }
     } else if (
       initialRoute.kind === 'sample' ||
       initialRoute.kind === 'project'
@@ -248,6 +292,8 @@ function createInitialWorkspace(): BootstrapData {
     circuits,
     activeId,
     initialView,
+    initialChallengeId,
+    initialChallengeProgress,
     initialPendingRouteId,
     initialUrlToReplace,
     trash,
@@ -297,18 +343,50 @@ export default function App() {
   const [trash, setTrash] = useState<TrashedCircuit[]>(boot.trash);
   const [snapshots, setSnapshots] = useState<SnapshotMap>(boot.snapshots);
 
+  const [challengeProgress, setChallengeProgress] =
+    useState<ChallengeProgressMap>(boot.initialChallengeProgress);
+  const [activeChallengeId, setActiveChallengeId] = useState<string | null>(
+    boot.initialChallengeId,
+  );
+  const [gradeResult, setGradeResult] = useState<ChallengeGradeResult | null>(
+    null,
+  );
+  const [isDirtySinceGrade, setIsDirtySinceGrade] = useState(false);
+
   const activeDoc = useMemo(
     () => circuits.find((c) => c.id === activeId) ?? circuits[0],
     [circuits, activeId],
   );
 
-  const [present, setPresent] = useState<CircuitState>(() => ({
-    nodes: activeDoc?.nodes ?? [],
-    wires: activeDoc?.wires ?? [],
-    ...(activeDoc?.groups && activeDoc.groups.length > 0
-      ? { groups: activeDoc.groups }
-      : {}),
-  }));
+  const activeChallenge = useMemo(
+    () => (activeChallengeId ? (getChallengeById(activeChallengeId) ?? null) : null),
+    [activeChallengeId],
+  );
+
+  const [present, setPresent] = useState<CircuitState>(() => {
+    if (boot.initialChallengeId) {
+      const ch = getChallengeById(boot.initialChallengeId);
+      if (ch) {
+        const saved = boot.initialChallengeProgress[ch.id];
+        if (saved && saved.draftNodes.length > 0) {
+          const ensured = ensureChallengeFixedPins(
+            ch,
+            saved.draftNodes,
+            saved.draftWires,
+          );
+          return { nodes: ensured.nodes, wires: ensured.wires };
+        }
+        return createInitialChallengeCircuit(ch);
+      }
+    }
+    return {
+      nodes: activeDoc?.nodes ?? [],
+      wires: activeDoc?.wires ?? [],
+      ...(activeDoc?.groups && activeDoc.groups.length > 0
+        ? { groups: activeDoc.groups }
+        : {}),
+    };
+  });
   const [past, setPast] = useState<CircuitState[]>([]);
   const [future, setFuture] = useState<CircuitState[]>([]);
 
@@ -408,11 +486,14 @@ export default function App() {
   const duplicateAnimTimerRef = useRef<number | null>(null);
   const autosaveTimerRef = useRef<number | null>(null);
   const cloudSyncTimerRef = useRef<number | null>(null);
+  const cloudChallengeSyncTimerRef = useRef<number | null>(null);
   const isDirtyRef = useRef(false);
 
   // Refs for synchronous flush / diff cloud sync without stale closures
   const circuitsRef = useRef(circuits);
   const activeIdRef = useRef(activeId);
+  const activeChallengeIdRef = useRef<string | null>(activeChallengeId);
+  const challengeProgressRef = useRef<ChallengeProgressMap>(challengeProgress);
   const presentRef = useRef(present);
   const trashRef = useRef(trash);
   const snapshotsRef = useRef(snapshots);
@@ -423,17 +504,23 @@ export default function App() {
   const workspaceInitPromiseRef = useRef<Promise<void> | null>(null);
   const knownCloudCircuitIdsRef = useRef<Set<string>>(new Set());
   const knownCloudBlockIdsRef = useRef<Set<string>>(new Set());
+  const knownCloudChallengeIdsRef = useRef<Set<string>>(new Set());
   const inFlightCircuitUploadsRef = useRef<Set<string>>(new Set());
   const inFlightBlockUploadsRef = useRef<Set<string>>(new Set());
+  const inFlightChallengeUploadsRef = useRef<Set<string>>(new Set());
   const syncedCircuitFpRef = useRef<Map<string, string>>(new Map());
   const syncedBlockFpRef = useRef<Map<string, string>>(new Map());
+  const syncedChallengeFpRef = useRef<Map<string, string>>(new Map());
   const pendingCloudCircuitIdsRef = useRef<Set<string>>(new Set());
+  const pendingCloudChallengeIdsRef = useRef<Set<string>>(new Set());
   const starterFingerprintsRef = useRef<Map<string, string> | null>(null);
   if (!starterFingerprintsRef.current) {
     starterFingerprintsRef.current = buildStarterFingerprintMap(createStarterCircuits());
   }
   circuitsRef.current = circuits;
   activeIdRef.current = activeId;
+  activeChallengeIdRef.current = activeChallengeId;
+  challengeProgressRef.current = challengeProgress;
   presentRef.current = present;
   trashRef.current = trash;
   snapshotsRef.current = snapshots;
@@ -722,6 +809,82 @@ export default function App() {
     }
   }, []);
 
+  const pushChallengeProgressToCloud = useCallback(
+    async (record: ChallengeProgressRecord, options?: { force?: boolean }) => {
+      const user = cloudUserRef.current;
+      if (!user) return;
+      if (inFlightChallengeUploadsRef.current.has(record.challengeId)) return;
+      const fp = computeChallengeProgressFingerprint(record);
+      if (
+        !options?.force &&
+        syncedChallengeFpRef.current.get(record.challengeId) === fp
+      ) {
+        return;
+      }
+
+      inFlightChallengeUploadsRef.current.add(record.challengeId);
+      try {
+        setCloudSyncStatus('syncing');
+        await ensureCloudWorkspaceReady(user);
+        const known = knownCloudChallengeIdsRef.current.has(record.challengeId);
+        await upsertCloudChallengeProgress(user.uid, record, known);
+        knownCloudChallengeIdsRef.current.add(record.challengeId);
+        syncedChallengeFpRef.current.set(record.challengeId, fp);
+        pendingCloudChallengeIdsRef.current.delete(record.challengeId);
+        setCloudSyncStatus('synced');
+        setCloudSyncError(null);
+        setLastCloudSyncedAt(Date.now());
+      } catch {
+        setCloudSyncStatus('error');
+        setCloudSyncError('課題の進捗同期に失敗しました');
+      } finally {
+        inFlightChallengeUploadsRef.current.delete(record.challengeId);
+      }
+    },
+    [ensureCloudWorkspaceReady],
+  );
+
+  const flushPendingChallengeCloudSync = useCallback(async () => {
+    if (cloudChallengeSyncTimerRef.current !== null) {
+      window.clearTimeout(cloudChallengeSyncTimerRef.current);
+      cloudChallengeSyncTimerRef.current = null;
+    }
+    const user = cloudUserRef.current;
+    if (!user || pendingCloudChallengeIdsRef.current.size === 0) return;
+
+    const queuedIds = Array.from(pendingCloudChallengeIdsRef.current);
+    pendingCloudChallengeIdsRef.current.clear();
+
+    const recordsToSync = queuedIds
+      .map((id) => challengeProgressRef.current[id])
+      .filter((r): r is ChallengeProgressRecord => Boolean(r));
+
+    if (recordsToSync.length === 0) return;
+    await Promise.all(
+      recordsToSync.map((record) => pushChallengeProgressToCloud(record)),
+    );
+  }, [pushChallengeProgressToCloud]);
+
+  const scheduleCloudChallengeSync = useCallback(
+    (record: ChallengeProgressRecord) => {
+      if (!cloudUserRef.current) return;
+      const fp = computeChallengeProgressFingerprint(record);
+      if (syncedChallengeFpRef.current.get(record.challengeId) === fp) {
+        pendingCloudChallengeIdsRef.current.delete(record.challengeId);
+        return;
+      }
+      pendingCloudChallengeIdsRef.current.add(record.challengeId);
+      if (cloudChallengeSyncTimerRef.current !== null) {
+        window.clearTimeout(cloudChallengeSyncTimerRef.current);
+      }
+      cloudChallengeSyncTimerRef.current = window.setTimeout(() => {
+        cloudChallengeSyncTimerRef.current = null;
+        void flushPendingChallengeCloudSync();
+      }, CLOUD_SYNC_DEBOUNCE_MS);
+    },
+    [flushPendingChallengeCloudSync],
+  );
+
   // Firebase Auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (fbUser) => {
@@ -740,16 +903,24 @@ export default function App() {
           window.clearTimeout(cloudSyncTimerRef.current);
           cloudSyncTimerRef.current = null;
         }
+        if (cloudChallengeSyncTimerRef.current !== null) {
+          window.clearTimeout(cloudChallengeSyncTimerRef.current);
+          cloudChallengeSyncTimerRef.current = null;
+        }
         cloudUserRef.current = null;
         workspaceReadyUidRef.current = null;
         workspaceInitPromiseRef.current = null;
         knownCloudCircuitIdsRef.current = new Set();
         knownCloudBlockIdsRef.current = new Set();
+        knownCloudChallengeIdsRef.current = new Set();
         inFlightCircuitUploadsRef.current.clear();
         inFlightBlockUploadsRef.current.clear();
+        inFlightChallengeUploadsRef.current.clear();
         syncedCircuitFpRef.current.clear();
         syncedBlockFpRef.current.clear();
+        syncedChallengeFpRef.current.clear();
         pendingCloudCircuitIdsRef.current.clear();
+        pendingCloudChallengeIdsRef.current.clear();
         setCloudUser(null);
         setCloudSyncStatus('disconnected');
         setCloudSyncError(null);
@@ -765,6 +936,7 @@ export default function App() {
     let cancelled = false;
     let unsubCircuits: (() => void) | null = null;
     let unsubBlocks: (() => void) | null = null;
+    let unsubChallenges: (() => void) | null = null;
 
     const startSync = async () => {
       setCloudSyncStatus('syncing');
@@ -980,6 +1152,86 @@ export default function App() {
             }
           },
         );
+
+        unsubChallenges = subscribeUserChallengeProgress(
+          cloudUser.uid,
+          (cloudProgressMap, challengeIds, meta) => {
+            if (cancelled) return;
+            knownCloudChallengeIdsRef.current = new Set(challengeIds);
+
+            if (!meta.hasPendingWrites) {
+              for (const rec of Object.values(cloudProgressMap)) {
+                syncedChallengeFpRef.current.set(
+                  rec.challengeId,
+                  computeChallengeProgressFingerprint(rec),
+                );
+              }
+            }
+
+            const merged = mergeChallengeProgressMaps(
+              challengeProgressRef.current,
+              cloudProgressMap,
+            );
+            challengeProgressRef.current = merged;
+            setChallengeProgress(merged);
+            saveChallengeProgress(merged);
+
+            if (meta.fromCache || meta.hasPendingWrites) {
+              return;
+            }
+
+            const plannedChallenges = Object.values(merged).filter((rec) => {
+              if (inFlightChallengeUploadsRef.current.has(rec.challengeId)) {
+                return false;
+              }
+              const fp = computeChallengeProgressFingerprint(rec);
+              if (syncedChallengeFpRef.current.get(rec.challengeId) === fp) {
+                return false;
+              }
+              return (
+                rec.status !== 'untouched' ||
+                rec.hintsRevealed > 0 ||
+                rec.draftWires.length > 0 ||
+                challengeIds.has(rec.challengeId)
+              );
+            });
+
+            if (plannedChallenges.length > 0) {
+              for (const rec of plannedChallenges) {
+                inFlightChallengeUploadsRef.current.add(rec.challengeId);
+              }
+              void Promise.all(
+                plannedChallenges.map((rec) => {
+                  const fp = computeChallengeProgressFingerprint(rec);
+                  return upsertCloudChallengeProgress(
+                    cloudUser.uid,
+                    rec,
+                    challengeIds.has(rec.challengeId),
+                  )
+                    .then(() => {
+                      knownCloudChallengeIdsRef.current.add(rec.challengeId);
+                      syncedChallengeFpRef.current.set(rec.challengeId, fp);
+                      pendingCloudChallengeIdsRef.current.delete(rec.challengeId);
+                    })
+                    .finally(() => {
+                      inFlightChallengeUploadsRef.current.delete(rec.challengeId);
+                    });
+                }),
+              ).catch(() => {
+                if (!cancelled) {
+                  setCloudSyncStatus('error');
+                  setCloudSyncError('課題進捗のアップロードに失敗しました');
+                }
+              });
+            }
+          },
+          () => {
+            if (!cancelled) {
+              setCloudSyncStatus('error');
+              setCloudSyncError('課題進捗の同期に失敗しました');
+            }
+          },
+        );
       } catch {
         if (!cancelled) {
           setCloudSyncStatus('error');
@@ -994,6 +1246,7 @@ export default function App() {
       cancelled = true;
       unsubCircuits?.();
       unsubBlocks?.();
+      unsubChallenges?.();
     };
   }, [cloudUser, ensureCloudWorkspaceReady]);
 
@@ -1057,6 +1310,71 @@ export default function App() {
         autosaveTimerRef.current = null;
       }
 
+      const activeChId = activeChallengeIdRef.current;
+      if (activeChId) {
+        const challenge = getChallengeById(activeChId);
+        if (!challenge) return circuitsRef.current;
+
+        if (!isDirtyRef.current && !options?.forceWrite) {
+          if (options?.immediateCloud) {
+            void flushPendingChallengeCloudSync();
+          }
+          return circuitsRef.current;
+        }
+
+        const latestState = presentRef.current;
+        const ensured = ensureChallengeFixedPins(
+          challenge,
+          latestState.nodes,
+          latestState.wires,
+        );
+        const base =
+          challengeProgressRef.current[challenge.id] ??
+          createEmptyChallengeProgress(challenge);
+        const logicGateCount = countChallengeLogicGates(challenge, ensured.nodes);
+        const hasProgress =
+          logicGateCount > 0 ||
+          ensured.wires.length > 0 ||
+          base.hintsRevealed > 0;
+        const nextStatus =
+          base.status === 'cleared'
+            ? 'cleared'
+            : hasProgress
+              ? 'in_progress'
+              : 'untouched';
+
+        const nextRecord: ChallengeProgressRecord = {
+          ...base,
+          status: nextStatus,
+          draftNodes: ensured.nodes,
+          draftWires: ensured.wires,
+          updatedAt: Date.now(),
+        };
+
+        const nextMap: ChallengeProgressMap = {
+          ...challengeProgressRef.current,
+          [challenge.id]: nextRecord,
+        };
+        challengeProgressRef.current = nextMap;
+        setChallengeProgress(nextMap);
+        isDirtyRef.current = false;
+        const savedOk = saveChallengeProgress(nextMap);
+        setSaveStatus(savedOk ? 'saved' : 'error');
+
+        if (
+          cloudUserRef.current &&
+          (nextRecord.status !== 'untouched' ||
+            knownCloudChallengeIdsRef.current.has(challenge.id))
+        ) {
+          if (options?.immediateCloud || options?.forceWrite) {
+            void pushChallengeProgressToCloud(nextRecord);
+          } else {
+            scheduleCloudChallengeSync(nextRecord);
+          }
+        }
+        return circuitsRef.current;
+      }
+
       const currentId = activeIdRef.current;
       const latestState = presentRef.current;
       const currentList = circuitsRef.current;
@@ -1106,7 +1424,14 @@ export default function App() {
       }
       return nextList;
     },
-    [flushPendingCloudSync, persistWorkspace, scheduleCloudCircuitSync],
+    [
+      flushPendingChallengeCloudSync,
+      flushPendingCloudSync,
+      persistWorkspace,
+      pushChallengeProgressToCloud,
+      scheduleCloudChallengeSync,
+      scheduleCloudCircuitSync,
+    ],
   );
 
   const markDirtyAndScheduleAutosave = useCallback(
@@ -1115,17 +1440,21 @@ export default function App() {
       isDirtyRef.current = true;
       setSaveStatus('saving');
 
-      const doc = circuitsRef.current.find((c) => c.id === activeIdRef.current);
-      saveActiveDraft({
-        circuitId: activeIdRef.current,
-        name: doc?.name ?? '無題の回路',
-        nodes: nextState.nodes,
-        wires: nextState.wires,
-        ...(nextState.groups && nextState.groups.length > 0
-          ? { groups: nextState.groups }
-          : {}),
-        updatedAt: Date.now(),
-      });
+      if (activeChallengeIdRef.current) {
+        setIsDirtySinceGrade(true);
+      } else {
+        const doc = circuitsRef.current.find((c) => c.id === activeIdRef.current);
+        saveActiveDraft({
+          circuitId: activeIdRef.current,
+          name: doc?.name ?? '無題の回路',
+          nodes: nextState.nodes,
+          wires: nextState.wires,
+          ...(nextState.groups && nextState.groups.length > 0
+            ? { groups: nextState.groups }
+            : {}),
+          updatedAt: Date.now(),
+        });
+      }
 
       if (autosaveTimerRef.current !== null) {
         window.clearTimeout(autosaveTimerRef.current);
@@ -1210,8 +1539,13 @@ export default function App() {
     const flushIfNeeded = () => {
       if (isDirtyRef.current) {
         flushActiveCircuit({ immediateCloud: true });
-      } else if (pendingCloudCircuitIdsRef.current.size > 0) {
-        void flushPendingCloudSync();
+      } else {
+        if (pendingCloudCircuitIdsRef.current.size > 0) {
+          void flushPendingCloudSync();
+        }
+        if (pendingCloudChallengeIdsRef.current.size > 0) {
+          void flushPendingChallengeCloudSync();
+        }
       }
     };
     const handleVisibility = () => {
@@ -1233,8 +1567,11 @@ export default function App() {
       if (cloudSyncTimerRef.current !== null) {
         window.clearTimeout(cloudSyncTimerRef.current);
       }
+      if (cloudChallengeSyncTimerRef.current !== null) {
+        window.clearTimeout(cloudChallengeSyncTimerRef.current);
+      }
     };
-  }, [flushActiveCircuit, flushPendingCloudSync]);
+  }, [flushActiveCircuit, flushPendingChallengeCloudSync, flushPendingCloudSync]);
 
   useEffect(() => {
     saveSettings(settings);
@@ -1280,6 +1617,11 @@ export default function App() {
   }, [future, markDirtyAndScheduleAutosave, present]);
 
   const handleSaveCurrent = useCallback(() => {
+    if (activeChallengeIdRef.current) {
+      flushActiveCircuit({ forceWrite: true, immediateCloud: true });
+      showToast('課題の解答ドラフトを保存しました');
+      return;
+    }
     if (!activeDoc) return;
     const latestList = flushActiveCircuit({ forceWrite: true });
     const nextSnaps = pushCircuitSnapshot(
@@ -1336,9 +1678,11 @@ export default function App() {
     const contentW = Math.max(120, maxX - minX);
     const contentH = Math.max(100, maxY - minY);
     const sidePad = 64;
+    const rightPad =
+      activeChallengeIdRef.current && width >= 900 ? 376 : sidePad;
     const topPad = 48;
     const bottomPad = settings.showMinimap && width >= 640 ? 136 : 84;
-    const usableW = Math.max(200, width - sidePad * 2);
+    const usableW = Math.max(200, width - sidePad - rightPad);
     const usableH = Math.max(180, height - topPad - bottomPad);
     const zoom = Math.min(
       1.18,
@@ -1346,11 +1690,12 @@ export default function App() {
     );
     const cx = (minX + maxX) / 2;
     const cy = (minY + maxY) / 2;
+    const targetCenterX = sidePad + usableW / 2;
     const targetCenterY = topPad + usableH / 2;
 
     setViewport({
       zoom,
-      x: width / 2 - cx * zoom,
+      x: targetCenterX - cx * zoom,
       y: targetCenterY - cy * zoom,
     });
   }, [settings.showMinimap]);
@@ -1362,7 +1707,14 @@ export default function App() {
       pendingFitViewRef.current = false;
       handleFitView();
     }
-  }, [activeView, activeId, editorOpenSeq, circuitSwitchSeq, handleFitView]);
+  }, [
+    activeView,
+    activeId,
+    activeChallengeId,
+    editorOpenSeq,
+    circuitSwitchSeq,
+    handleFitView,
+  ]);
 
   const handleFocusNode = useCallback(
     (nodeId: string) => {
@@ -1424,12 +1776,26 @@ export default function App() {
 
   const handleAddGateAtViewportCenter = useCallback(
     (type: GateType) => {
+      if (activeChallengeIdRef.current) {
+        const ch = getChallengeById(activeChallengeIdRef.current);
+        if (ch && !isGateAllowedInChallenge(ch, type)) {
+          showToast(
+            getChallengeGateRestrictionReason(ch, type) ??
+              'この課題ではこの部品は使用できません',
+          );
+          return;
+        }
+      }
       const el = document.querySelector('[data-testid="circuit-canvas"]');
       const rect = el?.getBoundingClientRect();
       const width = rect?.width || window.innerWidth;
       const height = rect?.height || window.innerHeight - 112;
 
-      const baseCenterX = (width / 2 - viewport.x) / viewport.zoom;
+      const usableCenterScreenX =
+        activeChallengeIdRef.current && width >= 900
+          ? (width - 360) / 2
+          : width / 2;
+      const baseCenterX = (usableCenterScreenX - viewport.x) / viewport.zoom;
       const baseCenterY = (height / 2 - viewport.y) / viewport.zoom;
 
       // Subtle ergonomic horizontal bias so INPUT -> Gate -> OUTPUT tap flow separates naturally
@@ -1476,7 +1842,15 @@ export default function App() {
       setSelectedWireIds(new Set());
       setSelectedGroupId(null);
     },
-    [commitState, present.groups, present.nodes, present.wires, settings.snapToGrid, viewport],
+    [
+      commitState,
+      present.groups,
+      present.nodes,
+      present.wires,
+      settings.snapToGrid,
+      showToast,
+      viewport,
+    ],
   );
 
   const handleInsertRerouteOnWire = useCallback(
@@ -1548,6 +1922,17 @@ export default function App() {
 
   const handleDropGateAt = useCallback(
     (type: GateType, worldX: number, worldY: number) => {
+      if (activeChallengeIdRef.current) {
+        const ch = getChallengeById(activeChallengeIdRef.current);
+        if (ch && !isGateAllowedInChallenge(ch, type)) {
+          setDraggingPaletteGate(null);
+          showToast(
+            getChallengeGateRestrictionReason(ch, type) ??
+              'この課題ではこの部品は使用できません',
+          );
+          return;
+        }
+      }
       if (type === 'REROUTE') {
         const nearbyWire = findWireNearPoint(
           presentRef.current.nodes,
@@ -1583,6 +1968,7 @@ export default function App() {
       present.wires,
       settings.snapToGrid,
       settings.wireStyle,
+      showToast,
     ],
   );
 
@@ -1616,6 +2002,13 @@ export default function App() {
 
   const handleUpdateNodeLabel = useCallback(
     (nodeId: string, label: string) => {
+      if (activeChallengeIdRef.current) {
+        const ch = getChallengeById(activeChallengeIdRef.current);
+        if (ch && isFixedChallengeNode(ch, nodeId)) {
+          showToast('課題の固定ピン名は変更できません');
+          return;
+        }
+      }
       const nextNodes = present.nodes.map((n) =>
         n.id === nodeId ? { ...n, label } : n,
       );
@@ -1625,7 +2018,7 @@ export default function App() {
         ...(present.groups ? { groups: present.groups } : {}),
       });
     },
-    [commitState, present.groups, present.nodes, present.wires],
+    [commitState, present.groups, present.nodes, present.wires, showToast],
   );
 
   const handleUpdateCustomMeta = useCallback(
@@ -1911,6 +2304,10 @@ export default function App() {
       targetIds: Set<string>,
       options?: { title?: string; memo?: string },
     ) => {
+      if (activeChallengeIdRef.current) {
+        showToast('課題モードではブロック化（マイIC作成）を使用できません');
+        return;
+      }
       const res = bundleNodesIntoCustomBlock(present, targetIds, {
         ...options,
         snap: settings.snapToGrid,
@@ -2006,6 +2403,10 @@ export default function App() {
 
   const handleAddCustomBlockFromLibrary = useCallback(
     (item: CustomBlockLibraryItem) => {
+      if (activeChallengeIdRef.current) {
+        showToast('課題モードではマイICを使用できません');
+        return;
+      }
       const el = document.querySelector('[data-testid="circuit-canvas"]');
       const rect = el?.getBoundingClientRect();
       const width = rect?.width || window.innerWidth;
@@ -2037,6 +2438,20 @@ export default function App() {
     (nodeId: string, nextType: GateType) => {
       const current = present.nodes.find((n) => n.id === nodeId);
       if (!current) return;
+      if (activeChallengeIdRef.current) {
+        const ch = getChallengeById(activeChallengeIdRef.current);
+        if (ch && isFixedChallengeNode(ch, nodeId)) {
+          showToast('課題の固定ピンは変更できません');
+          return;
+        }
+        if (ch && !isGateAllowedInChallenge(ch, nextType)) {
+          showToast(
+            getChallengeGateRestrictionReason(ch, nextType) ??
+              'この課題ではこのゲートに置き換えできません',
+          );
+          return;
+        }
+      }
       const res = replaceGateType(present, nodeId, nextType, settings.snapToGrid);
       if (!res.replaced) return;
       commitState(res.state);
@@ -2134,6 +2549,16 @@ export default function App() {
   const handlePaste = useCallback(
     (targetCenter?: { x: number; y: number }) => {
       if (!clipboard) return;
+      if (activeChallengeIdRef.current) {
+        const ch = getChallengeById(activeChallengeIdRef.current);
+        if (
+          ch &&
+          clipboard.nodes.some((n) => !isGateAllowedInChallenge(ch, n.type))
+        ) {
+          showToast('この課題では貼り付けできない部品が含まれています');
+          return;
+        }
+      }
       const res = pasteFromClipboard(
         present,
         clipboard,
@@ -2146,12 +2571,27 @@ export default function App() {
       setSelectedWireIds(new Set());
       setSelectedGroupId(null);
     },
-    [clipboard, commitState, present, settings.snapToGrid],
+    [clipboard, commitState, present, settings.snapToGrid, showToast],
   );
 
   const handleDuplicateSelection = useCallback(
     (overrideNodeIds?: Set<string>) => {
-      const targetIds = overrideNodeIds ?? selectedNodeIds;
+      let targetIds = overrideNodeIds ?? selectedNodeIds;
+      if (activeChallengeIdRef.current) {
+        const ch = getChallengeById(activeChallengeIdRef.current);
+        if (ch) {
+          const allowedIds = new Set(
+            Array.from(targetIds).filter((id) => !isFixedChallengeNode(ch, id)),
+          );
+          if (allowedIds.size === 0) {
+            if (targetIds.size > 0) {
+              showToast('課題の固定ピンは複製できません');
+            }
+            return;
+          }
+          targetIds = allowedIds;
+        }
+      }
       const clip = copySelectionToClipboard(present, targetIds);
       if (!clip) return;
       const res = pasteFromClipboard(present, clip, settings.snapToGrid);
@@ -2160,15 +2600,36 @@ export default function App() {
       setSelectedWireIds(new Set());
       setSelectedGroupId(null);
     },
-    [commitState, present, selectedNodeIds, settings.snapToGrid],
+    [commitState, present, selectedNodeIds, settings.snapToGrid, showToast],
   );
 
   const handleDeleteSelection = useCallback(
     (nodeIds?: Set<string>, wireIds?: Set<string>, groupIds?: Set<string>) => {
-      const nSet = nodeIds ?? selectedNodeIds;
+      let nSet = nodeIds ?? selectedNodeIds;
       const wSet = wireIds ?? selectedWireIds;
       const gSet =
         groupIds ?? (selectedGroupId ? new Set([selectedGroupId]) : new Set<string>());
+      if (nSet.size === 0 && wSet.size === 0 && gSet.size === 0) return;
+
+      if (activeChallengeIdRef.current) {
+        const ch = getChallengeById(activeChallengeIdRef.current);
+        if (ch) {
+          const removableNodes = new Set(
+            Array.from(nSet).filter((id) => !isFixedChallengeNode(ch, id)),
+          );
+          if (
+            removableNodes.size === 0 &&
+            wSet.size === 0 &&
+            gSet.size === 0 &&
+            nSet.size > 0
+          ) {
+            showToast('課題の固定ピン（入力・出力）は削除できません');
+            return;
+          }
+          nSet = removableNodes;
+        }
+      }
+
       if (nSet.size === 0 && wSet.size === 0 && gSet.size === 0) return;
       const next = deleteNodesAndWires(present, nSet, wSet, gSet);
       commitState(next);
@@ -2176,7 +2637,7 @@ export default function App() {
       setSelectedWireIds(new Set());
       setSelectedGroupId(null);
     },
-    [commitState, present, selectedGroupId, selectedNodeIds, selectedWireIds],
+    [commitState, present, selectedGroupId, selectedNodeIds, selectedWireIds, showToast],
   );
 
   // Keyboard shortcuts for desktop users (only active in circuit editor)
@@ -2291,6 +2752,10 @@ export default function App() {
   // Circuit document actions (always flush pending edits first so nothing is lost)
   const switchToCircuit = useCallback(
     (doc: CircuitDocument) => {
+      activeChallengeIdRef.current = null;
+      setActiveChallengeId(null);
+      setGradeResult(null);
+      setIsDirtySinceGrade(false);
       activeIdRef.current = doc.id;
       setActiveId(doc.id);
       recordCircuitOpened(doc.id);
@@ -2367,7 +2832,10 @@ export default function App() {
     (id: string) => {
       const found = circuitsRef.current.find((c) => c.id === id);
       if (!found) return;
-      if (found.id !== activeIdRef.current) {
+      if (
+        activeChallengeIdRef.current !== null ||
+        found.id !== activeIdRef.current
+      ) {
         switchToCircuit(found);
         persistWorkspace(
           circuitsRef.current,
@@ -2390,16 +2858,276 @@ export default function App() {
     ],
   );
 
-  const handleGoHome = useCallback(() => {
-    const savedName = activeDoc?.name ?? '無題の回路';
+  const handleOpenChallenge = useCallback(
+    (challengeId: string, options?: { replaceUrl?: boolean }) => {
+      const challenge = getChallengeById(challengeId);
+      if (!challenge) return;
+
+      if (activeViewRef.current === 'editor') {
+        flushActiveCircuit({ immediateCloud: true });
+      }
+
+      const saved = challengeProgressRef.current[challenge.id];
+      const nextState: CircuitState =
+        saved && saved.draftNodes.length > 0
+          ? (() => {
+              const ensured = ensureChallengeFixedPins(
+                challenge,
+                saved.draftNodes,
+                saved.draftWires,
+              );
+              return { nodes: ensured.nodes, wires: ensured.wires };
+            })()
+          : createInitialChallengeCircuit(challenge);
+
+      activeChallengeIdRef.current = challenge.id;
+      setActiveChallengeId(challenge.id);
+      prevSimValuesRef.current = {};
+      prevSeqStateRef.current = {};
+      setClockRunning(false);
+      setClockLevel(0);
+      setClockStepSeq((s) => s + 1);
+      presentRef.current = nextState;
+      setPresent(nextState);
+      setPast([]);
+      setFuture([]);
+      setSelectedNodeIds(new Set());
+      setSelectedWireIds(new Set());
+      setSelectedGroupId(null);
+      setPendingConnection(null);
+      setContextMenuTarget(null);
+      setIsCircuitsOpen(false);
+      setIsSearchOpen(false);
+      setGradeResult(null);
+      setIsDirtySinceGrade(false);
+      isDirtyRef.current = false;
+      setSaveStatus(storageHealth.localStorageOk ? 'saved' : 'error');
+      pendingFitViewRef.current = true;
+
+      if (activeViewRef.current !== 'editor') {
+        openEditorWithAnimation();
+      } else {
+        setCircuitSwitchSeq((s) => s + 1);
+      }
+      syncUrl(getChallengePath(challenge.slug), Boolean(options?.replaceUrl));
+    },
+    [
+      flushActiveCircuit,
+      openEditorWithAnimation,
+      storageHealth.localStorageOk,
+      syncUrl,
+    ],
+  );
+
+  const handleGradeChallenge = useCallback(() => {
+    const chId = activeChallengeIdRef.current;
+    if (!chId) return;
+    const challenge = getChallengeById(chId);
+    if (!challenge) return;
+
+    const base =
+      challengeProgressRef.current[challenge.id] ??
+      createEmptyChallengeProgress(challenge);
+    const ensured = ensureChallengeFixedPins(
+      challenge,
+      presentRef.current.nodes,
+      presentRef.current.wires,
+    );
+    const result = gradeChallengeCircuit(
+      challenge,
+      ensured.nodes,
+      ensured.wires,
+      base.hintsRevealed,
+    );
+
+    setGradeResult(result);
+    setIsDirtySinceGrade(false);
+
+    const now = Date.now();
+    const nextRecord: ChallengeProgressRecord = {
+      ...base,
+      status: result.passed
+        ? 'cleared'
+        : base.status === 'cleared'
+          ? 'cleared'
+          : 'in_progress',
+      bestStars: result.passed
+        ? (Math.max(base.bestStars, result.stars) as 0 | 1 | 2 | 3)
+        : base.bestStars,
+      bestGateCount: result.passed
+        ? base.bestGateCount === null
+          ? result.gateCount
+          : Math.min(base.bestGateCount, result.gateCount)
+        : base.bestGateCount,
+      clearedAt: result.passed ? (base.clearedAt ?? now) : base.clearedAt,
+      draftNodes: ensured.nodes,
+      draftWires: ensured.wires,
+      updatedAt: now,
+    };
+
+    const nextMap: ChallengeProgressMap = {
+      ...challengeProgressRef.current,
+      [challenge.id]: nextRecord,
+    };
+    challengeProgressRef.current = nextMap;
+    setChallengeProgress(nextMap);
+    isDirtyRef.current = false;
+    saveChallengeProgress(nextMap);
+    setSaveStatus('saved');
+
+    if (cloudUserRef.current) {
+      void pushChallengeProgressToCloud(nextRecord);
+    }
+
+    if (result.passed) {
+      showToast(`課題クリア！ ★${result.stars}/3`, {
+        description: `使用ゲート ${result.gateCount}個 · 全${result.totalCount}パターン一致`,
+        tone: 'success',
+        duration: 4200,
+      });
+    } else {
+      showToast(result.summaryMessage || 'まだ条件を満たしていません', {
+        description: '真理値表の不一致行をクリックすると入力を再現できます',
+        duration: 3600,
+      });
+    }
+  }, [pushChallengeProgressToCloud, showToast]);
+
+  const handleRevealChallengeHint = useCallback(
+    (level: 1 | 2) => {
+      const chId = activeChallengeIdRef.current;
+      if (!chId) return;
+      const challenge = getChallengeById(chId);
+      if (!challenge) return;
+
+      const base =
+        challengeProgressRef.current[challenge.id] ??
+        createEmptyChallengeProgress(challenge);
+      const nextHints = Math.max(base.hintsRevealed, level) as 0 | 1 | 2;
+      if (nextHints === base.hintsRevealed) return;
+
+      const ensured = ensureChallengeFixedPins(
+        challenge,
+        presentRef.current.nodes,
+        presentRef.current.wires,
+      );
+      const nextRecord: ChallengeProgressRecord = {
+        ...base,
+        status: base.status === 'cleared' ? 'cleared' : 'in_progress',
+        hintsRevealed: nextHints,
+        draftNodes: ensured.nodes,
+        draftWires: ensured.wires,
+        updatedAt: Date.now(),
+      };
+      const nextMap: ChallengeProgressMap = {
+        ...challengeProgressRef.current,
+        [challenge.id]: nextRecord,
+      };
+      challengeProgressRef.current = nextMap;
+      setChallengeProgress(nextMap);
+      saveChallengeProgress(nextMap);
+      if (cloudUserRef.current) {
+        scheduleCloudChallengeSync(nextRecord);
+      }
+    },
+    [scheduleCloudChallengeSync],
+  );
+
+  const handleApplyChallengeInputPattern = useCallback(
+    (pattern: Record<string, 0 | 1>) => {
+      const nextNodes = presentRef.current.nodes.map((n) => {
+        if (n.type === 'INPUT' && pattern[n.id] !== undefined) {
+          return { ...n, value: pattern[n.id] };
+        }
+        return n;
+      });
+      const nextState: CircuitState = {
+        nodes: nextNodes,
+        wires: presentRef.current.wires,
+        ...(presentRef.current.groups ? { groups: presentRef.current.groups } : {}),
+      };
+      presentRef.current = nextState;
+      setPresent(nextState);
+    },
+    [],
+  );
+
+  const handleResetChallenge = useCallback(() => {
+    const chId = activeChallengeIdRef.current;
+    if (!chId) return;
+    const challenge = getChallengeById(chId);
+    if (!challenge) return;
+
+    const fresh = createInitialChallengeCircuit(challenge);
+    setPast((prev) => [...prev.slice(-(MAX_HISTORY - 1)), presentRef.current]);
+    setFuture([]);
+    presentRef.current = fresh;
+    setPresent(fresh);
+    setSelectedNodeIds(new Set());
+    setSelectedWireIds(new Set());
+    setSelectedGroupId(null);
+    setPendingConnection(null);
+    setGradeResult(null);
+    setIsDirtySinceGrade(false);
+    isDirtyRef.current = true;
+    flushActiveCircuit({ forceWrite: true });
+    pendingFitViewRef.current = true;
+    setCircuitSwitchSeq((s) => s + 1);
+    showToast('課題を初期状態にリセットしました');
+  }, [flushActiveCircuit, showToast]);
+
+  const handleSaveChallengeAsMyCircuit = useCallback(() => {
+    const chId = activeChallengeIdRef.current;
+    if (!chId) return;
+    const challenge = getChallengeById(chId);
+    if (!challenge) return;
+
     flushActiveCircuit({ immediateCloud: true });
+    const newDoc: CircuitDocument = {
+      id: generateId('circuit'),
+      name: `${challenge.title} (解答)`,
+      updatedAt: Date.now(),
+      nodes: presentRef.current.nodes.map((n) => cloneNode(n)),
+      wires: presentRef.current.wires.map((w) => ({ ...w })),
+    };
+    const nextList = [newDoc, ...circuitsRef.current];
+    circuitsRef.current = nextList;
+    setCircuits(nextList);
+    switchToCircuit(newDoc);
+    persistWorkspace(nextList, trashRef.current, snapshotsRef.current, newDoc.id);
+    syncUrl(getCircuitPath(newDoc.id));
+    if (cloudUserRef.current) void pushCircuitToCloud(newDoc);
+    showToast(`「${newDoc.name}」をマイ回路に保存しました`, {
+      tone: 'success',
+    });
+  }, [
+    flushActiveCircuit,
+    persistWorkspace,
+    pushCircuitToCloud,
+    showToast,
+    switchToCircuit,
+    syncUrl,
+  ]);
+
+  const handleGoHome = useCallback(() => {
+    const activeCh = activeChallengeIdRef.current
+      ? getChallengeById(activeChallengeIdRef.current)
+      : null;
+    const savedName = activeCh
+      ? `課題「${activeCh.title}」`
+      : `「${activeDoc?.name ?? '無題の回路'}」`;
+    flushActiveCircuit({ immediateCloud: true });
+    activeChallengeIdRef.current = null;
+    setActiveChallengeId(null);
+    setGradeResult(null);
+    setIsDirtySinceGrade(false);
     setClockRunning(false);
     setPendingConnection(null);
     setContextMenuTarget(null);
     setHomeAnimateEnter(true);
     setActiveView('home');
     syncUrl(HOME_PATH);
-    showToast(`「${savedName}」を保存しました`, {
+    showToast(`${savedName}を保存しました`, {
       description: cloudUserRef.current
         ? '端末とクラウドに同期しました'
         : '端末に自動保存しました',
@@ -2416,15 +3144,17 @@ export default function App() {
     }
   }, [authLoading, cloudUser, syncUrl]);
 
-  // Keep browser tab title synchronized with the current route and circuit name
+  // Keep browser tab title synchronized with the current route and circuit/challenge name
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    if (activeView === 'editor' && activeDoc?.name) {
+    if (activeView === 'editor' && activeChallenge) {
+      document.title = `LogiGrid｜課題：${activeChallenge.title}`;
+    } else if (activeView === 'editor' && activeDoc?.name) {
       document.title = `LogiGrid｜${activeDoc.name}`;
     } else {
       document.title = 'LogiGrid｜論理回路';
     }
-  }, [activeDoc?.name, activeView]);
+  }, [activeChallenge, activeDoc?.name, activeView]);
 
   // Browser Back / Forward navigation support
   useEffect(() => {
@@ -2433,6 +3163,10 @@ export default function App() {
       if (route.kind === 'home') {
         if (activeViewRef.current === 'editor') {
           flushActiveCircuit({ immediateCloud: true });
+          activeChallengeIdRef.current = null;
+          setActiveChallengeId(null);
+          setGradeResult(null);
+          setIsDirtySinceGrade(false);
           setClockRunning(false);
           setPendingConnection(null);
           setContextMenuTarget(null);
@@ -2449,8 +3183,16 @@ export default function App() {
         return;
       }
 
+      if (route.kind === 'challenge') {
+        handleOpenChallenge(route.challengeId, { replaceUrl: true });
+        return;
+      }
+
       const matched = circuitsRef.current.find((c) => c.id === route.circuitId);
       if (!matched) {
+        activeChallengeIdRef.current = null;
+        setActiveChallengeId(null);
+        setGradeResult(null);
         setActiveView('home');
         syncUrl(HOME_PATH, true);
         return;
@@ -2459,7 +3201,10 @@ export default function App() {
       if (activeViewRef.current === 'editor') {
         flushActiveCircuit({ immediateCloud: true });
       }
-      if (matched.id !== activeIdRef.current) {
+      if (
+        activeChallengeIdRef.current !== null ||
+        matched.id !== activeIdRef.current
+      ) {
         switchToCircuit(matched);
         persistWorkspace(
           circuitsRef.current,
@@ -2487,6 +3232,7 @@ export default function App() {
   }, [
     flushActiveCircuit,
     handleCreateNewCircuit,
+    handleOpenChallenge,
     openEditorWithAnimation,
     persistWorkspace,
     recordCircuitOpened,
@@ -2884,7 +3630,10 @@ export default function App() {
 
   const handleSignOut = async () => {
     flushActiveCircuit({ immediateCloud: true });
-    await flushPendingCloudSync();
+    await Promise.all([
+      flushPendingCloudSync(),
+      flushPendingChallengeCloudSync(),
+    ]);
     try {
       await signOutAccount();
       showToast('ログアウトしました（ローカルデータは保持されます）');
@@ -2907,8 +3656,27 @@ export default function App() {
       customLibraryRef.current,
       syncedBlockFpRef.current,
     );
+    const plannedChallenges = Object.values(challengeProgressRef.current)
+      .filter((rec) => {
+        const fp = computeChallengeProgressFingerprint(rec);
+        if (syncedChallengeFpRef.current.get(rec.challengeId) === fp) return false;
+        return (
+          rec.status !== 'untouched' ||
+          rec.hintsRevealed > 0 ||
+          rec.draftWires.length > 0 ||
+          knownCloudChallengeIdsRef.current.has(rec.challengeId)
+        );
+      })
+      .map((rec) => ({
+        record: rec,
+        fingerprint: computeChallengeProgressFingerprint(rec),
+      }));
 
-    if (plannedCircuits.length === 0 && plannedBlocks.length === 0) {
+    if (
+      plannedCircuits.length === 0 &&
+      plannedBlocks.length === 0 &&
+      plannedChallenges.length === 0
+    ) {
       setCloudSyncStatus('synced');
       setLastCloudSyncedAt(Date.now());
       showToast('すべて最新の状態です');
@@ -2941,6 +3709,17 @@ export default function App() {
             syncedBlockFpRef.current.set(blockItem.id, fingerprint);
           }),
         ),
+        ...plannedChallenges.map(({ record, fingerprint }) =>
+          upsertCloudChallengeProgress(
+            user.uid,
+            record,
+            knownCloudChallengeIdsRef.current.has(record.challengeId),
+          ).then(() => {
+            knownCloudChallengeIdsRef.current.add(record.challengeId);
+            syncedChallengeFpRef.current.set(record.challengeId, fingerprint);
+            pendingCloudChallengeIdsRef.current.delete(record.challengeId);
+          }),
+        ),
       ]);
       setCloudSyncStatus('synced');
       setLastCloudSyncedAt(Date.now());
@@ -2969,6 +3748,29 @@ export default function App() {
     return getNodesInsideGroup(selectedGroup, present.nodes).length;
   }, [present.nodes, selectedGroup]);
 
+  const activeChallengeProgress = useMemo(() => {
+    if (!activeChallenge) return null;
+    return (
+      challengeProgress[activeChallenge.id] ??
+      createEmptyChallengeProgress(activeChallenge)
+    );
+  }, [activeChallenge, challengeProgress]);
+
+  const activeChallengeGateCount = useMemo(() => {
+    if (!activeChallenge) return 0;
+    return countChallengeLogicGates(activeChallenge, present.nodes);
+  }, [activeChallenge, present.nodes]);
+
+  const activeChallengeInputPattern = useMemo(() => {
+    const pattern: Record<string, 0 | 1> = {};
+    if (!activeChallenge) return pattern;
+    for (const pin of activeChallenge.inputs) {
+      const node = present.nodes.find((n) => n.id === pin.id);
+      pattern[pin.id] = node?.value === 1 ? 1 : 0;
+    }
+    return pattern;
+  }, [activeChallenge, present.nodes]);
+
   return (
     <div className="h-[100dvh] w-screen flex flex-col overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
       {activeView === 'home' ? (
@@ -2982,6 +3784,7 @@ export default function App() {
           theme={settings.theme}
           recentlyDuplicatedId={recentlyDuplicatedId}
           animateEnter={homeAnimateEnter}
+          challengeProgress={challengeProgress}
           onToggleTheme={() =>
             setSettings((prev) => ({
               ...prev,
@@ -2989,6 +3792,7 @@ export default function App() {
             }))
           }
           onOpenCircuit={handleOpenCircuitFromHome}
+          onOpenChallenge={(challengeId) => handleOpenChallenge(challengeId)}
           onCreateNew={handleCreateNewCircuit}
           onRenameCircuit={handleRenameCircuitById}
           onDuplicateCircuit={handleDuplicateCircuit}
@@ -3013,6 +3817,11 @@ export default function App() {
           >
             <TopBar
               circuitName={activeDoc?.name ?? '無題の回路'}
+              challengeContext={
+                activeChallenge
+                  ? { level: activeChallenge.level, title: activeChallenge.title }
+                  : null
+              }
               saveStatus={saveStatus}
               saveError={storageHealth.errorMessage}
               canUndo={past.length > 0}
@@ -3187,16 +3996,43 @@ export default function App() {
               onOpenHelp={() => setIsHelpOpen(true)}
             />
 
+            {activeChallenge && activeChallengeProgress && (
+              <ChallengePanel
+                challenge={activeChallenge}
+                progress={activeChallengeProgress}
+                currentGateCount={activeChallengeGateCount}
+                gradeResult={gradeResult}
+                isDirtySinceGrade={isDirtySinceGrade}
+                activeInputPattern={activeChallengeInputPattern}
+                onGrade={handleGradeChallenge}
+                onRevealHint={handleRevealChallengeHint}
+                onApplyInputPattern={handleApplyChallengeInputPattern}
+                onResetChallenge={handleResetChallenge}
+                onSaveAsMyCircuit={handleSaveChallengeAsMyCircuit}
+                onOpenNextChallenge={(nextId) => handleOpenChallenge(nextId)}
+              />
+            )}
+
             {singleSelectedNode && (
               <GateInspector
                 node={singleSelectedNode}
                 value={simulation.nodeValues[singleSelectedNode.id] ?? 0}
                 portValues={simulation.portValues[singleSelectedNode.id] ?? {}}
                 theme={settings.theme}
+                dockSide={activeChallenge ? 'left' : 'right'}
+                isLockedPin={Boolean(
+                  activeChallenge &&
+                    isFixedChallengeNode(activeChallenge, singleSelectedNode.id),
+                )}
                 onToggleInput={handleToggleInput}
                 onStepClock={handleStepClock}
                 onUpdateLabel={handleUpdateNodeLabel}
-                onReplaceGate={handleReplaceGate}
+                onReplaceGate={
+                  activeChallenge &&
+                  isFixedChallengeNode(activeChallenge, singleSelectedNode.id)
+                    ? undefined
+                    : handleReplaceGate
+                }
                 onUpdateCustomMeta={handleUpdateCustomMeta}
                 onSaveCustomToLibrary={handleSaveCustomToLibrary}
                 onUnpackCustom={handleUnpackCustom}
@@ -3210,6 +4046,7 @@ export default function App() {
               <GroupInspector
                 group={selectedGroup}
                 insideNodeCount={selectedGroupInsideCount}
+                dockSide={activeChallenge ? 'left' : 'right'}
                 onUpdateGroup={handleUpdateGroup}
                 onFitToNodes={handleFitGroupToNodes}
                 onBundleGroup={handleBundleGroup}
@@ -3226,6 +4063,7 @@ export default function App() {
             <ComponentPalette
               customLibrary={customLibrary}
               theme={settings.theme}
+              activeChallenge={activeChallenge}
               onAddGate={(type) => {
                 handleAddGateAtViewportCenter(type);
                 setInspectorDismissed(shouldAutoDismissInspector(type));
@@ -3365,7 +4203,9 @@ export default function App() {
             dismissible
             className={
               activeView === 'editor'
-                ? 'data-[inline=false]:!right-3 data-[inline=false]:!bottom-[calc(178px+env(safe-area-inset-bottom,0px))] max-[600px]:data-[inline=false]:!right-3 max-[600px]:data-[inline=false]:!bottom-[calc(172px+env(safe-area-inset-bottom,0px))] [&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
+                ? activeChallenge
+                  ? 'data-[inline=false]:!left-3 data-[inline=false]:!right-auto data-[inline=false]:!bottom-[calc(146px+env(safe-area-inset-bottom,0px))] max-[600px]:data-[inline=false]:!left-3 max-[600px]:data-[inline=false]:!right-auto max-[600px]:data-[inline=false]:!bottom-[calc(172px+env(safe-area-inset-bottom,0px))] [&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
+                  : 'data-[inline=false]:!right-3 data-[inline=false]:!bottom-[calc(178px+env(safe-area-inset-bottom,0px))] max-[600px]:data-[inline=false]:!right-3 max-[600px]:data-[inline=false]:!bottom-[calc(172px+env(safe-area-inset-bottom,0px))] [&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
                 : '[&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
             }
           />
@@ -3440,6 +4280,10 @@ export default function App() {
         onClose={() => setIsSettingsOpen(false)}
         onUpdateSettings={setSettings}
         onClearCanvas={() => {
+          if (activeChallengeIdRef.current) {
+            handleResetChallenge();
+            return;
+          }
           commitState({ nodes: [], wires: [] });
           setSelectedNodeIds(new Set());
           setSelectedWireIds(new Set());

@@ -1,10 +1,12 @@
+import { getChallengeBySlug } from './challenges';
 import { isSampleCircuitId } from './storage';
 
 export type AppRoute =
   | { kind: 'home' }
   | { kind: 'new' }
   | { kind: 'sample'; circuitId: string; slug: string }
-  | { kind: 'project'; circuitId: string };
+  | { kind: 'project'; circuitId: string }
+  | { kind: 'challenge'; challengeId: string; slug: string };
 
 /**
  * Converts a built-in sample circuit ID (e.g. "sample_half_adder") to a clean URL slug ("half-adder").
@@ -37,6 +39,13 @@ export function getCircuitPath(circuitId: string): string {
   return `/project/${encodeURIComponent(circuitId)}`;
 }
 
+/**
+ * Returns the canonical URL pathname for a challenge.
+ */
+export function getChallengePath(slug: string): string {
+  return `/challenge/${encodeURIComponent(slug)}`;
+}
+
 export const HOME_PATH = '/';
 export const NEW_CIRCUIT_PATH = '/new';
 
@@ -52,6 +61,24 @@ export function parseAppRoute(pathname: string): AppRoute {
 
   if (normalized === '/new' || normalized === '/project/new') {
     return { kind: 'new' };
+  }
+
+  const challengeMatch = normalized.match(/^\/challenge\/([^/]+)$/);
+  if (challengeMatch) {
+    try {
+      const slug = decodeURIComponent(challengeMatch[1]);
+      const challenge = getChallengeBySlug(slug);
+      if (challenge) {
+        return {
+          kind: 'challenge',
+          challengeId: challenge.id,
+          slug: challenge.slug,
+        };
+      }
+      return { kind: 'home' };
+    } catch {
+      return { kind: 'home' };
+    }
   }
 
   const sampleMatch = normalized.match(/^\/sample\/([^/]+)$/);

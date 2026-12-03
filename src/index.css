@@ -35,6 +35,10 @@
   --danger-bg: rgba(239, 68, 68, 0.12);
   --danger-border: rgba(239, 68, 68, 0.35);
 
+  --success-text: #34D399;
+  --success-bg: rgba(16, 185, 129, 0.12);
+  --success-border: rgba(16, 185, 129, 0.32);
+
   --grid-dot: rgba(255, 255, 255, 0.11);
   --grid-major: rgba(255, 255, 255, 0.032);
   --home-stage-glow: radial-gradient(ellipse 68% 42% at 50% -4%, rgba(245, 158, 11, 0.085) 0%, rgba(255, 255, 255, 0.026) 44%, transparent 74%);
@@ -80,6 +84,10 @@
   --danger-text-hover: #B91C1C;
   --danger-bg: rgba(220, 38, 38, 0.08);
   --danger-border: rgba(220, 38, 38, 0.28);
+
+  --success-text: #059669;
+  --success-bg: rgba(5, 150, 105, 0.09);
+  --success-border: rgba(5, 150, 105, 0.28);
 
   --grid-dot: rgba(24, 24, 27, 0.14);
   --grid-major: rgba(24, 24, 27, 0.045);

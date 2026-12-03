@@ -133,6 +133,35 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidChallengeProgress(data, userId, challengeId) {
+      return data.keys().hasAll(['challengeId', 'ownerId', 'status', 'bestStars', 'hintsRevealed', 'draftNodes', 'draftWires', 'clientUpdatedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['challengeId', 'ownerId', 'status', 'bestStars', 'bestGateCount', 'hintsRevealed', 'draftNodes', 'draftWires', 'clearedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.challengeId)
+        && data.challengeId == challengeId
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.status in ['untouched', 'in_progress', 'cleared']
+        && data.bestStars is number
+        && data.bestStars >= 0
+        && data.bestStars <= 3
+        && (!('bestGateCount' in data) || (data.bestGateCount is number && data.bestGateCount >= 0 && data.bestGateCount <= 600))
+        && data.hintsRevealed is number
+        && data.hintsRevealed >= 0
+        && data.hintsRevealed <= 2
+        && data.draftNodes is list
+        && data.draftNodes.size() <= 250
+        && (data.draftNodes.size() == 0 || data.draftNodes[0] is map)
+        && data.draftWires is list
+        && data.draftWires.size() <= 600
+        && (data.draftWires.size() == 0 || data.draftWires[0] is map)
+        && (!('clearedAt' in data) || (data.clearedAt is number && data.clearedAt >= 0))
+        && data.clientUpdatedAt is number
+        && data.clientUpdatedAt >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection: /users/{userId}
     // -------------------------------------------------------------------------
@@ -248,6 +277,53 @@ service cloud.firestore {
           && isOwner(userId)
           && isValidId(userId)
           && isValidId(blockId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /users/{userId}/challengeProgress/{challengeId}
+      // -----------------------------------------------------------------------
+      match /challengeProgress/{challengeId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(challengeId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(challengeId)
+          && isValidChallengeProgress(incoming(), userId, challengeId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentWorkspaceExists(userId);
+
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(challengeId)
+          && isValidChallengeProgress(incoming(), userId, challengeId)
+          && existing().ownerId == request.auth.uid
+          && incoming().challengeId == existing().challengeId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && parentWorkspaceExists(userId)
+          && (existing().status != 'cleared' || incoming().status == 'cleared')
+          && incoming().bestStars >= existing().bestStars
+          && (
+            // Action: Update challenge progress, star rating, hints, or draft solution
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'bestStars', 'bestGateCount', 'hintsRevealed', 'draftNodes', 'draftWires', 'clearedAt', 'clientUpdatedAt', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(challengeId)
           && existing().ownerId == request.auth.uid;
       }
     }

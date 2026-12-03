@@ -1,6 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ChevronRight, Trash2 } from 'lucide-react';
+import { ChevronRight, Lock, Trash2 } from 'lucide-react';
+import type { ChallengeDefinition } from '../types/challenge';
 import type { CustomBlockLibraryItem, GateType, ThemeMode } from '../types/circuit';
+import {
+  getChallengeGateRestrictionReason,
+  isGateAllowedInChallenge,
+} from '../utils/challenges';
 import {
   GATE_DEFINITIONS,
   getGatesForPaletteTab,
@@ -12,6 +17,7 @@ import { GateSymbol } from './GateSymbol';
 interface ComponentPaletteProps {
   customLibrary: CustomBlockLibraryItem[];
   theme: ThemeMode;
+  activeChallenge?: ChallengeDefinition | null;
   onAddGate: (type: GateType) => void;
   onAddCustomBlock: (item: CustomBlockLibraryItem) => void;
   onDeleteCustomBlock: (id: string) => void;
@@ -28,6 +34,7 @@ interface DragGhost {
 export function ComponentPalette({
   customLibrary,
   theme,
+  activeChallenge = null,
   onAddGate,
   onAddCustomBlock,
   onDeleteCustomBlock,
@@ -107,8 +114,13 @@ export function ComponentPalette({
   ];
 
   const hoveredDef = hoveredGate ? GATE_DEFINITIONS[hoveredGate] : null;
-  const defaultTabHint =
-    category === 'advanced'
+  const hoveredRestriction =
+    hoveredGate && activeChallenge
+      ? getChallengeGateRestrictionReason(activeChallenge, hoveredGate)
+      : null;
+  const defaultTabHint = activeChallenge
+    ? '課題で使用できるゲートを配置し、固定ピンと接続して「採点する」を押してください'
+    : category === 'advanced'
       ? 'カウンタ・メモリ・多ビット加算器など発展回路向けの部品'
       : category === 'custom'
         ? '複数部品を「1ブロック化」して保存すると再利用できます'
@@ -117,31 +129,64 @@ export function ComponentPalette({
   const renderGateButton = (type: GateType) => {
     const def = GATE_DEFINITIONS[type];
     const isIo = def.category === 'io';
+    const isAllowed = activeChallenge
+      ? isGateAllowedInChallenge(activeChallenge, type)
+      : true;
+    const restrictionReason = activeChallenge
+      ? getChallengeGateRestrictionReason(activeChallenge, type)
+      : null;
 
     return (
       <button
         key={type}
         type="button"
-        draggable
+        draggable={isAllowed}
+        aria-disabled={!isAllowed}
         data-testid={`palette-${type}`}
-        aria-label={`${def.japaneseName}を追加（${def.shortHint}）`}
-        onClick={() => onAddGate(type)}
+        data-restricted={!isAllowed ? 'true' : undefined}
+        title={restrictionReason ?? `${def.japaneseName}（${def.shortHint}）`}
+        aria-label={
+          isAllowed
+            ? `${def.japaneseName}を追加（${def.shortHint}）`
+            : `${def.japaneseName}はこの課題で使用不可（${restrictionReason}）`
+        }
+        onClick={() => {
+          if (!isAllowed) return;
+          onAddGate(type);
+        }}
         onMouseEnter={() => setHoveredGate(type)}
         onMouseLeave={() => setHoveredGate((prev) => (prev === type ? null : prev))}
         onFocus={() => setHoveredGate(type)}
         onBlur={() => setHoveredGate((prev) => (prev === type ? null : prev))}
         onDragStart={(e) => {
+          if (!isAllowed) {
+            e.preventDefault();
+            return;
+          }
           e.dataTransfer.setData('application/logigrid-gate', type);
           e.dataTransfer.effectAllowed = 'copy';
           onDragStartGate(type);
         }}
         onDragEnd={() => onDragStartGate(null)}
-        onPointerDown={(e) => handleItemPointerDown(e, type)}
+        onPointerDown={(e) => {
+          if (!isAllowed) return;
+          handleItemPointerDown(e, type);
+        }}
         onPointerMove={handleItemPointerMove}
         onPointerUp={handleItemPointerUpOrCancel}
         onPointerCancel={handleItemPointerUpOrCancel}
-        className="group relative flex flex-col items-center justify-center shrink-0 min-w-[78px] sm:min-w-[84px] h-[64px] px-2 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-colors cursor-grab active:cursor-grabbing"
+        className={`group relative flex flex-col items-center justify-center shrink-0 min-w-[78px] sm:min-w-[84px] h-[64px] px-2 rounded-lg border transition-colors ${
+          isAllowed
+            ? 'bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border-[var(--border-subtle)] hover:border-[var(--border-strong)] cursor-grab active:cursor-grabbing'
+            : 'bg-[var(--surface-recessed)] border-[var(--border-divider)] opacity-40 cursor-not-allowed'
+        }`}
       >
+        {!isAllowed && (
+          <Lock
+            className="w-2.5 h-2.5 text-[var(--text-muted)] absolute top-1.5 right-1.5 pointer-events-none"
+            aria-hidden="true"
+          />
+        )}
         <GateSymbol
           type={type}
           width={32}
@@ -155,7 +200,7 @@ export function ComponentPalette({
           {def.label}
         </span>
         <span className="text-[9.5px] text-[var(--text-muted)] group-hover:text-[var(--text-secondary)] leading-none mt-1 whitespace-nowrap">
-          {def.shortHint}
+          {!isAllowed ? '使用制限' : def.shortHint}
         </span>
       </button>
     );
@@ -208,8 +253,14 @@ export function ComponentPalette({
                 <span className="font-semibold text-[var(--text-primary)] mr-1.5">
                   {hoveredDef.japaneseName}
                 </span>
-                <span className="text-[var(--text-secondary)]">
-                  {hoveredDef.description}
+                <span
+                  className={
+                    hoveredRestriction
+                      ? 'text-[var(--danger-text)]'
+                      : 'text-[var(--text-secondary)]'
+                  }
+                >
+                  {hoveredRestriction ?? hoveredDef.description}
                 </span>
               </p>
             ) : (
@@ -271,7 +322,11 @@ export function ComponentPalette({
         {/* Saved Reusable Custom IC Library */}
         {category === 'custom' && (
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 min-h-[64px]">
-            {customLibrary.length === 0 ? (
+            {activeChallenge ? (
+              <div className="text-xs text-[var(--text-muted)] px-2 py-2">
+                課題モードでは標準論理ゲートのみを使用して解答します（マイICは使用できません）。
+              </div>
+            ) : customLibrary.length === 0 ? (
               <div className="text-xs text-[var(--text-muted)] px-2 py-2">
                 複数の部品を選んで「1ブロック化」→「マイICライブラリに保存」すると、自分だけのオリジナルICをここから配置できます。
               </div>

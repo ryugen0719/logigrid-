@@ -21,6 +21,10 @@ import { CANVAS_THEMES } from '../utils/theme';
 
 interface TopBarProps {
   circuitName: string;
+  challengeContext?: {
+    level: number;
+    title: string;
+  } | null;
   saveStatus: SaveStatus;
   saveError?: string;
   canUndo: boolean;
@@ -40,6 +44,7 @@ interface TopBarProps {
 
 export function TopBar({
   circuitName,
+  challengeContext = null,
   saveStatus,
   saveError,
   canUndo,
@@ -129,27 +134,41 @@ export function TopBar({
           </span>
 
           <div className="min-w-0 flex-1 flex items-center">
-            <WarmTooltip
-              content="回路を切り替え・管理"
-              side="bottom"
-              size="sm"
-              surfaceColor={tip.surfaceColor}
-              inkColor={tip.inkColor}
-              className="min-w-0 max-w-full"
-            >
-              <button
-                type="button"
-                onClick={onOpenCircuits}
-                data-testid="open-circuits-button"
-                aria-label={`回路を切り替え・管理: ${circuitName}`}
-                className="min-h-[34px] max-w-full px-1.5 sm:px-2 py-1 rounded-md text-[13px] sm:text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-1 min-w-0 transition-colors cursor-pointer"
+            {challengeContext ? (
+              <div
+                data-testid="topbar-challenge-title"
+                className="min-h-[34px] max-w-full px-1.5 sm:px-2 py-1 flex items-center gap-1.5 min-w-0"
               >
-                <span className="truncate max-w-[116px] sm:max-w-[240px]">
-                  {circuitName}
+                <span className="text-[11px] font-mono-tabular font-semibold text-[var(--signal-high-text)] shrink-0">
+                  Lv.{challengeContext.level}
                 </span>
-                <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-              </button>
-            </WarmTooltip>
+                <span className="text-[13px] sm:text-sm font-semibold text-[var(--text-primary)] truncate max-w-[140px] sm:max-w-[280px]">
+                  {challengeContext.title}
+                </span>
+              </div>
+            ) : (
+              <WarmTooltip
+                content="回路を切り替え・管理"
+                side="bottom"
+                size="sm"
+                surfaceColor={tip.surfaceColor}
+                inkColor={tip.inkColor}
+                className="min-w-0 max-w-full"
+              >
+                <button
+                  type="button"
+                  onClick={onOpenCircuits}
+                  data-testid="open-circuits-button"
+                  aria-label={`回路を切り替え・管理: ${circuitName}`}
+                  className="min-h-[34px] max-w-full px-1.5 sm:px-2 py-1 rounded-md text-[13px] sm:text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-1 min-w-0 transition-colors cursor-pointer"
+                >
+                  <span className="truncate max-w-[116px] sm:max-w-[240px]">
+                    {circuitName}
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                </button>
+              </WarmTooltip>
+            )}
           </div>
         </div>
 

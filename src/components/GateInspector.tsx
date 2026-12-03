@@ -38,6 +38,8 @@ interface GateInspectorProps {
   onUnpackCustom?: (nodeId: string) => void;
   onBranchFromReroute?: (nodeId: string) => void;
   onDissolveReroute?: (nodeId: string) => void;
+  dockSide?: 'right' | 'left';
+  isLockedPin?: boolean;
   onDismiss: () => void;
 }
 
@@ -103,6 +105,8 @@ export function GateInspector({
   onUnpackCustom,
   onBranchFromReroute,
   onDissolveReroute,
+  dockSide = 'right',
+  isLockedPin = false,
   onDismiss,
 }: GateInspectorProps) {
   const [showTruthTable, setShowTruthTable] = useState(false);
@@ -141,7 +145,9 @@ export function GateInspector({
     <aside
       data-testid="gate-inspector"
       aria-label="選択中の部品ガイド"
-      className="fixed left-3 bottom-[152px] sm:left-auto sm:right-3 sm:top-14 sm:bottom-auto z-25 w-[calc(100vw-24px)] max-w-[320px] max-h-[65vh] overflow-y-auto surface-floating border border-[var(--border-subtle)] rounded-xl p-3.5 space-y-3"
+      className={`fixed left-3 bottom-[152px] sm:top-14 sm:bottom-auto z-25 w-[calc(100vw-24px)] max-w-[320px] max-h-[65vh] overflow-y-auto surface-floating border border-[var(--border-subtle)] rounded-xl p-3.5 space-y-3 ${
+        dockSide === 'left' ? 'sm:left-3 sm:right-auto' : 'sm:left-auto sm:right-3'
+      }`}
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
@@ -311,7 +317,8 @@ export function GateInspector({
             type="text"
             data-testid="node-label-input"
             value={node.label ?? ''}
-            autoFocus={node.type === 'INPUT'}
+            disabled={isLockedPin}
+            autoFocus={node.type === 'INPUT' && !isLockedPin}
             onChange={(e) => onUpdateLabel(node.id, e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -331,7 +338,7 @@ export function GateInspector({
                       : 'ラベル (任意)'
             }
             aria-label="部品ラベル"
-            className="flex-1 min-w-0 h-8 px-2.5 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--text-secondary)]"
+            className="flex-1 min-w-0 h-8 px-2.5 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--text-secondary)] disabled:opacity-60 disabled:cursor-not-allowed"
           />
           {node.type === 'INPUT' && (
             <button
