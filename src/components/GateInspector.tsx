@@ -3,6 +3,7 @@ import {
   BookmarkPlus,
   ChevronDown,
   ChevronUp,
+  FolderOpen,
   FolderOutput,
   GitFork,
   Power,
@@ -16,12 +17,21 @@ import type { CircuitNode, GateType, ThemeMode } from '../types/circuit';
 import { getReplacementGateGroups } from '../utils/circuitOps';
 import {
   computeSevenSeg,
+  CPU_ROM_PRESETS,
+  disassembleCpuInstruction,
+  evaluateAlu4,
+  evaluateDec24,
   evaluateFullAdder,
   evaluateGate,
   GATE_DEFINITIONS,
   getNodeDefinition,
+  sanitizeRomData,
 } from '../utils/gates';
-import { CANVAS_THEMES, getGateVisualCategory } from '../utils/theme';
+import {
+  CANVAS_THEMES,
+  ROLE_CATEGORY_META,
+  getGateVisualCategory,
+} from '../utils/theme';
 import { GateSymbol } from './GateSymbol';
 
 interface GateInspectorProps {
@@ -32,14 +42,24 @@ interface GateInspectorProps {
   onToggleInput: (nodeId: string) => void;
   onStepClock?: () => void;
   onUpdateLabel: (nodeId: string, label: string) => void;
+  onUpdateRomData?: (nodeId: string, romData: number[]) => void;
   onReplaceGate?: (nodeId: string, nextType: GateType) => void;
   onUpdateCustomMeta?: (nodeId: string, patch: { title?: string; memo?: string }) => void;
+  onCommitCustomTitle?: (nodeId: string, title: string) => void;
+  onUpdateCustomPinLabel?: (
+    nodeId: string,
+    direction: 'in' | 'out',
+    portId: string,
+    label: string,
+  ) => void;
+  onEditCustomInternals?: (nodeId: string) => void;
   onSaveCustomToLibrary?: (nodeId: string) => void;
   onUnpackCustom?: (nodeId: string) => void;
   onBranchFromReroute?: (nodeId: string) => void;
   onDissolveReroute?: (nodeId: string) => void;
   dockSide?: 'right' | 'left';
   isLockedPin?: boolean;
+  readOnly?: boolean;
   onDismiss: () => void;
 }
 
@@ -99,14 +119,19 @@ export function GateInspector({
   onToggleInput,
   onStepClock,
   onUpdateLabel,
+  onUpdateRomData,
   onReplaceGate,
   onUpdateCustomMeta,
+  onCommitCustomTitle,
+  onUpdateCustomPinLabel,
+  onEditCustomInternals,
   onSaveCustomToLibrary,
   onUnpackCustom,
   onBranchFromReroute,
   onDissolveReroute,
   dockSide = 'right',
   isLockedPin = false,
+  readOnly = false,
   onDismiss,
 }: GateInspectorProps) {
   const [showTruthTable, setShowTruthTable] = useState(false);
@@ -114,7 +139,9 @@ export function GateInspector({
   const [showAllReplace, setShowAllReplace] = useState(false);
   const def = getNodeDefinition(node);
   const palette = CANVAS_THEMES[theme];
-  const catToken = palette.categoryColors[getGateVisualCategory(node.type)];
+  const roleCategory = getGateVisualCategory(node.type);
+  const roleMeta = ROLE_CATEGORY_META[roleCategory];
+  const catToken = palette.categoryColors[roleCategory];
   const isReroute = node.type === 'REROUTE';
   const replaceGroups =
     !node.custom && !isReroute ? getReplacementGateGroups(node.type) : [];
@@ -122,10 +149,14 @@ export function GateInspector({
     node.type === 'INPUT' ||
     node.type === 'CLOCK' ||
     node.type === 'OUTPUT' ||
-    node.type === 'HEX7SEG';
+    node.type === 'HEX7SEG' ||
+    node.type === 'LEDMATRIX';
   const isCustom = node.type === 'CUSTOM' && Boolean(node.custom);
-  const isSequential = node.type === 'DFF';
-  const hasTruthTable = !isIO && !isCustom && !isSequential && !isReroute;
+  const isSequential = node.type === 'DFF' || node.type === 'REG4';
+  const isComplexBlock =
+    node.type === 'ROM16' || node.type === 'ALU4' || node.type === 'DEC24';
+  const hasTruthTable =
+    !isIO && !isCustom && !isSequential && !isReroute && !isComplexBlock;
 
   const inA = portValues['in0'] ?? 0;
   const inB = portValues['in1'] ?? 0;
@@ -143,11 +174,54 @@ export function GateInspector({
         )
       : null;
 
+  const reg4Val =
+    node.type === 'REG4'
+      ? ((portValues['q3'] ?? 0) << 3) |
+        ((portValues['q2'] ?? 0) << 2) |
+        ((portValues['q1'] ?? 0) << 1) |
+        (portValues['q0'] ?? 0)
+      : 0;
+
+  const romState =
+    node.type === 'ROM16'
+      ? (() => {
+          const data = sanitizeRomData(node.romData);
+          const addr =
+            ((portValues['a3'] ?? 0) << 3) |
+            ((portValues['a2'] ?? 0) << 2) |
+            ((portValues['a1'] ?? 0) << 1) |
+            (portValues['a0'] ?? 0);
+          const byte = data[addr & 0x0f] ?? 0;
+          return { data, addr: addr & 0x0f, byte };
+        })()
+      : null;
+
+  const aluState =
+    node.type === 'ALU4'
+      ? evaluateAlu4(
+          portValues['a3'] ?? 0,
+          portValues['a2'] ?? 0,
+          portValues['a1'] ?? 0,
+          portValues['a0'] ?? 0,
+          portValues['b3'] ?? 0,
+          portValues['b2'] ?? 0,
+          portValues['b1'] ?? 0,
+          portValues['b0'] ?? 0,
+          portValues['op1'] ?? 0,
+          portValues['op0'] ?? 0,
+        )
+      : null;
+
+  const dec24State =
+    node.type === 'DEC24'
+      ? evaluateDec24(portValues['in1'] ?? 0, portValues['in0'] ?? 0)
+      : null;
+
   return (
     <aside
       data-testid="gate-inspector"
       aria-label="選択中の部品ガイド"
-      className={`absolute left-3 bottom-3 sm:top-3 sm:bottom-auto z-25 w-[min(320px,calc(100%-24px))] max-h-[calc(100%-24px)] overflow-y-auto surface-floating border border-[var(--border-strong)] rounded-xl p-3.5 space-y-3 ${
+      className={`absolute left-3 bottom-3 sm:top-[60px] sm:bottom-auto z-25 w-[min(320px,calc(100%-24px))] max-h-[calc(100%-72px)] overflow-y-auto surface-floating border border-[var(--border-strong)] rounded-xl p-3.5 space-y-3 ${
         dockSide === 'left' ? 'sm:left-3 sm:right-auto' : 'sm:left-auto sm:right-3'
       }`}
     >
@@ -155,26 +229,68 @@ export function GateInspector({
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div
-            className="w-9 h-7 rounded-md flex items-center justify-center shrink-0"
+            className="w-9 h-7 rounded-md border flex items-center justify-center shrink-0"
             style={{
               backgroundColor: catToken.blockFill,
+              borderColor: catToken.blockBorder,
             }}
           >
             <GateSymbol
               type={node.type}
               width={28}
               height={18}
-              strokeColor={value === 1 ? palette.signalOnBlock : '#FFFFFF'}
+              strokeColor={catToken.blockIconStroke}
             />
           </div>
           <div className="min-w-0">
-            <h3 className="text-xs font-semibold text-[var(--text-primary)] truncate">
-              {def.japaneseName}
-            </h3>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h3 className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                {def.japaneseName}
+              </h3>
+              <span
+                className="text-[10px] font-mono-tabular font-semibold shrink-0"
+                style={{ color: catToken.text }}
+              >
+                {roleMeta.labelJa}
+              </span>
+            </div>
             <p className="text-[11px] text-[var(--text-secondary)] font-mono-tabular">
               {sevenSeg ? (
                 <span>
                   2進:{sevenSeg.binary} · 16進:{sevenSeg.hex} · 10進:{sevenSeg.value}
+                </span>
+              ) : node.type === 'REG4' ? (
+                <span>
+                  Q=0x{reg4Val.toString(16).toUpperCase()} ({reg4Val.toString(2).padStart(4, '0')}) · 10進:{reg4Val}
+                </span>
+              ) : romState ? (
+                <span>
+                  @{romState.addr.toString(16).toUpperCase()} → 0x
+                  {romState.byte.toString(16).toUpperCase().padStart(2, '0')} (
+                  {disassembleCpuInstruction(romState.byte)})
+                </span>
+              ) : aluState ? (
+                <span>
+                  {aluState.opName} → Y=0x{aluState.value.toString(16).toUpperCase()} · C={aluState.cout} · Z={aluState.zero}
+                </span>
+              ) : dec24State ? (
+                <span>
+                  選択出力: Y{dec24State.selected} (A1={portValues['in1'] ?? 0}, A0={portValues['in0'] ?? 0})
+                </span>
+              ) : node.type === 'LEDMATRIX' ? (
+                <span>
+                  点灯ドット:{' '}
+                  {[0, 1, 2, 3].reduce(
+                    (acc, r) =>
+                      acc +
+                      [0, 1, 2, 3].filter(
+                        (c) =>
+                          (portValues[`r${r}`] ?? 0) === 1 &&
+                          (portValues[`c${c}`] ?? 0) === 1,
+                      ).length,
+                    0,
+                  )}
+                  /16
                 </span>
               ) : isCustom && node.custom ? (
                 <span>
@@ -232,17 +348,22 @@ export function GateInspector({
               type="text"
               data-testid="custom-block-title-input"
               value={node.custom.title}
+              disabled={readOnly}
               onChange={(e) =>
                 onUpdateCustomMeta?.(node.id, { title: e.target.value })
+              }
+              onBlur={(e) =>
+                onCommitCustomTitle?.(node.id, e.target.value)
               }
               maxLength={48}
               placeholder="ブロック名（例: 半加算器）"
               aria-label="機能ブロック名"
-              className="w-full h-8 px-2.5 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--text-secondary)]"
+              className="w-full h-8 px-2.5 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--text-secondary)] disabled:opacity-65 disabled:cursor-not-allowed"
             />
             <textarea
               data-testid="custom-block-memo-input"
               value={node.custom.memo ?? ''}
+              disabled={readOnly}
               onChange={(e) =>
                 onUpdateCustomMeta?.(node.id, { memo: e.target.value })
               }
@@ -250,71 +371,155 @@ export function GateInspector({
               maxLength={300}
               placeholder="このブロックの役割メモ..."
               aria-label="機能ブロックメモ"
-              className="w-full px-2.5 py-2 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--text-secondary)] resize-none"
+              className="w-full px-2.5 py-2 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--text-secondary)] resize-none disabled:opacity-65 disabled:cursor-not-allowed"
             />
           </div>
 
           {(node.custom.inputs.length > 0 || node.custom.outputs.length > 0) && (
-            <div className="py-2 border-y border-[var(--border-divider)] space-y-1 text-[11px] font-mono-tabular">
+            <div className="py-2 border-y border-[var(--border-divider)] space-y-2 text-[11px] font-mono-tabular">
               {node.custom.inputs.length > 0 && (
-                <div className="flex flex-wrap gap-x-2.5 gap-y-1 text-[var(--text-secondary)]">
-                  <span className="text-[var(--text-muted)]">入力:</span>
-                  {node.custom.inputs.map((inp) => {
-                    const v = portValues[inp.portId] ?? 0;
-                    return (
-                      <span
-                        key={inp.portId}
-                        className={v === 1 ? 'text-[var(--signal-high-text)] font-semibold' : 'text-[var(--text-secondary)]'}
-                      >
-                        {inp.label}={v}
-                      </span>
-                    );
-                  })}
+                <div className="space-y-1">
+                  <div className="text-[10px] font-semibold text-[var(--text-muted)]">
+                    外部入力ピン（現在値）
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {node.custom.inputs.map((inp) => {
+                      const v = portValues[inp.portId] ?? 0;
+                      return (
+                        <div
+                          key={inp.portId}
+                          className="flex items-center gap-1 rounded bg-[var(--surface-recessed)] border border-[var(--border-subtle)] px-1.5 py-0.5"
+                        >
+                          {onUpdateCustomPinLabel && !readOnly ? (
+                            <input
+                              type="text"
+                              value={inp.label}
+                              maxLength={6}
+                              aria-label={`入力ピン ${inp.portId} の名前`}
+                              onChange={(e) =>
+                                onUpdateCustomPinLabel(
+                                  node.id,
+                                  'in',
+                                  inp.portId,
+                                  e.target.value,
+                                )
+                              }
+                              className="w-full min-w-0 bg-transparent text-[11px] font-semibold text-[var(--text-primary)] focus:outline-none"
+                            />
+                          ) : (
+                            <span className="truncate flex-1 text-[var(--text-primary)]">
+                              {inp.label}
+                            </span>
+                          )}
+                          <span
+                            className={`shrink-0 font-bold ${
+                              v === 1
+                                ? 'text-[var(--signal-high-text)]'
+                                : 'text-[var(--text-muted)]'
+                            }`}
+                          >
+                            {v}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
               {node.custom.outputs.length > 0 && (
-                <div className="flex flex-wrap gap-x-2.5 gap-y-1 text-[var(--text-secondary)]">
-                  <span className="text-[var(--text-muted)]">出力:</span>
-                  {node.custom.outputs.map((outp) => {
-                    const v = portValues[outp.portId] ?? 0;
-                    return (
-                      <span
-                        key={outp.portId}
-                        className={v === 1 ? 'text-[var(--signal-high-text)] font-semibold' : 'text-[var(--text-secondary)]'}
-                      >
-                        {outp.label}={v}
-                      </span>
-                    );
-                  })}
+                <div className="space-y-1">
+                  <div className="text-[10px] font-semibold text-[var(--text-muted)]">
+                    外部出力ピン（現在値）
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {node.custom.outputs.map((outp) => {
+                      const v = portValues[outp.portId] ?? 0;
+                      return (
+                        <div
+                          key={outp.portId}
+                          className="flex items-center gap-1 rounded bg-[var(--surface-recessed)] border border-[var(--border-subtle)] px-1.5 py-0.5"
+                        >
+                          {onUpdateCustomPinLabel && !readOnly ? (
+                            <input
+                              type="text"
+                              value={outp.label}
+                              maxLength={6}
+                              aria-label={`出力ピン ${outp.portId} の名前`}
+                              onChange={(e) =>
+                                onUpdateCustomPinLabel(
+                                  node.id,
+                                  'out',
+                                  outp.portId,
+                                  e.target.value,
+                                )
+                              }
+                              className="w-full min-w-0 bg-transparent text-[11px] font-semibold text-[var(--text-primary)] focus:outline-none"
+                            />
+                          ) : (
+                            <span className="truncate flex-1 text-[var(--text-primary)]">
+                              {outp.label}
+                            </span>
+                          )}
+                          <span
+                            className={`shrink-0 font-bold ${
+                              v === 1
+                                ? 'text-[var(--signal-high-text)]'
+                                : 'text-[var(--text-muted)]'
+                            }`}
+                          >
+                            {v}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-1.5">
-            {onSaveCustomToLibrary && (
-              <button
-                type="button"
-                data-testid="save-custom-to-library-btn"
-                onClick={() => onSaveCustomToLibrary(node.id)}
-                className="w-full h-9 px-3 rounded-md bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-xs font-semibold text-[var(--btn-primary-text)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <BookmarkPlus className="w-3.5 h-3.5" />
-                <span>マイICライブラリに保存</span>
-              </button>
-            )}
-            {onUnpackCustom && (
-              <button
-                type="button"
-                data-testid="unpack-custom-btn"
-                onClick={() => onUnpackCustom(node.id)}
-                className="w-full h-8 px-3 rounded-md bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <FolderOutput className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                <span>元の部品に展開して戻す</span>
-              </button>
-            )}
-          </div>
+          {!readOnly && (
+            <div className="grid grid-cols-1 gap-1.5">
+              {onEditCustomInternals && (
+                <button
+                  type="button"
+                  data-testid="edit-custom-internals-btn"
+                  onClick={() => onEditCustomInternals(node.id)}
+                  style={{ backgroundColor: ROLE_CATEGORY_META.custom.hex }}
+                  className="w-full h-9 px-3 rounded-md text-xs font-semibold text-white hover:brightness-105 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>内部回路を確認・編集</span>
+                </button>
+              )}
+              {onSaveCustomToLibrary && (
+                <button
+                  type="button"
+                  data-testid="save-custom-to-library-btn"
+                  onClick={() => onSaveCustomToLibrary(node.id)}
+                  className="w-full h-8 px-3 rounded-md bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5 text-[#E45D91]" />
+                  <span>
+                    {node.custom.libraryId
+                      ? 'マイICライブラリを更新'
+                      : 'マイICライブラリに保存'}
+                  </span>
+                </button>
+              )}
+              {onUnpackCustom && (
+                <button
+                  type="button"
+                  data-testid="unpack-custom-btn"
+                  onClick={() => onUnpackCustom(node.id)}
+                  className="w-full h-8 px-3 rounded-md bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <FolderOutput className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                  <span>元の部品に展開して戻す</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -324,8 +529,8 @@ export function GateInspector({
             type="text"
             data-testid="node-label-input"
             value={node.label ?? ''}
-            disabled={isLockedPin}
-            autoFocus={node.type === 'INPUT' && !isLockedPin}
+            disabled={isLockedPin || readOnly}
+            autoFocus={node.type === 'INPUT' && !isLockedPin && !readOnly}
             onChange={(e) => onUpdateLabel(node.id, e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -374,7 +579,109 @@ export function GateInspector({
         </div>
       )}
 
-      {isReroute && (onBranchFromReroute || onDissolveReroute) && (
+      {romState && (
+        <div
+          data-testid="rom16-editor"
+          className="pt-2 border-t border-[var(--border-divider)] space-y-2.5"
+        >
+          {!readOnly && onUpdateRomData && (
+            <div className="space-y-1">
+              <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                プログラムプリセット (LogiCPU-4)
+              </div>
+              <div className="grid grid-cols-1 gap-1">
+                {CPU_ROM_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`rom-preset-${preset.id}`}
+                    onClick={() => onUpdateRomData(node.id, [...preset.data])}
+                    className="text-left px-2.5 py-1.5 rounded-md bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
+                  >
+                    <div className="text-[11px] font-semibold text-[var(--text-primary)]">
+                      {preset.name}
+                    </div>
+                    <div className="text-[10px] text-[var(--text-muted)]">
+                      {preset.description}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-semibold text-[var(--text-secondary)]">
+                16バイト ROM メモリ (Hex)
+              </span>
+              <span className="font-mono-tabular text-[10px] text-[var(--signal-high-text)] font-semibold">
+                実行中: @0x{romState.addr.toString(16).toUpperCase()}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1 max-h-56 overflow-y-auto pr-0.5">
+              {romState.data.map((byte, addr) => {
+                const isActive = addr === romState.addr;
+                const hexStr = byte.toString(16).toUpperCase().padStart(2, '0');
+                return (
+                  <div
+                    key={addr}
+                    className={`flex items-center gap-1 rounded px-1.5 py-1 border font-mono-tabular text-[10.5px] ${
+                      isActive
+                        ? 'bg-[var(--surface-active)] border-[var(--signal-high-border)]'
+                        : 'bg-[var(--surface-recessed)] border-[var(--border-subtle)]'
+                    }`}
+                  >
+                    <span
+                      className={`w-4 shrink-0 font-bold ${
+                        isActive
+                          ? 'text-[var(--signal-high-text)]'
+                          : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {addr.toString(16).toUpperCase()}:
+                    </span>
+                    {!readOnly && onUpdateRomData ? (
+                      <input
+                        type="text"
+                        defaultValue={hexStr}
+                        key={`${node.id}-${addr}-${hexStr}`}
+                        maxLength={2}
+                        aria-label={`ROMアドレス ${addr.toString(16).toUpperCase()}`}
+                        onBlur={(e) => {
+                          const parsed = parseInt(e.target.value.trim(), 16);
+                          if (!Number.isNaN(parsed)) {
+                            const next = [...romState.data];
+                            next[addr] = parsed & 0xff;
+                            onUpdateRomData(node.id, next);
+                          } else {
+                            e.target.value = hexStr;
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            (e.currentTarget as HTMLInputElement).blur();
+                          }
+                        }}
+                        className="w-6 shrink-0 bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded px-0.5 text-center font-bold text-[var(--text-primary)] uppercase focus:outline-none focus:border-[var(--signal-high-border)]"
+                      />
+                    ) : (
+                      <span className="w-6 shrink-0 text-center font-bold text-[var(--text-primary)]">
+                        {hexStr}
+                      </span>
+                    )}
+                    <span className="truncate text-[9.5px] text-[var(--text-secondary)]">
+                      {disassembleCpuInstruction(byte)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!readOnly && isReroute && (onBranchFromReroute || onDissolveReroute) && (
         <div className="pt-2 border-t border-[var(--border-divider)] grid grid-cols-1 gap-1.5">
           {onBranchFromReroute && (
             <button
@@ -401,7 +708,7 @@ export function GateInspector({
         </div>
       )}
 
-      {!isCustom && !isReroute && onReplaceGate && replaceGroups.length > 0 && (
+      {!readOnly && !isCustom && !isReroute && onReplaceGate && replaceGroups.length > 0 && (
         <div className="pt-1 border-t border-[var(--border-divider)]">
           <button
             type="button"

@@ -22,6 +22,7 @@ interface HomeChallengesSectionProps {
   searchQuery: string;
   theme: ThemeMode;
   launchingTarget: string | null;
+  embeddedInTab?: boolean;
   onOpenChallenge: (challengeId: string, originEl?: HTMLElement | null) => void;
 }
 
@@ -39,9 +40,9 @@ function ChallengeMiniSchematic({
   theme: ThemeMode;
 }) {
   const palette = CANVAS_THEMES[theme];
-  const inCat = palette.categoryColors.ioInput;
+  const inCat = palette.categoryColors.input;
   const logicCat = palette.categoryColors.logic;
-  const outCat = palette.categoryColors.ioOutput;
+  const outCat = palette.categoryColors.output;
   const inCount = challenge.inputs.length;
   const outCount = challenge.outputs.length;
 
@@ -176,6 +177,7 @@ export function HomeChallengesSection({
   searchQuery,
   theme,
   launchingTarget,
+  embeddedInTab = false,
   onOpenChallenge,
 }: HomeChallengesSectionProps) {
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
@@ -236,63 +238,87 @@ export function HomeChallengesSection({
     [normalizedQuery, selectedLevel],
   );
 
-  if (normalizedQuery.length > 0 && searchFiltered.length === 0) {
+  if (!embeddedInTab && normalizedQuery.length > 0 && searchFiltered.length === 0) {
     return null;
   }
 
-  const isExpanded = normalizedQuery.length > 0 || !isCollapsed;
+  const isExpanded = embeddedInTab || normalizedQuery.length > 0 || !isCollapsed;
   const palette = CANVAS_THEMES[theme];
 
   return (
     <section
-      aria-labelledby="home-challenges-heading"
+      aria-labelledby={embeddedInTab ? undefined : 'home-challenges-heading'}
       className="space-y-3"
     >
-      {/* Collapsible Header Row — matches サンプル回路 rhythm with quiet tabular progress */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <button
-          type="button"
-          data-home-interactive="true"
-          data-testid="home-challenges-toggle"
-          aria-expanded={isExpanded}
-          aria-controls="home-challenges-panel"
-          onClick={toggleCollapsed}
-          className="group/toggle inline-flex items-center gap-1.5 py-1 pr-2 -ml-1 pl-1 rounded-md hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-        >
-          <ChevronDown
-            className={`w-3.5 h-3.5 text-[var(--text-muted)] group-hover/toggle:text-[var(--text-primary)] transition-transform duration-200 ${
-              isExpanded ? 'rotate-0' : '-rotate-90'
-            }`}
-          />
-          <h2
-            id="home-challenges-heading"
-            className="text-xs font-semibold text-[var(--text-secondary)] group-hover/toggle:text-[var(--text-primary)] transition-colors"
+      {/* Collapsible Header Row (shown only when standalone) */}
+      {!embeddedInTab ? (
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <button
+            type="button"
+            data-home-interactive="true"
+            data-testid="home-challenges-toggle"
+            aria-expanded={isExpanded}
+            aria-controls="home-challenges-panel"
+            onClick={toggleCollapsed}
+            className="group/toggle inline-flex items-center gap-1.5 py-1 pr-2 -ml-1 pl-1 rounded-md hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
           >
-            クイズ・課題
-          </h2>
-          <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
-            {searchFiltered.length}
-          </span>
-        </button>
-
-        {/* Quiet unboxed progress telemetry (zero pills) */}
-        <div
-          data-home-interactive="true"
-          data-testid="home-challenges-summary"
-          className="inline-flex items-center gap-2 text-[11px] font-mono-tabular text-[var(--text-muted)] cursor-default"
-        >
-          <span>
-            クリア {summary.clearedCount}/{summary.totalCount}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-            <Star className="w-3 h-3 text-[var(--signal-high-text)] fill-current" />
-            <span>
-              {summary.earnedStars}/{summary.maxStars}
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-[var(--text-muted)] group-hover/toggle:text-[var(--text-primary)] transition-transform duration-200 ${
+                isExpanded ? 'rotate-0' : '-rotate-90'
+              }`}
+            />
+            <h2
+              id="home-challenges-heading"
+              className="text-xs font-semibold text-[var(--text-secondary)] group-hover/toggle:text-[var(--text-primary)] transition-colors"
+            >
+              クイズ・課題
+            </h2>
+            <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+              {searchFiltered.length}
             </span>
-          </span>
+          </button>
+
+          {/* Quiet unboxed progress telemetry (zero pills) */}
+          <div
+            data-home-interactive="true"
+            data-testid="home-challenges-summary"
+            className="inline-flex items-center gap-2 text-[11px] font-mono-tabular text-[var(--text-muted)] cursor-default"
+          >
+            <span>
+              クリア {summary.clearedCount}/{summary.totalCount}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
+              <Star className="w-3 h-3 text-[var(--signal-high-text)] fill-current" />
+              <span>
+                {summary.earnedStars}/{summary.maxStars}
+              </span>
+            </span>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <p className="text-xs text-[var(--text-secondary)]">
+            論理ゲートを組み合わせて真理値表の条件を満たす回路を作成・自動採点できます
+          </p>
+          <div
+            data-home-interactive="true"
+            data-testid="home-challenges-summary"
+            className="inline-flex items-center gap-2 text-[11px] font-mono-tabular text-[var(--text-muted)] cursor-default"
+          >
+            <span>
+              クリア {summary.clearedCount}/{summary.totalCount}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
+              <Star className="w-3 h-3 text-[var(--signal-high-text)] fill-current" />
+              <span>
+                {summary.earnedStars}/{summary.maxStars}
+              </span>
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Smooth Grid-Row Accordion Panel */}
       <div

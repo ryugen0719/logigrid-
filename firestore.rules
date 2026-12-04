@@ -38,6 +38,10 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/users/$(userId));
     }
 
+    function sharedCircuitExists(shareId) {
+      return exists(/databases/$(database)/documents/sharedCircuits/$(shareId));
+    }
+
     // -------------------------------------------------------------------------
     // Validation Blueprints (Anti-Update-Gap)
     // -------------------------------------------------------------------------
@@ -160,6 +164,52 @@ service cloud.firestore {
         && data.clientUpdatedAt >= 0
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedCircuit(data, shareId) {
+      return data.keys().hasAll(['id', 'ownerId', 'sourceCircuitId', 'visibility', 'title', 'description', 'authorName', 'nodes', 'wires', 'gateCount', 'wireCount', 'likesCount', 'forkCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'sourceCircuitId', 'visibility', 'title', 'description', 'authorName', 'nodes', 'wires', 'groups', 'gateCount', 'wireCount', 'likesCount', 'forkCount', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == shareId
+        && isValidId(data.ownerId)
+        && isValidId(data.sourceCircuitId)
+        && data.visibility in ['public', 'unlisted']
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 80
+        && data.description is string
+        && data.description.size() <= 400
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 40
+        && isValidNodeList(data.nodes)
+        && isValidWireList(data.wires)
+        && (!('groups' in data) || isValidGroupList(data.groups))
+        && data.gateCount is number
+        && data.gateCount >= 0
+        && data.gateCount <= 600
+        && data.wireCount is number
+        && data.wireCount >= 0
+        && data.wireCount <= 1500
+        && data.likesCount is number
+        && data.likesCount >= 0
+        && data.likesCount <= 10000000
+        && data.forkCount is number
+        && data.forkCount >= 0
+        && data.forkCount <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedCircuitLike(data, shareId, userId) {
+      return data.keys().hasAll(['shareId', 'userId', 'createdAt'])
+        && data.keys().hasOnly(['shareId', 'userId', 'createdAt'])
+        && isValidId(data.shareId)
+        && data.shareId == shareId
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.createdAt is timestamp;
     }
 
     // -------------------------------------------------------------------------
@@ -325,6 +375,103 @@ service cloud.firestore {
           && isValidId(userId)
           && isValidId(challengeId)
           && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /sharedCircuits/{shareId}
+    // -------------------------------------------------------------------------
+    match /sharedCircuits/{shareId} {
+      // Anyone with the exact unguessable shareId can view/simulate a shared circuit
+      allow get: if isValidId(shareId);
+
+      // Listing strictly enforces public gallery visibility OR owner's own shares
+      allow list: if existing().visibility == 'public'
+        || (isSignedIn() && existing().ownerId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(shareId)
+        && isValidSharedCircuit(incoming(), shareId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().forkCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(shareId)
+        && isValidSharedCircuit(incoming(), shareId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().sourceCircuitId == existing().sourceCircuitId
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Action: Owner updates shared snapshot, metadata, or visibility
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'authorName', 'visibility', 'nodes', 'wires', 'groups', 'gateCount', 'wireCount', 'updatedAt'])
+          )
+          ||
+          // Action: Verified user likes shared circuit (atomic batch with likes/{uid} create)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
+            && incoming().likesCount == existing().likesCount + 1
+            && !exists(/databases/$(database)/documents/sharedCircuits/$(shareId)/likes/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/sharedCircuits/$(shareId)/likes/$(request.auth.uid))
+          )
+          ||
+          // Action: Verified user unlikes shared circuit (atomic batch with likes/{uid} delete)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
+            && existing().likesCount > 0
+            && incoming().likesCount == existing().likesCount - 1
+            && exists(/databases/$(database)/documents/sharedCircuits/$(shareId)/likes/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/sharedCircuits/$(shareId)/likes/$(request.auth.uid))
+          )
+          ||
+          // Action: Verified user forks shared circuit (strict +1 counter increment)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['forkCount'])
+            && incoming().forkCount == existing().forkCount + 1
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(shareId)
+        && existing().ownerId == request.auth.uid;
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /sharedCircuits/{shareId}/likes/{userId}
+      // -----------------------------------------------------------------------
+      match /likes/{userId} {
+        allow get: if isOwner(userId)
+          && isValidId(shareId)
+          && isValidId(userId);
+
+        allow list: if isSignedIn()
+          && isValidId(shareId)
+          && existing().userId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(shareId)
+          && isValidId(userId)
+          && isValidSharedCircuitLike(incoming(), shareId, userId)
+          && incoming().createdAt == request.time
+          && sharedCircuitExists(shareId)
+          && getAfter(/databases/$(database)/documents/sharedCircuits/$(shareId)).data.likesCount
+             == get(/databases/$(database)/documents/sharedCircuits/$(shareId)).data.likesCount + 1;
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(shareId)
+          && isValidId(userId)
+          && sharedCircuitExists(shareId)
+          && getAfter(/databases/$(database)/documents/sharedCircuits/$(shareId)).data.likesCount
+             == get(/databases/$(database)/documents/sharedCircuits/$(shareId)).data.likesCount - 1;
       }
     }
   }

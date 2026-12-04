@@ -36,7 +36,7 @@ export function GroupInspector({
     <aside
       data-testid="group-inspector"
       aria-label="グループ枠とメモの編集"
-      className={`absolute left-3 bottom-3 sm:top-3 sm:bottom-auto z-25 w-[min(320px,calc(100%-24px))] surface-floating border border-[var(--border-strong)] rounded-xl p-3.5 space-y-3 ${
+      className={`absolute left-3 bottom-3 sm:top-[60px] sm:bottom-auto z-25 w-[min(320px,calc(100%-24px))] surface-floating border border-[var(--border-strong)] rounded-xl p-3.5 space-y-3 ${
         dockSide === 'left' ? 'sm:left-3 sm:right-auto' : 'sm:left-auto sm:right-3'
       }`}
     >

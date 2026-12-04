@@ -3,6 +3,7 @@ export type GateType =
   | 'CLOCK'
   | 'OUTPUT'
   | 'HEX7SEG'
+  | 'LEDMATRIX'
   | 'AND'
   | 'OR'
   | 'NOT'
@@ -11,8 +12,12 @@ export type GateType =
   | 'XOR'
   | 'XNOR'
   | 'DFF'
+  | 'REG4'
+  | 'ROM16'
   | 'MUX2'
   | 'ADDER'
+  | 'ALU4'
+  | 'DEC24'
   | 'REROUTE'
   | 'CUSTOM';
 
@@ -53,6 +58,8 @@ export interface CustomPortMapping {
 export interface CustomBlockData {
   title: string;
   memo?: string;
+  /** Optional ID linking this canvas instance to a saved CustomBlockLibraryItem */
+  libraryId?: string;
   nodes: CircuitNode[];
   wires: CircuitWire[];
   inputs: CustomPortMapping[];
@@ -75,6 +82,8 @@ export interface CircuitNode {
   label?: string;
   /** User-toggled value for INPUT nodes */
   value?: 0 | 1;
+  /** 16-byte programmable memory contents (0..255) for ROM16 nodes */
+  romData?: number[];
   /** Internal sub-circuit definition for CUSTOM functional blocks */
   custom?: CustomBlockData;
 }

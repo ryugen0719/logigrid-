@@ -1,14 +1,13 @@
 import {
-  AlignHorizontalJustifyStart,
-  AlignVerticalJustifyStart,
-  AlignVerticalSpaceAround,
   ArrowLeftRight,
   Box,
   ClipboardPaste,
   Copy,
   CopyPlus,
+  FolderOpen,
   FolderOutput,
   GitFork,
+  Info,
   Pencil,
   PlusCircle,
   StickyNote,
@@ -18,8 +17,7 @@ import {
 } from 'lucide-react';
 import WarmTooltip, { WarmTooltipGroup } from '@/components/WarmTooltip';
 import type { GateType, ThemeMode } from '../types/circuit';
-import type { NodeAlignment } from '../utils/circuitOps';
-import { CANVAS_THEMES } from '../utils/theme';
+import { CANVAS_THEMES, ROLE_CATEGORY_META } from '../utils/theme';
 
 interface SelectionToolbarProps {
   selectedNodeCount: number;
@@ -30,6 +28,7 @@ interface SelectionToolbarProps {
   canEditSelectedNode?: boolean;
   isInspectorOpen?: boolean;
   hasClipboard: boolean;
+  readOnly?: boolean;
   theme: ThemeMode;
   onToggleInspector?: () => void;
   onCopy: () => void;
@@ -38,10 +37,10 @@ interface SelectionToolbarProps {
   onDelete: () => void;
   onGroupSelection: () => void;
   onBundleSelection: () => void;
+  onEditSelectedCustom?: () => void;
   onUnpackSelectedCustom: () => void;
   onBundleSelectedGroup: () => void;
   onDeleteSelectedGroup: () => void;
-  onAlignNodes?: (alignment: NodeAlignment) => void;
   onRewireStart?: () => void;
   onRewireEnd?: () => void;
   onInsertRerouteOnSelectedWire?: () => void;
@@ -59,6 +58,7 @@ export function SelectionToolbar({
   canEditSelectedNode = false,
   isInspectorOpen = false,
   hasClipboard,
+  readOnly = false,
   theme,
   onToggleInspector,
   onCopy,
@@ -67,10 +67,10 @@ export function SelectionToolbar({
   onDelete,
   onGroupSelection,
   onBundleSelection,
+  onEditSelectedCustom,
   onUnpackSelectedCustom,
   onBundleSelectedGroup,
   onDeleteSelectedGroup,
-  onAlignNodes,
   onRewireStart,
   onRewireEnd,
   onInsertRerouteOnSelectedWire,
@@ -83,7 +83,8 @@ export function SelectionToolbar({
 
   const totalSelected = selectedNodeCount + selectedWireCount;
   const hasAnySelection = totalSelected > 0 || selectedGroupId !== null;
-  if (!hasAnySelection && !hasClipboard) return null;
+  const showPasteOnly = !readOnly && hasClipboard;
+  if (!hasAnySelection && !showPasteOnly) return null;
 
   const isSingleWireOnly =
     selectedWireCount === 1 && selectedNodeCount === 0 && !selectedGroupId;
@@ -93,15 +94,17 @@ export function SelectionToolbar({
   const actionBtn =
     'h-8 px-2.5 rounded-md text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer';
   const iconBtn =
-    'h-8 w-8 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center justify-center transition-colors cursor-pointer';
-  const dangerBtn =
-    'h-8 px-2.5 rounded-md text-xs font-medium text-[var(--danger-text)] hover:text-[var(--danger-text-hover)] hover:bg-[var(--danger-bg)] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer';
+    'h-8 w-8 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center justify-center transition-colors shrink-0 cursor-pointer';
+  const iconBtnActive =
+    'h-8 w-8 rounded-md bg-[var(--surface-active)] text-[var(--text-primary)] flex items-center justify-center transition-colors shrink-0 cursor-pointer';
+  const dangerIconBtn =
+    'h-8 w-8 rounded-md text-[var(--danger-text)] hover:text-[var(--danger-text-hover)] hover:bg-[var(--danger-bg)] flex items-center justify-center transition-colors shrink-0 cursor-pointer';
 
   return (
     <WarmTooltipGroup delay={240} warmWindow={400} travel={200} lean={3}>
       <div
         data-testid="selection-toolbar"
-        className="absolute top-3 left-1/2 -translate-x-1/2 z-25 max-w-[calc(100%-24px)] surface-floating border border-[var(--border-strong)] rounded-xl px-1.5 py-1 flex items-center gap-0.5 overflow-x-auto no-scrollbar"
+        className="absolute top-[60px] left-1/2 -translate-x-1/2 z-25 max-w-[calc(100%-24px)] surface-floating border border-[var(--border-strong)] rounded-xl px-1.5 py-1 flex items-center gap-0.5 overflow-x-auto no-scrollbar"
       >
         {selectedGroupId && totalSelected === 0 && (
           <>
@@ -110,7 +113,7 @@ export function SelectionToolbar({
             </span>
             {onToggleInspector && (
               <WarmTooltip
-                content="メモ枠の名前・色・メモを編集"
+                content={readOnly ? 'メモ枠の詳細を表示' : 'メモ枠の名前・色・メモを編集'}
                 side="bottom"
                 size="sm"
                 surfaceColor={tip.surfaceColor}
@@ -122,56 +125,59 @@ export function SelectionToolbar({
                   data-testid="toolbar-edit-group-btn"
                   onClick={onToggleInspector}
                   aria-pressed={isInspectorOpen}
-                  aria-label="メモ枠を編集"
-                  className={`h-8 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    isInspectorOpen
-                      ? 'bg-[var(--surface-active)] text-[var(--text-primary)]'
-                      : 'text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
-                  }`}
+                  aria-label={readOnly ? 'メモ枠の詳細を表示' : 'メモ枠を編集'}
+                  className={isInspectorOpen ? iconBtnActive : iconBtn}
                 >
-                  <Pencil className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                  <span>編集</span>
+                  {readOnly ? (
+                    <Info className="w-3.5 h-3.5" />
+                  ) : (
+                    <Pencil className="w-3.5 h-3.5" />
+                  )}
                 </button>
               </WarmTooltip>
             )}
-            <WarmTooltip
-              content="枠内の部品を1つのICブロック化"
-              side="bottom"
-              size="sm"
-              surfaceColor={tip.surfaceColor}
-              inkColor={tip.inkColor}
-              className="shrink-0"
-            >
-              <button
-                type="button"
-                data-testid="toolbar-group-bundle-btn"
-                onClick={onBundleSelectedGroup}
-                aria-label="枠内の部品を1ブロック化"
-                className={actionBtn}
-              >
-                <Box className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                <span>1ブロック化</span>
-              </button>
-            </WarmTooltip>
-            <WarmTooltip
-              content="メモ枠のみ削除"
-              side="bottom"
-              size="sm"
-              surfaceColor={tip.surfaceColor}
-              inkColor={tip.inkColor}
-              className="shrink-0"
-            >
-              <button
-                type="button"
-                data-testid="toolbar-group-delete-btn"
-                onClick={onDeleteSelectedGroup}
-                aria-label="メモ枠を削除"
-                className={dangerBtn}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>枠を削除</span>
-              </button>
-            </WarmTooltip>
+            {!readOnly && (
+              <>
+                <WarmTooltip
+                  content="枠内の部品を1つのICブロック化"
+                  side="bottom"
+                  size="sm"
+                  surfaceColor={tip.surfaceColor}
+                  inkColor={tip.inkColor}
+                  className="shrink-0"
+                >
+                  <button
+                    type="button"
+                    data-testid="toolbar-group-bundle-btn"
+                    onClick={onBundleSelectedGroup}
+                    aria-label="枠内の部品を1ブロック化"
+                    className={actionBtn}
+                  >
+                    <Box className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                    <span>1ブロック化</span>
+                  </button>
+                </WarmTooltip>
+                <WarmTooltip
+                  content="メモ枠のみ削除"
+                  shortcut="Del"
+                  side="bottom"
+                  size="sm"
+                  surfaceColor={tip.surfaceColor}
+                  inkColor={tip.inkColor}
+                  className="shrink-0"
+                >
+                  <button
+                    type="button"
+                    data-testid="toolbar-group-delete-btn"
+                    onClick={onDeleteSelectedGroup}
+                    aria-label="メモ枠を削除"
+                    className={dangerIconBtn}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </WarmTooltip>
+              </>
+            )}
           </>
         )}
 
@@ -181,7 +187,7 @@ export function SelectionToolbar({
               {isSingleWireOnly ? '配線' : isSingleRerouteSelected ? '中継点' : `${totalSelected}件`}
             </span>
 
-            {isSingleWireOnly && (
+            {!readOnly && isSingleWireOnly && (
               <>
                 {onInsertRerouteOnSelectedWire && (
                   <WarmTooltip
@@ -249,7 +255,7 @@ export function SelectionToolbar({
 
             {selectedNodeCount > 0 && (
               <>
-                {isSingleRerouteSelected && onBranchFromSelectedReroute && (
+                {!readOnly && isSingleRerouteSelected && onBranchFromSelectedReroute && (
                   <WarmTooltip
                     content="この中継点から新しい配線先へ分岐"
                     side="bottom"
@@ -271,7 +277,7 @@ export function SelectionToolbar({
                   </WarmTooltip>
                 )}
 
-                {isSingleRerouteSelected && onDissolveSelectedReroute && (
+                {!readOnly && isSingleRerouteSelected && onDissolveSelectedReroute && (
                   <WarmTooltip
                     content="中継点を外して配線を元の接続先に直結"
                     side="bottom"
@@ -295,7 +301,7 @@ export function SelectionToolbar({
 
                 {selectedNodeCount === 1 && canEditSelectedNode && onToggleInspector && (
                   <WarmTooltip
-                    content="部品の名前・詳細を編集"
+                    content={readOnly ? '部品の詳細・真理値表を表示' : '部品の名前・詳細を編集'}
                     side="bottom"
                     size="sm"
                     surfaceColor={tip.surfaceColor}
@@ -307,20 +313,19 @@ export function SelectionToolbar({
                       data-testid="toolbar-edit-node-btn"
                       onClick={onToggleInspector}
                       aria-pressed={isInspectorOpen}
-                      aria-label="部品の名前や詳細を編集"
-                      className={`h-8 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        isInspectorOpen
-                          ? 'bg-[var(--surface-active)] text-[var(--text-primary)]'
-                          : 'text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
-                      }`}
+                      aria-label={readOnly ? '部品の詳細を表示' : '部品の名前や詳細を編集'}
+                      className={isInspectorOpen ? iconBtnActive : iconBtn}
                     >
-                      <Pencil className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                      <span>編集</span>
+                      {readOnly ? (
+                        <Info className="w-3.5 h-3.5" />
+                      ) : (
+                        <Pencil className="w-3.5 h-3.5" />
+                      )}
                     </button>
                   </WarmTooltip>
                 )}
 
-                {selectedNodeCount >= 2 && (
+                {!readOnly && selectedNodeCount >= 2 && (
                   <WarmTooltip
                     content="選択した部品をメモ枠で整理"
                     side="bottom"
@@ -342,9 +347,9 @@ export function SelectionToolbar({
                   </WarmTooltip>
                 )}
 
-                {selectedNodeCount >= 2 && (
+                {!readOnly && selectedNodeCount >= 2 && (
                   <WarmTooltip
-                    content="選択を1つのICブロックにまとめる"
+                    content="選択した部品からオリジナル回路を作成"
                     side="bottom"
                     size="sm"
                     surfaceColor={tip.surfaceColor}
@@ -355,71 +360,44 @@ export function SelectionToolbar({
                       type="button"
                       data-testid="toolbar-bundle-btn"
                       onClick={onBundleSelection}
-                      aria-label="選択を1つのブロックにまとめる"
+                      aria-label="選択をオリジナル回路にまとめる"
                       className={actionBtn}
                     >
-                      <Box className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                      <span>1ブロック化</span>
+                      <Box
+                        className="w-3.5 h-3.5"
+                        style={{ color: ROLE_CATEGORY_META.custom.hex }}
+                      />
+                      <span>オリジナル回路化</span>
                     </button>
                   </WarmTooltip>
                 )}
 
-                {selectedNodeCount >= 2 && onAlignNodes && (
-                  <div className="flex items-center gap-0.5 px-1 mx-0.5 border-x border-[var(--border-subtle)] shrink-0">
-                    <WarmTooltip
-                      content="左揃え"
-                      side="bottom"
-                      size="sm"
-                      surfaceColor={tip.surfaceColor}
-                      inkColor={tip.inkColor}
+                {!readOnly && isSingleCustomSelected && onEditSelectedCustom && (
+                  <WarmTooltip
+                    content="オリジナル回路の内部構造を確認・編集"
+                    side="bottom"
+                    size="sm"
+                    surfaceColor={tip.surfaceColor}
+                    inkColor={tip.inkColor}
+                    className="shrink-0"
+                  >
+                    <button
+                      type="button"
+                      data-testid="toolbar-edit-custom-btn"
+                      onClick={onEditSelectedCustom}
+                      aria-label="オリジナル回路の内部を編集"
+                      className={actionBtn}
                     >
-                      <button
-                        type="button"
-                        onClick={() => onAlignNodes('left')}
-                        aria-label="左揃え"
-                        className={iconBtn}
-                      >
-                        <AlignHorizontalJustifyStart className="w-3.5 h-3.5" />
-                      </button>
-                    </WarmTooltip>
-                    <WarmTooltip
-                      content="上揃え"
-                      side="bottom"
-                      size="sm"
-                      surfaceColor={tip.surfaceColor}
-                      inkColor={tip.inkColor}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onAlignNodes('top')}
-                        aria-label="上揃え"
-                        className={iconBtn}
-                      >
-                        <AlignVerticalJustifyStart className="w-3.5 h-3.5" />
-                      </button>
-                    </WarmTooltip>
-                    {selectedNodeCount >= 3 && (
-                      <WarmTooltip
-                        content="縦方向に等間隔整列"
-                        side="bottom"
-                        size="sm"
-                        surfaceColor={tip.surfaceColor}
-                        inkColor={tip.inkColor}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => onAlignNodes('distribute-v')}
-                          aria-label="縦方向に等間隔整列"
-                          className={iconBtn}
-                        >
-                          <AlignVerticalSpaceAround className="w-3.5 h-3.5" />
-                        </button>
-                      </WarmTooltip>
-                    )}
-                  </div>
+                      <FolderOpen
+                        className="w-3.5 h-3.5"
+                        style={{ color: ROLE_CATEGORY_META.custom.hex }}
+                      />
+                      <span>内部を編集</span>
+                    </button>
+                  </WarmTooltip>
                 )}
 
-                {isSingleCustomSelected && (
+                {!readOnly && isSingleCustomSelected && (
                   <WarmTooltip
                     content="ICブロックを元の部品へ展開"
                     side="bottom"
@@ -441,73 +419,79 @@ export function SelectionToolbar({
                   </WarmTooltip>
                 )}
 
-                {selectedNodeCount >= 2 && (
-                  <WarmTooltip
-                    content="選択をコピー"
-                    shortcut="Ctrl+C"
-                    side="bottom"
-                    size="sm"
-                    surfaceColor={tip.surfaceColor}
-                    inkColor={tip.inkColor}
-                    className="shrink-0"
-                  >
-                    <button
-                      type="button"
-                      onClick={onCopy}
-                      aria-label="選択をコピー"
-                      className={actionBtn}
+                <div className="flex items-center gap-0.5 pl-0.5 ml-0.5 border-l border-[var(--border-subtle)] shrink-0">
+                  {selectedNodeCount >= 1 && (
+                    <WarmTooltip
+                      content="選択をコピー"
+                      shortcut="Ctrl+C"
+                      side="bottom"
+                      size="sm"
+                      surfaceColor={tip.surfaceColor}
+                      inkColor={tip.inkColor}
+                      className="shrink-0"
                     >
-                      <Copy className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                      <span>コピー</span>
-                    </button>
-                  </WarmTooltip>
-                )}
+                      <button
+                        type="button"
+                        data-testid="toolbar-copy-btn"
+                        onClick={onCopy}
+                        aria-label="選択をコピー"
+                        className={iconBtn}
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    </WarmTooltip>
+                  )}
 
-                <WarmTooltip
-                  content="選択を複製"
-                  shortcut="Ctrl+D"
-                  side="bottom"
-                  size="sm"
-                  surfaceColor={tip.surfaceColor}
-                  inkColor={tip.inkColor}
-                  className="shrink-0"
-                >
-                  <button
-                    type="button"
-                    onClick={onDuplicate}
-                    aria-label="選択を複製"
-                    className={actionBtn}
-                  >
-                    <CopyPlus className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                    <span>複製</span>
-                  </button>
-                </WarmTooltip>
+                  {!readOnly && (
+                    <WarmTooltip
+                      content="選択を複製"
+                      shortcut="Ctrl+D"
+                      side="bottom"
+                      size="sm"
+                      surfaceColor={tip.surfaceColor}
+                      inkColor={tip.inkColor}
+                      className="shrink-0"
+                    >
+                      <button
+                        type="button"
+                        data-testid="toolbar-duplicate-btn"
+                        onClick={onDuplicate}
+                        aria-label="選択を複製"
+                        className={iconBtn}
+                      >
+                        <CopyPlus className="w-3.5 h-3.5" />
+                      </button>
+                    </WarmTooltip>
+                  )}
+                </div>
               </>
             )}
 
-            <WarmTooltip
-              content="選択を削除"
-              shortcut="Del"
-              side="bottom"
-              size="sm"
-              surfaceColor={tip.surfaceColor}
-              inkColor={tip.inkColor}
-              className="shrink-0"
-            >
-              <button
-                type="button"
-                onClick={onDelete}
-                aria-label="選択を削除"
-                className={dangerBtn}
+            {!readOnly && (
+              <WarmTooltip
+                content="選択を削除"
+                shortcut="Del"
+                side="bottom"
+                size="sm"
+                surfaceColor={tip.surfaceColor}
+                inkColor={tip.inkColor}
+                className="shrink-0"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>削除</span>
-              </button>
-            </WarmTooltip>
+                <button
+                  type="button"
+                  data-testid="toolbar-delete-btn"
+                  onClick={onDelete}
+                  aria-label="選択を削除"
+                  className={dangerIconBtn}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </WarmTooltip>
+            )}
           </>
         )}
 
-        {hasClipboard && (
+        {showPasteOnly && (
           <WarmTooltip
             content="クリップボードから貼り付け"
             shortcut="Ctrl+V"
@@ -519,12 +503,12 @@ export function SelectionToolbar({
           >
             <button
               type="button"
+              data-testid="toolbar-paste-btn"
               onClick={onPaste}
               aria-label="貼り付け"
-              className={actionBtn}
+              className={iconBtn}
             >
-              <ClipboardPaste className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-              <span>貼り付け</span>
+              <ClipboardPaste className="w-3.5 h-3.5" />
             </button>
           </WarmTooltip>
         )}
@@ -541,9 +525,10 @@ export function SelectionToolbar({
           >
             <button
               type="button"
+              data-testid="toolbar-clear-btn"
               onClick={onClearSelection}
               aria-label="選択を解除"
-              className={`${iconBtn} shrink-0`}
+              className={iconBtn}
             >
               <X className="w-3.5 h-3.5" />
             </button>

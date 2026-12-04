@@ -62,6 +62,7 @@ interface CircuitsModalProps {
   onExportJson: (id: string) => void;
   onExportAllJson: () => void;
   onImportJson: (jsonText: string) => { ok: boolean; error?: string; count?: number };
+  onForkTemplate?: () => void;
 }
 
 type ModalTab = 'list' | 'manage';
@@ -106,6 +107,7 @@ export function CircuitsModal({
   onExportJson,
   onExportAllJson,
   onImportJson,
+  onForkTemplate,
 }: CircuitsModalProps) {
   const [tab, setTab] = useState<ModalTab>('list');
   const [filter, setFilter] = useState<ListFilter>(() =>
@@ -113,6 +115,15 @@ export function CircuitsModal({
   );
   const [query, setQuery] = useState('');
   const [nameInput, setNameInput] = useState(activeCircuitName);
+
+  useEffect(() => {
+    setNameInput(activeCircuitName);
+  }, [activeCircuitName, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setFilter(isSampleCircuit(activeCircuitId) ? 'samples' : 'user');
+  }, [activeCircuitId, isOpen]);
   const [importStatus, setImportStatus] = useState<{
     type: 'ok' | 'error';
     text: string;
@@ -523,53 +534,82 @@ export function CircuitsModal({
             {/* Section 1: Active Circuit Name & Checkpoints */}
             <section className="space-y-3">
               <h3 className="text-xs font-semibold text-[var(--text-secondary)]">
-                編集中の回路
+                {isSampleCircuit(activeCircuitId) ? '表示中のサンプル回路（閲覧専用）' : '編集中の回路'}
               </h3>
 
-              <form onSubmit={handleRenameSubmit} className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={nameInput}
-                  onChange={(e) => setNameInput(e.target.value)}
-                  maxLength={80}
-                  placeholder="回路名"
-                  aria-label="回路名"
-                  className="flex-1 h-9 px-3 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-secondary)]"
-                />
-                <button
-                  type="submit"
-                  className="h-9 px-3 rounded-md bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  <span>名前を変更</span>
-                </button>
-              </form>
+              {isSampleCircuit(activeCircuitId) ? (
+                <div className="p-3.5 rounded-lg bg-[var(--surface-recessed)] border border-[var(--border-subtle)] space-y-2.5">
+                  <div className="text-xs font-semibold text-[var(--text-primary)]">
+                    {activeCircuitName}
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                    サンプル回路はいつでも元の状態で動作確認できるよう閲覧専用になっています。自由に改造するにはマイ回路へ複製してください。
+                  </p>
+                  <button
+                    type="button"
+                    data-testid="circuits-modal-fork-btn"
+                    onClick={() => {
+                      if (onForkTemplate) {
+                        onForkTemplate();
+                      } else {
+                        onDuplicateCircuit(activeCircuitId);
+                      }
+                      onClose();
+                    }}
+                    className="h-9 px-3.5 rounded-md bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <CopyPlus className="w-3.5 h-3.5" />
+                    <span>マイ回路に複製して編集</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <form onSubmit={handleRenameSubmit} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={nameInput}
+                      onChange={(e) => setNameInput(e.target.value)}
+                      maxLength={80}
+                      placeholder="回路名"
+                      aria-label="回路名"
+                      className="flex-1 h-9 px-3 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-secondary)]"
+                    />
+                    <button
+                      type="submit"
+                      className="h-9 px-3 rounded-md bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>名前を変更</span>
+                    </button>
+                  </form>
 
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const base = nameInput.trim() || activeCircuitName;
-                    onSaveAsNew(`${base} (コピー)`);
-                  }}
-                  className="h-9 px-3 rounded-md bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <CopyPlus className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                  <span>別名で複製</span>
-                </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const base = nameInput.trim() || activeCircuitName;
+                        onSaveAsNew(`${base} (コピー)`);
+                      }}
+                      className="h-9 px-3 rounded-md bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <CopyPlus className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                      <span>別名で複製</span>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={onSaveCheckpoint}
-                  className="h-9 px-3 rounded-md bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Bookmark className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                  <span>復元ポイントを記録</span>
-                </button>
-              </div>
+                    <button
+                      type="button"
+                      onClick={onSaveCheckpoint}
+                      className="h-9 px-3 rounded-md bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Bookmark className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                      <span>復元ポイントを記録</span>
+                    </button>
+                  </div>
+                </>
+              )}
 
               {/* Saved Checkpoints (if any) */}
-              {activeSnapshots.length > 0 && (
+              {!isSampleCircuit(activeCircuitId) && activeSnapshots.length > 0 && (
                 <div className="pt-2 space-y-1.5">
                   <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)]">
                     <History className="w-3 h-3" />

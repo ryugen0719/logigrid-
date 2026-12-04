@@ -19,13 +19,20 @@ import {
 import { CircuitSearchModal } from './components/CircuitSearchModal';
 import { CircuitsModal } from './components/CircuitsModal';
 import { ComponentPalette } from './components/ComponentPalette';
+import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { ContextMenu } from './components/ContextMenu';
+import {
+  CustomCircuitModal,
+  type CustomCircuitModalSubmit,
+} from './components/CustomCircuitModal';
 import { GateInspector } from './components/GateInspector';
 import { GroupInspector } from './components/GroupInspector';
 import { HelpModal } from './components/HelpModal';
 import { HomeScreen } from './components/HomeScreen';
 import { SelectionToolbar } from './components/SelectionToolbar';
 import { SettingsModal } from './components/SettingsModal';
+import { ShareCircuitModal } from './components/ShareCircuitModal';
+import { SharedCircuitInfoCard } from './components/SharedCircuitInfoCard';
 import { TopBar } from './components/TopBar';
 import {
   auth,
@@ -51,17 +58,18 @@ import type {
   ViewportState,
 } from './types/circuit';
 import {
-  alignSelectedNodes,
   bundleNodesIntoCustomBlock,
   cloneNode,
   connectPorts,
   copySelectionToClipboard,
+  countLinkedCustomInstances,
   createEmptyGroupAt,
   createGroupForNodes,
   createNode,
   deleteNodesAndWires,
   dissolveRerouteNode,
   evaluateWirePoint,
+  extractSubCircuitForEditing,
   findWireNearPoint,
   fitGroupToNodes,
   generateId,
@@ -71,12 +79,16 @@ import {
   instantiateCustomBlockNode,
   parseCircuitJson,
   pasteFromClipboard,
+  previewCustomBlockBundle,
+  propagateCustomBlockUpdate,
+  rebuildCustomBlockFromSubCircuit,
   replaceGateType,
   rewireConnection,
   serializeAllCircuitsJson,
   serializeCircuitJson,
+  stripCustomBlockLibraryId,
   unpackCustomBlock,
-  type NodeAlignment,
+  type CustomBlockBundlePreview,
 } from './utils/circuitOps';
 import type {
   ChallengeGradeResult,
@@ -111,17 +123,41 @@ import {
   upsertCloudCircuit,
   upsertCloudCustomBlock,
 } from './utils/cloudSync';
+import {
+  CUSTOM_IC_LIMITS,
+  countLibraryUsageAcrossCircuits,
+  detachDeletedLibraryIdInState,
+  renameCustomLibraryItemInState,
+  validateCustomBlockCandidate,
+  wouldCreateCircularDependency,
+} from './utils/customBlockValidation';
 import { GATE_DEFINITIONS, getNodeDefinition } from './utils/gates';
+import type { SharedCircuitRecord } from './types/share';
 import {
   getChallengePath,
   getCircuitPath,
+  getSharePath,
   HOME_PATH,
   parseAppRoute,
 } from './utils/routes';
+import {
+  buildCloudShareUrl,
+  decodeShareTokenToCircuit,
+} from './utils/shareCodec';
+import {
+  fetchCloudSharedCircuit,
+  fetchMySharedCircuits,
+  fetchPublicSharedCircuits,
+  fetchUserLikedStatus,
+  incrementSharedCircuitForkCount,
+  toggleSharedCircuitLike,
+} from './utils/shareService';
 import { simulateCircuit } from './utils/simulation';
 import {
   clearActiveDraft,
   createStarterCircuits,
+  healStarterCircuits,
+  isSampleCircuitId,
   loadActiveCircuitId,
   loadActiveDraft,
   loadCircuitsWithRecovery,
@@ -171,6 +207,10 @@ interface BootstrapData {
   initialView: 'home' | 'editor';
   initialChallengeId: string | null;
   initialChallengeProgress: ChallengeProgressMap;
+  initialShareRoute:
+    | { kind: 'share'; shareId: string }
+    | { kind: 'shareUrl'; token: string }
+    | null;
   initialPendingRouteId: string | null;
   initialUrlToReplace: string | null;
   trash: TrashedCircuit[];
@@ -184,12 +224,17 @@ interface BootstrapData {
 
 function createInitialWorkspace(): BootstrapData {
   const recovery = loadCircuitsWithRecovery();
-  const draft = loadActiveDraft();
+  const rawDraft = loadActiveDraft();
+  const draft = rawDraft && isSampleCircuitId(rawDraft.circuitId) ? null : rawDraft;
+  if (rawDraft && isSampleCircuitId(rawDraft.circuitId)) {
+    clearActiveDraft();
+  }
   const reconciled = reconcileDraftRecovery(recovery.circuits, draft);
   const lastId = loadActiveCircuitId();
   const trash = loadTrash();
 
-  let circuits = reconciled.circuits;
+  // Always heal sample_* template circuits to their canonical definitions
+  let circuits = healStarterCircuits(reconciled.circuits);
   let initialWriteOk = true;
   let initialWriteError: string | undefined;
 
@@ -198,32 +243,9 @@ function createInitialWorkspace(): BootstrapData {
     initialWriteOk = res.ok;
     initialWriteError = res.error;
     clearActiveDraft();
-  }
-
-  try {
-    const migrationKey = 'logigrid_starter_pack_v2';
-    const alreadyInjected =
-      typeof window !== 'undefined' &&
-      window.localStorage?.getItem(migrationKey) === '1';
-
-    if (!alreadyInjected) {
-      const existingIds = new Set(circuits.map((c) => c.id));
-      const trashedIds = new Set(trash.map((t) => t.circuit.id));
-      const missingStarters = createStarterCircuits().filter(
-        (s) => !existingIds.has(s.id) && !trashedIds.has(s.id),
-      );
-      if (missingStarters.length > 0) {
-        circuits = [...circuits, ...missingStarters];
-        const res = persistCircuits(circuits);
-        initialWriteOk = res.ok;
-        initialWriteError = res.error;
-      }
-    }
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(migrationKey, '1');
-    }
-  } catch {
-    // Ignore storage flag failures
+  } else {
+    // Persist healed starter copies if any local sample had been altered previously
+    persistCircuits(circuits);
   }
 
   let activeId =
@@ -234,13 +256,23 @@ function createInitialWorkspace(): BootstrapData {
 
   let initialView: 'home' | 'editor' = 'home';
   let initialChallengeId: string | null = null;
+  let initialShareRoute:
+    | { kind: 'share'; shareId: string }
+    | { kind: 'shareUrl'; token: string }
+    | null = null;
   let initialPendingRouteId: string | null = null;
   let initialUrlToReplace: string | null = null;
   const initialChallengeProgress = loadChallengeProgress();
 
   if (typeof window !== 'undefined') {
-    const initialRoute = parseAppRoute(window.location.pathname);
-    if (initialRoute.kind === 'new') {
+    const initialRoute = parseAppRoute(
+      window.location.pathname,
+      window.location.hash,
+    );
+    if (initialRoute.kind === 'share' || initialRoute.kind === 'shareUrl') {
+      initialShareRoute = initialRoute;
+      initialView = 'editor';
+    } else if (initialRoute.kind === 'new') {
       const userCount = circuits.filter((c) => !c.id.startsWith('sample_')).length;
       const newDoc: CircuitDocument = {
         id: generateId('circuit'),
@@ -294,6 +326,7 @@ function createInitialWorkspace(): BootstrapData {
     initialView,
     initialChallengeId,
     initialChallengeProgress,
+    initialShareRoute,
     initialPendingRouteId,
     initialUrlToReplace,
     trash,
@@ -348,6 +381,7 @@ export default function App() {
   const [gradeResult, setGradeResult] = useState<ChallengeGradeResult | null>(
     null,
   );
+  const [gradeRunSeq, setGradeRunSeq] = useState(0);
   const [isDirtySinceGrade, setIsDirtySinceGrade] = useState(false);
 
   const activeDoc = useMemo(
@@ -409,7 +443,7 @@ export default function App() {
 
   const syncUrl = useCallback((path: string, replace = false) => {
     if (typeof window === 'undefined') return;
-    if (window.location.pathname === path) return;
+    if (`${window.location.pathname}${window.location.hash}` === path) return;
     try {
       if (replace) {
         window.history.replaceState(null, '', path);
@@ -462,6 +496,55 @@ export default function App() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
+  const [pendingCustomBundle, setPendingCustomBundle] = useState<{
+    targetNodeIds: Set<string>;
+    preview: CustomBlockBundlePreview;
+  } | null>(null);
+  const [pendingDeleteCustomBlock, setPendingDeleteCustomBlock] =
+    useState<CustomBlockLibraryItem | null>(null);
+  const [subCircuitEdit, setSubCircuitEdit] = useState<{
+    source: 'node' | 'library';
+    nodeId?: string;
+    libraryId?: string;
+    title: string;
+    memo?: string;
+    parentPresent: CircuitState;
+    parentPast: CircuitState[];
+    parentFuture: CircuitState[];
+    parentViewport: ViewportState;
+    linkedInstanceCount: number;
+  } | null>(null);
+  const subCircuitEditRef = useRef(subCircuitEdit);
+  subCircuitEditRef.current = subCircuitEdit;
+  const [activeSharedRecord, setActiveSharedRecord] =
+    useState<SharedCircuitRecord | null>(null);
+  const activeSharedRecordRef = useRef<SharedCircuitRecord | null>(null);
+  activeSharedRecordRef.current = activeSharedRecord;
+  const [sharedRouteStatus, setSharedRouteStatus] = useState<
+    'idle' | 'loading' | 'error'
+  >(boot.initialShareRoute ? 'loading' : 'idle');
+  const [sharedRouteError, setSharedRouteError] = useState<string | null>(null);
+  const [sharedInfoOpen, setSharedInfoOpen] = useState(false);
+
+  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
+  const [shareModalTargetCircuit, setShareModalTargetCircuit] =
+    useState<CircuitDocument | null>(null);
+  const [shareModalOverrideShare, setShareModalOverrideShare] =
+    useState<SharedCircuitRecord | null>(null);
+
+  const [communityCircuits, setCommunityCircuits] = useState<SharedCircuitRecord[]>([]);
+  const [mySharedCircuits, setMySharedCircuits] = useState<SharedCircuitRecord[]>([]);
+  const [likedShareIds, setLikedShareIds] = useState<Set<string>>(() => new Set());
+  const [communityLoading, setCommunityLoading] = useState(false);
+  const [communityError, setCommunityError] = useState<string | null>(null);
+
+  const isReadOnlyTemplate =
+    Boolean(activeSharedRecord) ||
+    sharedRouteStatus !== 'idle' ||
+    (!activeChallengeId && !subCircuitEdit && isSampleCircuitId(activeId));
+  const isReadOnlyTemplateRef = useRef(isReadOnlyTemplate);
+  isReadOnlyTemplateRef.current = isReadOnlyTemplate;
+  const forkTemplateActionRef = useRef<() => void>(() => {});
   const [inspectorDismissed, setInspectorDismissed] = useState(true);
   const [toastState, setToastState] = useState<{
     id: number;
@@ -958,10 +1041,11 @@ export default function App() {
               }
             }
 
-            const { merged, toUpload } = mergeCloudAndLocalCircuits(
+            const { merged: rawMerged, toUpload } = mergeCloudAndLocalCircuits(
               circuitsRef.current,
               cloudDocs,
             );
+            const merged = healStarterCircuits(rawMerged);
 
             circuitsRef.current = merged;
             setCircuits(merged);
@@ -1302,6 +1386,9 @@ export default function App() {
 
   const flushActiveCircuit = useCallback(
     (options?: { forceWrite?: boolean; immediateCloud?: boolean }): CircuitDocument[] => {
+      if (subCircuitEditRef.current) {
+        return circuitsRef.current;
+      }
       if (autosaveTimerRef.current !== null) {
         window.clearTimeout(autosaveTimerRef.current);
         autosaveTimerRef.current = null;
@@ -1376,6 +1463,14 @@ export default function App() {
       const latestState = presentRef.current;
       const currentList = circuitsRef.current;
 
+      // Never overwrite read-only sample_* template circuits
+      if (isSampleCircuitId(currentId)) {
+        isDirtyRef.current = false;
+        clearActiveDraft();
+        setSaveStatus('saved');
+        return currentList;
+      }
+
       if (!isDirtyRef.current && !options?.forceWrite) {
         if (options?.immediateCloud) {
           void flushPendingCloudSync();
@@ -1434,6 +1529,9 @@ export default function App() {
   const markDirtyAndScheduleAutosave = useCallback(
     (nextState: CircuitState) => {
       presentRef.current = nextState;
+      if (subCircuitEditRef.current || isReadOnlyTemplateRef.current) {
+        return;
+      }
       isDirtyRef.current = true;
       setSaveStatus('saving');
 
@@ -1490,16 +1588,17 @@ export default function App() {
           Object.keys(idbData.snapshots).length > 0;
 
         if (hasUserDataInIdb && !isDirtyRef.current) {
-          circuitsRef.current = idbData.circuits;
+          const healedIdbCircuits = healStarterCircuits(idbData.circuits);
+          circuitsRef.current = healedIdbCircuits;
           trashRef.current = idbData.trash;
           snapshotsRef.current = idbData.snapshots;
-          setCircuits(idbData.circuits);
+          setCircuits(healedIdbCircuits);
           setTrash(idbData.trash);
           setSnapshots(idbData.snapshots);
 
           const target =
-            idbData.circuits.find((c) => c.id === idbData.activeId) ??
-            idbData.circuits[0];
+            healedIdbCircuits.find((c) => c.id === idbData.activeId) ??
+            healedIdbCircuits[0];
           if (target) {
             activeIdRef.current = target.id;
             setActiveId(target.id);
@@ -1513,7 +1612,7 @@ export default function App() {
             presentRef.current = restoredState;
             setPresent(restoredState);
           }
-          persistCircuits(idbData.circuits);
+          persistCircuits(healedIdbCircuits);
           saveTrash(idbData.trash);
           saveSnapshots(idbData.snapshots);
           setStorageHealth((prev) => ({ ...prev, indexedDbOk: true }));
@@ -1579,24 +1678,37 @@ export default function App() {
       if (themeColorMeta) {
         themeColorMeta.setAttribute(
           'content',
-          settings.theme === 'dark' ? '#111622' : '#F4F7FC',
+          settings.theme === 'dark' ? '#171D2B' : '#F3F5FA',
         );
       }
     }
   }, [settings]);
 
+  const notifyReadOnlyTemplate = useCallback(() => {
+    showToast('テンプレートは閲覧専用です', {
+      description: '自由に編集するにはマイ回路へ複製してください',
+      actionLabel: '複製して編集',
+      onAction: () => forkTemplateActionRef.current(),
+      duration: 4200,
+    });
+  }, [showToast]);
+
   const commitState = useCallback(
     (next: CircuitState) => {
+      if (isReadOnlyTemplateRef.current) {
+        notifyReadOnlyTemplate();
+        return;
+      }
       setPast((prev) => [...prev.slice(-(MAX_HISTORY - 1)), present]);
       setFuture([]);
       setPresent(next);
       markDirtyAndScheduleAutosave(next);
     },
-    [markDirtyAndScheduleAutosave, present],
+    [markDirtyAndScheduleAutosave, notifyReadOnlyTemplate, present],
   );
 
   const handleUndo = useCallback(() => {
-    if (past.length === 0) return;
+    if (isReadOnlyTemplateRef.current || past.length === 0) return;
     const previous = past[past.length - 1];
     setPast((prev) => prev.slice(0, -1));
     setFuture((prev) => [present, ...prev]);
@@ -1609,7 +1721,7 @@ export default function App() {
   }, [markDirtyAndScheduleAutosave, past, present]);
 
   const handleRedo = useCallback(() => {
-    if (future.length === 0) return;
+    if (isReadOnlyTemplateRef.current || future.length === 0) return;
     const next = future[0];
     setFuture((prev) => prev.slice(1));
     setPast((prev) => [...prev, present]);
@@ -1622,6 +1734,10 @@ export default function App() {
   }, [future, markDirtyAndScheduleAutosave, present]);
 
   const handleSaveCurrent = useCallback(() => {
+    if (isReadOnlyTemplateRef.current) {
+      notifyReadOnlyTemplate();
+      return;
+    }
     if (activeChallengeIdRef.current) {
       flushActiveCircuit({ forceWrite: true, immediateCloud: true });
       showToast('課題の解答ドラフトを保存しました');
@@ -1718,6 +1834,7 @@ export default function App() {
     activeChallengeId,
     editorOpenSeq,
     circuitSwitchSeq,
+    subCircuitEdit,
     handleFitView,
   ]);
 
@@ -1996,11 +2113,18 @@ export default function App() {
           ? { ...n, value: (n.value === 1 ? 0 : 1) as 0 | 1 }
           : n,
       );
-      commitState({
+      const nextState: CircuitState = {
         nodes: nextNodes,
         wires: present.wires,
         ...(present.groups ? { groups: present.groups } : {}),
-      });
+      };
+      // In read-only template mode, allow live ephemeral switch toggling without persisting edits
+      if (isReadOnlyTemplateRef.current) {
+        presentRef.current = nextState;
+        setPresent(nextState);
+        return;
+      }
+      commitState(nextState);
     },
     [commitState, present.groups, present.nodes, present.wires],
   );
@@ -2026,6 +2150,22 @@ export default function App() {
     [commitState, present.groups, present.nodes, present.wires, showToast],
   );
 
+  const handleUpdateNodeRomData = useCallback(
+    (nodeId: string, romData: number[]) => {
+      const nextNodes = present.nodes.map((n) =>
+        n.id === nodeId && n.type === 'ROM16'
+          ? { ...n, romData: romData.slice(0, 16).map((v) => v & 0xff) }
+          : n,
+      );
+      commitState({
+        nodes: nextNodes,
+        wires: present.wires,
+        ...(present.groups ? { groups: present.groups } : {}),
+      });
+    },
+    [commitState, present.groups, present.nodes, present.wires],
+  );
+
   const handleUpdateCustomMeta = useCallback(
     (nodeId: string, patch: { title?: string; memo?: string }) => {
       const nextNodes = present.nodes.map((n) => {
@@ -2036,6 +2176,44 @@ export default function App() {
             ...n.custom,
             ...(patch.title !== undefined ? { title: patch.title } : {}),
             ...(patch.memo !== undefined ? { memo: patch.memo } : {}),
+          },
+        };
+      });
+      commitState({
+        nodes: nextNodes,
+        wires: present.wires,
+        ...(present.groups ? { groups: present.groups } : {}),
+      });
+    },
+    [commitState, present.groups, present.nodes, present.wires],
+  );
+
+  const handleUpdateCustomPinLabel = useCallback(
+    (
+      nodeId: string,
+      direction: 'in' | 'out',
+      portId: string,
+      label: string,
+    ) => {
+      const clean = label.slice(0, 6);
+      const nextNodes = present.nodes.map((n) => {
+        if (n.id !== nodeId || n.type !== 'CUSTOM' || !n.custom) return n;
+        return {
+          ...n,
+          custom: {
+            ...n.custom,
+            inputs:
+              direction === 'in'
+                ? n.custom.inputs.map((p) =>
+                    p.portId === portId ? { ...p, label: clean } : p,
+                  )
+                : n.custom.inputs,
+            outputs:
+              direction === 'out'
+                ? n.custom.outputs.map((p) =>
+                    p.portId === portId ? { ...p, label: clean } : p,
+                  )
+                : n.custom.outputs,
           },
         };
       });
@@ -2304,31 +2482,108 @@ export default function App() {
     [commitState, present, selectedGroupId, showToast],
   );
 
-  const handleBundleNodes = useCallback(
+  const handleOpenCustomBundleModal = useCallback(
     (
       targetIds: Set<string>,
       options?: { title?: string; memo?: string },
     ) => {
-      if (activeChallengeIdRef.current) {
-        showToast('課題モードではブロック化（マイIC作成）を使用できません');
+      if (isReadOnlyTemplateRef.current) {
+        notifyReadOnlyTemplate();
         return;
       }
-      const res = bundleNodesIntoCustomBlock(present, targetIds, {
-        ...options,
-        snap: settings.snapToGrid,
-      });
+      if (activeChallengeIdRef.current) {
+        showToast('課題モードではオリジナル回路を作成できません');
+        return;
+      }
+      const res = previewCustomBlockBundle(present, targetIds, options);
       if (!res.ok) {
         showToast(res.error);
         return;
       }
+      setPendingCustomBundle({
+        targetNodeIds: new Set(targetIds),
+        preview: res.preview,
+      });
+    },
+    [notifyReadOnlyTemplate, present, showToast],
+  );
+
+  const handleConfirmCustomBundle = useCallback(
+    (submit: CustomCircuitModalSubmit) => {
+      if (!pendingCustomBundle) return;
+      const validation = validateCustomBlockCandidate({
+        state: present,
+        selectedNodeIds: pendingCustomBundle.targetNodeIds,
+        customLibrary: customLibraryRef.current,
+        editingLibraryId: subCircuitEditRef.current?.libraryId,
+        inputOverrides: submit.inputOverrides,
+        outputOverrides: submit.outputOverrides,
+        title: submit.title,
+      });
+      if (!validation.canCreate) {
+        showToast(
+          validation.errors[0]?.message ?? 'この選択範囲はカスタムICにできません',
+        );
+        return;
+      }
+      const libraryId = submit.saveToLibrary ? generateId('ic') : undefined;
+      const res = bundleNodesIntoCustomBlock(
+        present,
+        pendingCustomBundle.targetNodeIds,
+        {
+          title: submit.title.trim().slice(0, CUSTOM_IC_LIMITS.MAX_TITLE_LENGTH),
+          memo: submit.memo?.trim().slice(0, CUSTOM_IC_LIMITS.MAX_MEMO_LENGTH),
+          libraryId,
+          inputOverrides: submit.inputOverrides,
+          outputOverrides: submit.outputOverrides,
+          snap: settings.snapToGrid,
+        },
+      );
+      setPendingCustomBundle(null);
+      if (!res.ok || !res.customNode.custom) {
+        showToast(res.ok ? 'オリジナル回路の作成に失敗しました' : res.error);
+        return;
+      }
+
       commitState(res.state);
       setSelectedNodeIds(new Set([res.customNode.id]));
       setSelectedWireIds(new Set());
       setSelectedGroupId(null);
       setInspectorDismissed(shouldAutoDismissInspector('CUSTOM'));
-      showToast('選択した部品を1ブロックにまとめました');
+
+      if (submit.saveToLibrary && libraryId) {
+        const pureBlock = stripCustomBlockLibraryId(res.customNode.custom);
+        const item: CustomBlockLibraryItem = {
+          id: libraryId,
+          title: pureBlock.title || 'オリジナル回路',
+          ...(pureBlock.memo ? { memo: pureBlock.memo } : {}),
+          block: pureBlock,
+          updatedAt: Date.now(),
+        };
+        const nextLib = [item, ...customLibraryRef.current];
+        customLibraryRef.current = nextLib;
+        setCustomLibrary(nextLib);
+        saveCustomBlockLibrary(nextLib);
+        if (cloudUserRef.current) {
+          void pushCustomBlockToCloud(item);
+        }
+        showToast(`「${item.title}」を作成し、マイICライブラリに登録しました`, {
+          tone: 'success',
+        });
+      } else {
+        showToast(`オリジナル回路「${res.customNode.custom.title}」を作成しました`, {
+          tone: 'success',
+        });
+      }
     },
-    [commitState, present, settings.snapToGrid, showToast],
+    [
+      commitState,
+      pendingCustomBundle,
+      present,
+      pushCustomBlockToCloud,
+      settings.snapToGrid,
+      showToast,
+    ],
   );
 
   const handleBundleGroup = useCallback(
@@ -2340,12 +2595,12 @@ export default function App() {
         showToast('枠の中に部品がありません');
         return;
       }
-      handleBundleNodes(new Set(inside.map((n) => n.id)), {
+      handleOpenCustomBundleModal(new Set(inside.map((n) => n.id)), {
         title: group.title,
         memo: group.memo,
       });
     },
-    [handleBundleNodes, present.groups, present.nodes, showToast],
+    [handleOpenCustomBundleModal, present.groups, present.nodes, showToast],
   );
 
   const handleUnpackCustom = useCallback(
@@ -2369,47 +2624,272 @@ export default function App() {
       const target = present.nodes.find((n) => n.id === nodeId);
       if (!target || target.type !== 'CUSTOM' || !target.custom) return;
 
+      const existingLibId = target.custom.libraryId;
+      const existingMatch = existingLibId
+        ? customLibraryRef.current.find((it) => it.id === existingLibId)
+        : undefined;
+      const itemId = existingMatch ? existingMatch.id : generateId('ic');
+      const pureBlock = stripCustomBlockLibraryId(target.custom);
+
       const item: CustomBlockLibraryItem = {
-        id: generateId('ic'),
-        title: target.custom.title || 'カスタムIC',
-        ...(target.custom.memo ? { memo: target.custom.memo } : {}),
-        block: {
-          title: target.custom.title || 'カスタムIC',
-          ...(target.custom.memo ? { memo: target.custom.memo } : {}),
-          nodes: target.custom.nodes.map((n) => cloneNode(n)),
-          wires: target.custom.wires.map((w) => ({ ...w })),
-          inputs: target.custom.inputs.map((m) => ({
-            ...m,
-            ...(m.extraTargets
-              ? { extraTargets: m.extraTargets.map((t) => ({ ...t })) }
-              : {}),
-          })),
-          outputs: target.custom.outputs.map((m) => ({
-            ...m,
-            ...(m.extraTargets
-              ? { extraTargets: m.extraTargets.map((t) => ({ ...t })) }
-              : {}),
-          })),
-        },
+        id: itemId,
+        title: pureBlock.title || 'オリジナル回路',
+        ...(pureBlock.memo ? { memo: pureBlock.memo } : {}),
+        block: pureBlock,
         updatedAt: Date.now(),
       };
 
-      const nextLib = [item, ...customLibraryRef.current];
+      const nextLib = existingMatch
+        ? customLibraryRef.current.map((it) => (it.id === itemId ? item : it))
+        : [item, ...customLibraryRef.current];
       customLibraryRef.current = nextLib;
       setCustomLibrary(nextLib);
       saveCustomBlockLibrary(nextLib);
+
+      if (!existingLibId) {
+        const linkedNodes = present.nodes.map((n) =>
+          n.id === nodeId && n.custom
+            ? { ...n, custom: { ...n.custom, libraryId: itemId } }
+            : n,
+        );
+        commitState({
+          nodes: linkedNodes,
+          wires: present.wires,
+          ...(present.groups ? { groups: present.groups } : {}),
+        });
+      }
+
       if (cloudUserRef.current) {
         void pushCustomBlockToCloud(item);
       }
-      showToast(`「${item.title}」をマイICライブラリに登録しました`);
+      showToast(
+        existingMatch
+          ? `マイIC「${item.title}」を更新しました`
+          : `「${item.title}」をマイICライブラリに登録しました`,
+        { tone: 'success' },
+      );
     },
-    [present.nodes, pushCustomBlockToCloud, showToast],
+    [commitState, present.groups, present.nodes, present.wires, pushCustomBlockToCloud, showToast],
+  );
+
+  const handleEnterSubCircuitEditFromNode = useCallback(
+    (nodeId: string) => {
+      if (subCircuitEditRef.current) return;
+      const target = present.nodes.find((n) => n.id === nodeId);
+      if (!target || target.type !== 'CUSTOM' || !target.custom) return;
+      flushActiveCircuit();
+
+      const extracted = extractSubCircuitForEditing(target.custom);
+      const libId = target.custom.libraryId;
+      const linkedCount = libId ? countLinkedCustomInstances(present, libId) : 1;
+
+      const session = {
+        source: 'node' as const,
+        nodeId: target.id,
+        libraryId: libId,
+        title: target.custom.title || 'オリジナル回路',
+        memo: target.custom.memo,
+        parentPresent: present,
+        parentPast: past,
+        parentFuture: future,
+        parentViewport: viewport,
+        linkedInstanceCount: linkedCount,
+      };
+      subCircuitEditRef.current = session;
+      setSubCircuitEdit(session);
+      setPast([]);
+      setFuture([]);
+      setPresent(extracted);
+      presentRef.current = extracted;
+      setSelectedNodeIds(new Set());
+      setSelectedWireIds(new Set());
+      setSelectedGroupId(null);
+      setPendingConnection(null);
+      setInspectorDismissed(true);
+      pendingFitViewRef.current = true;
+      showToast(`「${session.title}」の内部回路を開きました`);
+    },
+    [flushActiveCircuit, future, past, present, showToast, viewport],
+  );
+
+  const handleEnterSubCircuitEditFromLibrary = useCallback(
+    (item: CustomBlockLibraryItem) => {
+      if (subCircuitEditRef.current || activeChallengeIdRef.current) return;
+      flushActiveCircuit();
+
+      const extracted = extractSubCircuitForEditing(item.block);
+      const linkedCount = countLinkedCustomInstances(present, item.id);
+
+      const session = {
+        source: 'library' as const,
+        libraryId: item.id,
+        title: item.title,
+        memo: item.memo,
+        parentPresent: present,
+        parentPast: past,
+        parentFuture: future,
+        parentViewport: viewport,
+        linkedInstanceCount: Math.max(1, linkedCount),
+      };
+      subCircuitEditRef.current = session;
+      setSubCircuitEdit(session);
+      setPast([]);
+      setFuture([]);
+      setPresent(extracted);
+      presentRef.current = extracted;
+      setSelectedNodeIds(new Set());
+      setSelectedWireIds(new Set());
+      setSelectedGroupId(null);
+      setPendingConnection(null);
+      setInspectorDismissed(true);
+      pendingFitViewRef.current = true;
+      showToast(`マイIC「${item.title}」の内部回路を開きました`);
+    },
+    [flushActiveCircuit, future, past, present, showToast, viewport],
+  );
+
+  const handleCancelSubCircuitEdit = useCallback(() => {
+    const session = subCircuitEditRef.current;
+    if (!session) return;
+    subCircuitEditRef.current = null;
+    setSubCircuitEdit(null);
+    setPresent(session.parentPresent);
+    presentRef.current = session.parentPresent;
+    setPast(session.parentPast);
+    setFuture(session.parentFuture);
+    setViewport(session.parentViewport);
+    setSelectedNodeIds(session.nodeId ? new Set([session.nodeId]) : new Set());
+    setSelectedWireIds(new Set());
+    setSelectedGroupId(null);
+    setPendingConnection(null);
+    setInspectorDismissed(true);
+    showToast('親回路に戻りました');
+  }, [showToast]);
+
+  const handleRenameSubCircuitTitle = useCallback((nextTitle: string) => {
+    const cleaned = nextTitle.trim().slice(0, CUSTOM_IC_LIMITS.MAX_TITLE_LENGTH);
+    if (!cleaned || !subCircuitEditRef.current) return;
+    const updated = { ...subCircuitEditRef.current, title: cleaned };
+    subCircuitEditRef.current = updated;
+    setSubCircuitEdit(updated);
+  }, []);
+
+  const handleCommitSubCircuitEdit = useCallback(
+    (propagateToAll: boolean) => {
+      const session = subCircuitEditRef.current;
+      if (!session) return;
+
+      const validation = validateCustomBlockCandidate({
+        state: present,
+        customLibrary: customLibraryRef.current,
+        editingLibraryId: session.libraryId,
+        title: session.title,
+      });
+      if (!validation.canCreate) {
+        showToast(
+          validation.errors[0]?.message ?? '内部回路の構成に問題があるため保存できません',
+        );
+        return;
+      }
+
+      const rebuilt = rebuildCustomBlockFromSubCircuit(present, {
+        title: session.title,
+        memo: session.memo,
+        libraryId: propagateToAll ? session.libraryId : undefined,
+      });
+      if (!rebuilt.ok) {
+        showToast(rebuilt.error);
+        return;
+      }
+
+      const detachLink = !propagateToAll && session.source === 'node';
+      const propRes = propagateCustomBlockUpdate(
+        session.parentPresent,
+        {
+          nodeId: session.nodeId,
+          libraryId: propagateToAll ? session.libraryId : undefined,
+          detachLibraryLink: detachLink,
+        },
+        rebuilt.block,
+      );
+
+      // Update library item if linked and propagating (or editing directly from library)
+      if (session.libraryId && (propagateToAll || session.source === 'library')) {
+        const pureBlock = stripCustomBlockLibraryId(rebuilt.block);
+        const existingLib = customLibraryRef.current.find(
+          (it) => it.id === session.libraryId,
+        );
+        if (existingLib) {
+          const updatedItem: CustomBlockLibraryItem = {
+            ...existingLib,
+            title: pureBlock.title,
+            ...(pureBlock.memo ? { memo: pureBlock.memo } : {}),
+            block: pureBlock,
+            updatedAt: Date.now(),
+          };
+          const nextLib = customLibraryRef.current.map((it) =>
+            it.id === updatedItem.id ? updatedItem : it,
+          );
+          customLibraryRef.current = nextLib;
+          setCustomLibrary(nextLib);
+          saveCustomBlockLibrary(nextLib);
+          if (cloudUserRef.current) {
+            void pushCustomBlockToCloud(updatedItem);
+          }
+        }
+      }
+
+      // Restore parent stack and push the updated parent state as a single undoable commit
+      subCircuitEditRef.current = null;
+      setSubCircuitEdit(null);
+      setPast([
+        ...session.parentPast.slice(-(MAX_HISTORY - 1)),
+        session.parentPresent,
+      ]);
+      setFuture([]);
+      setPresent(propRes.state);
+      presentRef.current = propRes.state;
+      setViewport(session.parentViewport);
+      setSelectedNodeIds(session.nodeId ? new Set([session.nodeId]) : new Set());
+      setSelectedWireIds(new Set());
+      setSelectedGroupId(null);
+      setPendingConnection(null);
+      setInspectorDismissed(true);
+      markDirtyAndScheduleAutosave(propRes.state);
+
+      if (propRes.updatedCount > 1) {
+        showToast(
+          `「${session.title}」を更新し、${propRes.updatedCount}箇所とマイICへ反映しました`,
+          { tone: 'success' },
+        );
+      } else {
+        showToast(`「${session.title}」の内部変更を保存しました`, {
+          tone: 'success',
+        });
+      }
+    },
+    [markDirtyAndScheduleAutosave, present, pushCustomBlockToCloud, showToast],
   );
 
   const handleAddCustomBlockFromLibrary = useCallback(
     (item: CustomBlockLibraryItem) => {
+      if (isReadOnlyTemplateRef.current) {
+        notifyReadOnlyTemplate();
+        return;
+      }
       if (activeChallengeIdRef.current) {
         showToast('課題モードではマイICを使用できません');
+        return;
+      }
+      if (
+        subCircuitEditRef.current?.libraryId &&
+        wouldCreateCircularDependency(
+          subCircuitEditRef.current.libraryId,
+          item.id,
+          customLibraryRef.current,
+        )
+      ) {
+        showToast('循環参照になるため、このマイICは内部に配置できません');
         return;
       }
       const el = document.querySelector('[data-testid="circuit-canvas"]');
@@ -2436,7 +2916,67 @@ export default function App() {
       setInspectorDismissed(shouldAutoDismissInspector('CUSTOM'));
       showToast(`マイIC「${item.title}」を配置しました`);
     },
-    [commitState, present.groups, present.nodes, present.wires, settings.snapToGrid, showToast, viewport],
+    [
+      commitState,
+      notifyReadOnlyTemplate,
+      present.groups,
+      present.nodes,
+      present.wires,
+      settings.snapToGrid,
+      showToast,
+      viewport,
+    ],
+  );
+
+  const handleDropCustomBlockAt = useCallback(
+    (libraryId: string, worldX: number, worldY: number) => {
+      if (isReadOnlyTemplateRef.current) {
+        notifyReadOnlyTemplate();
+        return;
+      }
+      if (activeChallengeIdRef.current) {
+        showToast('課題モードではマイICを使用できません');
+        return;
+      }
+      const item = customLibraryRef.current.find((it) => it.id === libraryId);
+      if (!item) return;
+      if (
+        subCircuitEditRef.current?.libraryId &&
+        wouldCreateCircularDependency(
+          subCircuitEditRef.current.libraryId,
+          item.id,
+          customLibraryRef.current,
+        )
+      ) {
+        showToast('循環参照になるため、このマイICは内部に配置できません');
+        return;
+      }
+      const newNode = instantiateCustomBlockNode(
+        item,
+        worldX,
+        worldY,
+        settings.snapToGrid,
+      );
+      commitState({
+        nodes: [...present.nodes, newNode],
+        wires: present.wires,
+        ...(present.groups ? { groups: present.groups } : {}),
+      });
+      setSelectedNodeIds(new Set([newNode.id]));
+      setSelectedWireIds(new Set());
+      setSelectedGroupId(null);
+      setInspectorDismissed(shouldAutoDismissInspector('CUSTOM'));
+      showToast(`マイIC「${item.title}」を配置しました`);
+    },
+    [
+      commitState,
+      notifyReadOnlyTemplate,
+      present.groups,
+      present.nodes,
+      present.wires,
+      settings.snapToGrid,
+      showToast,
+    ],
   );
 
   const handleReplaceGate = useCallback(
@@ -2473,35 +3013,164 @@ export default function App() {
     [commitState, present, settings.snapToGrid, showToast],
   );
 
-  const handleDeleteCustomBlock = useCallback(
-    (blockId: string) => {
-      const nextLib = customLibraryRef.current.filter((b) => b.id !== blockId);
+  const handleRenameCustomBlock = useCallback(
+    (blockId: string, rawTitle: string) => {
+      const cleaned = rawTitle.trim().slice(0, CUSTOM_IC_LIMITS.MAX_TITLE_LENGTH);
+      if (!cleaned) {
+        showToast('マイICの名前を入力してください');
+        return;
+      }
+      const existing = customLibraryRef.current.find((b) => b.id === blockId);
+      if (!existing) return;
+
+      const updatedItem: CustomBlockLibraryItem = {
+        ...existing,
+        title: cleaned,
+        block: { ...existing.block, title: cleaned },
+        updatedAt: Date.now(),
+      };
+      const nextLib = customLibraryRef.current.map((b) =>
+        b.id === blockId ? updatedItem : b,
+      );
       customLibraryRef.current = nextLib;
       setCustomLibrary(nextLib);
       saveCustomBlockLibrary(nextLib);
       if (cloudUserRef.current) {
-        void removeCustomBlockFromCloud(blockId);
+        void pushCustomBlockToCloud(updatedItem);
       }
-      showToast('マイICを削除しました');
+
+      // Sync linked instances in current canvas
+      const currentRenamed = renameCustomLibraryItemInState(
+        presentRef.current,
+        blockId,
+        cleaned,
+      );
+      if (currentRenamed.updatedCount > 0) {
+        presentRef.current = currentRenamed.state;
+        setPresent(currentRenamed.state);
+        if (!isReadOnlyTemplateRef.current && !subCircuitEditRef.current) {
+          markDirtyAndScheduleAutosave(currentRenamed.state);
+        }
+      }
+
+      // Sync linked instances across saved user circuits
+      let updatedCircuitsCount = 0;
+      const nextCircuits = circuitsRef.current.map((doc) => {
+        if (isSampleCircuitId(doc.id)) return doc;
+        const r = renameCustomLibraryItemInState(
+          { nodes: doc.nodes, wires: doc.wires, groups: doc.groups },
+          blockId,
+          cleaned,
+        );
+        if (r.updatedCount === 0) return doc;
+        updatedCircuitsCount += 1;
+        return { ...doc, nodes: r.state.nodes, updatedAt: Date.now() };
+      });
+      if (updatedCircuitsCount > 0) {
+        circuitsRef.current = nextCircuits;
+        setCircuits(nextCircuits);
+        persistWorkspace(
+          nextCircuits,
+          trashRef.current,
+          snapshotsRef.current,
+          activeIdRef.current,
+        );
+      }
+
+      showToast(`マイIC名を「${cleaned}」に変更しました`, { tone: 'success' });
     },
-    [removeCustomBlockFromCloud, showToast],
+    [markDirtyAndScheduleAutosave, persistWorkspace, pushCustomBlockToCloud, showToast],
   );
 
-  const handleAlignNodes = useCallback(
-    (alignment: NodeAlignment) => {
-      const next = alignSelectedNodes(
-        present,
-        selectedNodeIds,
-        alignment,
-        settings.snapToGrid,
-      );
-      if (next !== present) {
-        commitState(next);
-        showToast('選択した部品を整列しました');
+  const handleCommitCustomTitle = useCallback(
+    (nodeId: string, rawTitle: string) => {
+      if (isReadOnlyTemplateRef.current) return;
+      const target = presentRef.current.nodes.find((n) => n.id === nodeId);
+      if (!target || target.type !== 'CUSTOM' || !target.custom) return;
+      const cleaned = rawTitle.trim().slice(0, CUSTOM_IC_LIMITS.MAX_TITLE_LENGTH);
+      if (!cleaned) {
+        // Restore fallback title so block never ends up blank
+        const fallback =
+          (target.custom.libraryId &&
+            customLibraryRef.current.find((b) => b.id === target.custom?.libraryId)
+              ?.title) ||
+          'オリジナル回路';
+        handleUpdateCustomMeta(nodeId, { title: fallback });
+        return;
+      }
+      if (target.custom.libraryId) {
+        handleRenameCustomBlock(target.custom.libraryId, cleaned);
+      } else {
+        handleUpdateCustomMeta(nodeId, { title: cleaned });
       }
     },
-    [commitState, present, selectedNodeIds, settings.snapToGrid, showToast],
+    [handleRenameCustomBlock, handleUpdateCustomMeta],
   );
+
+  const handleRequestDeleteCustomBlock = useCallback((blockId: string) => {
+    const target = customLibraryRef.current.find((b) => b.id === blockId);
+    if (!target) return;
+    setPendingDeleteCustomBlock(target);
+  }, []);
+
+  const handleConfirmDeleteCustomBlock = useCallback(() => {
+    const target = pendingDeleteCustomBlock;
+    if (!target) return;
+    setPendingDeleteCustomBlock(null);
+
+    const blockId = target.id;
+    const nextLib = customLibraryRef.current.filter((b) => b.id !== blockId);
+    customLibraryRef.current = nextLib;
+    setCustomLibrary(nextLib);
+    saveCustomBlockLibrary(nextLib);
+    if (cloudUserRef.current) {
+      void removeCustomBlockFromCloud(blockId);
+    }
+
+    // Detach libraryId from placed blocks in current canvas so they continue working standalone
+    const detachedCurrent = detachDeletedLibraryIdInState(
+      presentRef.current,
+      blockId,
+    );
+    if (detachedCurrent.detachedCount > 0) {
+      presentRef.current = detachedCurrent.state;
+      setPresent(detachedCurrent.state);
+      if (!isReadOnlyTemplateRef.current && !subCircuitEditRef.current) {
+        markDirtyAndScheduleAutosave(detachedCurrent.state);
+      }
+    }
+
+    // Detach libraryId across all saved user circuits
+    let touchedDocs = 0;
+    const nextCircuits = circuitsRef.current.map((doc) => {
+      if (isSampleCircuitId(doc.id)) return doc;
+      const detached = detachDeletedLibraryIdInState(
+        { nodes: doc.nodes, wires: doc.wires, groups: doc.groups },
+        blockId,
+      );
+      if (detached.detachedCount === 0) return doc;
+      touchedDocs += 1;
+      return { ...doc, nodes: detached.state.nodes, updatedAt: Date.now() };
+    });
+    if (touchedDocs > 0) {
+      circuitsRef.current = nextCircuits;
+      setCircuits(nextCircuits);
+      persistWorkspace(
+        nextCircuits,
+        trashRef.current,
+        snapshotsRef.current,
+        activeIdRef.current,
+      );
+    }
+
+    showToast(`マイIC「${target.title}」をライブラリから削除しました`);
+  }, [
+    markDirtyAndScheduleAutosave,
+    pendingDeleteCustomBlock,
+    persistWorkspace,
+    removeCustomBlockFromCloud,
+    showToast,
+  ]);
 
   const handleConnectPorts = useCallback(
     (portA: PortRef, portB: PortRef) => {
@@ -2670,28 +3339,34 @@ export default function App() {
         e.preventDefault();
         setIsSearchOpen((prev) => !prev);
       } else if (mod && e.key.toLowerCase() === 'z') {
+        if (isReadOnlyTemplateRef.current) return;
         e.preventDefault();
         if (e.shiftKey) handleRedo();
         else handleUndo();
       } else if (mod && e.key.toLowerCase() === 'y') {
+        if (isReadOnlyTemplateRef.current) return;
         e.preventDefault();
         handleRedo();
       } else if (mod && e.key.toLowerCase() === 's') {
         e.preventDefault();
         handleSaveCurrent();
       } else if (mod && e.key.toLowerCase() === 'c') {
+        if (isReadOnlyTemplateRef.current) return;
         e.preventDefault();
         handleCopySelection();
       } else if (mod && e.key.toLowerCase() === 'v') {
+        if (isReadOnlyTemplateRef.current) return;
         e.preventDefault();
         handlePaste();
       } else if (mod && e.key.toLowerCase() === 'd') {
+        if (isReadOnlyTemplateRef.current) return;
         e.preventDefault();
         handleDuplicateSelection();
       } else if (mod && e.key.toLowerCase() === 'a') {
         e.preventDefault();
         setSelectedNodeIds(new Set(present.nodes.map((n) => n.id)));
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (isReadOnlyTemplateRef.current) return;
         if (
           selectedNodeIds.size > 0 ||
           selectedWireIds.size > 0 ||
@@ -2757,6 +3432,11 @@ export default function App() {
   // Circuit document actions (always flush pending edits first so nothing is lost)
   const switchToCircuit = useCallback(
     (doc: CircuitDocument) => {
+      activeSharedRecordRef.current = null;
+      setActiveSharedRecord(null);
+      setSharedRouteStatus('idle');
+      setSharedRouteError(null);
+      setSharedInfoOpen(false);
       activeChallengeIdRef.current = null;
       setActiveChallengeId(null);
       setGradeResult(null);
@@ -2867,6 +3547,11 @@ export default function App() {
     (challengeId: string, options?: { replaceUrl?: boolean }) => {
       const challenge = getChallengeById(challengeId);
       if (!challenge) return;
+      activeSharedRecordRef.current = null;
+      setActiveSharedRecord(null);
+      setSharedRouteStatus('idle');
+      setSharedRouteError(null);
+      setSharedInfoOpen(false);
 
       if (activeViewRef.current === 'editor') {
         flushActiveCircuit({ immediateCloud: true });
@@ -2946,6 +3631,7 @@ export default function App() {
     );
 
     setGradeResult(result);
+    setGradeRunSeq((s) => s + 1);
     setIsDirtySinceGrade(false);
 
     const now = Date.now();
@@ -3114,14 +3800,250 @@ export default function App() {
     syncUrl,
   ]);
 
+  const refreshCommunityGallery = useCallback(async () => {
+    setCommunityLoading(true);
+    setCommunityError(null);
+    try {
+      const user = cloudUserRef.current;
+      const [publicList, mineList] = await Promise.all([
+        fetchPublicSharedCircuits(60),
+        user ? fetchMySharedCircuits(user.uid) : Promise.resolve([]),
+      ]);
+      setCommunityCircuits(publicList);
+      setMySharedCircuits(mineList);
+      if (user) {
+        const allIds = [...publicList, ...mineList].map((item) => item.id);
+        const liked = await fetchUserLikedStatus(allIds, user.uid);
+        setLikedShareIds(liked);
+      } else {
+        setLikedShareIds(new Set());
+      }
+    } catch {
+      setCommunityError('公開回路の読み込みに失敗しました。通信環境をご確認ください。');
+    } finally {
+      setCommunityLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshCommunityGallery();
+  }, [cloudUser?.uid, refreshCommunityGallery]);
+
+  const applyLoadedSharedRecord = useCallback(
+    (record: SharedCircuitRecord, urlPath: string, replaceUrl = false) => {
+      activeChallengeIdRef.current = null;
+      setActiveChallengeId(null);
+      setSubCircuitEdit(null);
+      setGradeResult(null);
+      setIsDirtySinceGrade(false);
+      activeSharedRecordRef.current = record;
+      setActiveSharedRecord(record);
+      setSharedRouteStatus('idle');
+      setSharedRouteError(null);
+      setSharedInfoOpen(Boolean(record.description.trim()));
+
+      prevSimValuesRef.current = {};
+      prevSeqStateRef.current = {};
+      setClockRunning(false);
+      setClockLevel(0);
+      setClockStepSeq((s) => s + 1);
+
+      const nextState: CircuitState = {
+        nodes: record.nodes.map((n) => cloneNode(n)),
+        wires: record.wires.map((w) => ({ ...w })),
+        ...(record.groups && record.groups.length > 0
+          ? { groups: record.groups.map((g) => ({ ...g })) }
+          : {}),
+      };
+      presentRef.current = nextState;
+      setPresent(nextState);
+      setPast([]);
+      setFuture([]);
+      setSelectedNodeIds(new Set());
+      setSelectedWireIds(new Set());
+      setSelectedGroupId(null);
+      setPendingConnection(null);
+      setContextMenuTarget(null);
+      setIsCircuitsOpen(false);
+      setIsSearchOpen(false);
+      pendingFitViewRef.current = true;
+      if (activeViewRef.current !== 'editor') {
+        openEditorWithAnimation();
+      } else {
+        setCircuitSwitchSeq((s) => s + 1);
+      }
+      syncUrl(urlPath, replaceUrl);
+    },
+    [openEditorWithAnimation, syncUrl],
+  );
+
+  const openCloudSharedCircuit = useCallback(
+    async (shareId: string, options?: { replaceUrl?: boolean }) => {
+      if (activeViewRef.current === 'editor' && !isReadOnlyTemplateRef.current) {
+        flushActiveCircuit({ immediateCloud: true });
+      }
+      activeChallengeIdRef.current = null;
+      setActiveChallengeId(null);
+      setSubCircuitEdit(null);
+      setSharedRouteStatus('loading');
+      setSharedRouteError(null);
+      if (activeViewRef.current !== 'editor') {
+        setActiveView('editor');
+      }
+      const targetPath = getSharePath(shareId);
+      syncUrl(targetPath, Boolean(options?.replaceUrl));
+
+      try {
+        const record = await fetchCloudSharedCircuit(shareId);
+        if (!record) {
+          activeSharedRecordRef.current = null;
+          setActiveSharedRecord(null);
+          setSharedRouteStatus('error');
+          setSharedRouteError(
+            'この共有回路は見つからないか、作成者によって公開が停止されています。',
+          );
+          return;
+        }
+        applyLoadedSharedRecord(record, targetPath, true);
+        if (cloudUserRef.current) {
+          const liked = await fetchUserLikedStatus([record.id], cloudUserRef.current.uid);
+          setLikedShareIds((prev) => {
+            const next = new Set(prev);
+            if (liked.has(record.id)) next.add(record.id);
+            else next.delete(record.id);
+            return next;
+          });
+        }
+      } catch {
+        activeSharedRecordRef.current = null;
+        setActiveSharedRecord(null);
+        setSharedRouteStatus('error');
+        setSharedRouteError('共有回路の読み込み中にエラーが発生しました。');
+      }
+    },
+    [applyLoadedSharedRecord, flushActiveCircuit, syncUrl],
+  );
+
+  const openUrlSharedCircuit = useCallback(
+    async (token: string, options?: { replaceUrl?: boolean }) => {
+      if (activeViewRef.current === 'editor' && !isReadOnlyTemplateRef.current) {
+        flushActiveCircuit({ immediateCloud: true });
+      }
+      activeChallengeIdRef.current = null;
+      setActiveChallengeId(null);
+      setSubCircuitEdit(null);
+      setSharedRouteStatus('loading');
+      setSharedRouteError(null);
+      if (activeViewRef.current !== 'editor') {
+        setActiveView('editor');
+      }
+      const targetPath = `/share#c=${encodeURIComponent(token)}`;
+      syncUrl(targetPath, Boolean(options?.replaceUrl));
+
+      const decoded = await decodeShareTokenToCircuit(token);
+      if (!decoded.ok) {
+        activeSharedRecordRef.current = null;
+        setActiveSharedRecord(null);
+        setSharedRouteStatus('error');
+        setSharedRouteError(decoded.error);
+        return;
+      }
+      applyLoadedSharedRecord(decoded.record, targetPath, true);
+    },
+    [applyLoadedSharedRecord, flushActiveCircuit, syncUrl],
+  );
+
+  // Load initial share route on cold mount if URL was /share/:id or /share#c=...
+  const initialShareHandledRef = useRef(false);
+  useEffect(() => {
+    if (initialShareHandledRef.current) return;
+    initialShareHandledRef.current = true;
+    if (!boot.initialShareRoute) return;
+    if (boot.initialShareRoute.kind === 'share') {
+      void openCloudSharedCircuit(boot.initialShareRoute.shareId, { replaceUrl: true });
+    } else {
+      void openUrlSharedCircuit(boot.initialShareRoute.token, { replaceUrl: true });
+    }
+  }, [boot.initialShareRoute, openCloudSharedCircuit, openUrlSharedCircuit]);
+
+  const handleToggleLikeShared = useCallback(
+    async (record: SharedCircuitRecord) => {
+      if (record.source !== 'cloud') return;
+      const user = cloudUserRef.current;
+      if (!user || !user.emailVerified) {
+        showToast('いいねするにはGoogleログインが必要です', {
+          description: 'ログインするとお気に入りの回路にいいねできます',
+          actionLabel: 'ログイン',
+          onAction: () => setIsAccountOpen(true),
+          duration: 4200,
+        });
+        return;
+      }
+
+      const wasLiked = likedShareIds.has(record.id);
+      const delta = wasLiked ? -1 : 1;
+
+      const applyDelta = (d: number, nextLiked: boolean) => {
+        setLikedShareIds((prev) => {
+          const next = new Set(prev);
+          if (nextLiked) next.add(record.id);
+          else next.delete(record.id);
+          return next;
+        });
+        setCommunityCircuits((prev) =>
+          prev.map((item) =>
+            item.id === record.id
+              ? { ...item, likesCount: Math.max(0, item.likesCount + d) }
+              : item,
+          ),
+        );
+        setMySharedCircuits((prev) =>
+          prev.map((item) =>
+            item.id === record.id
+              ? { ...item, likesCount: Math.max(0, item.likesCount + d) }
+              : item,
+          ),
+        );
+        setActiveSharedRecord((prev) =>
+          prev && prev.id === record.id
+            ? { ...prev, likesCount: Math.max(0, prev.likesCount + d) }
+            : prev,
+        );
+      };
+
+      applyDelta(delta, !wasLiked);
+
+      try {
+        await toggleSharedCircuitLike(record.id, user.uid, wasLiked);
+      } catch {
+        applyDelta(-delta, wasLiked);
+        showToast('いいねの更新に失敗しました', {
+          description: '通信環境をご確認のうえ再試行してください',
+        });
+      }
+    },
+    [likedShareIds, showToast],
+  );
+
   const handleGoHome = useCallback(() => {
+    const wasSharedOrSample =
+      Boolean(activeSharedRecordRef.current) ||
+      sharedRouteStatus !== 'idle' ||
+      isReadOnlyTemplateRef.current;
     const activeCh = activeChallengeIdRef.current
       ? getChallengeById(activeChallengeIdRef.current)
       : null;
     const savedName = activeCh
       ? `課題「${activeCh.title}」`
       : `「${activeDoc?.name ?? '無題の回路'}」`;
-    flushActiveCircuit({ immediateCloud: true });
+    if (!wasSharedOrSample) {
+      flushActiveCircuit({ immediateCloud: true });
+    }
+    activeSharedRecordRef.current = null;
+    setActiveSharedRecord(null);
+    setSharedRouteStatus('idle');
+    setSharedRouteError(null);
+    setSharedInfoOpen(false);
     activeChallengeIdRef.current = null;
     setActiveChallengeId(null);
     setGradeResult(null);
@@ -3132,14 +4054,16 @@ export default function App() {
     setHomeAnimateEnter(true);
     setActiveView('home');
     syncUrl(HOME_PATH);
-    showToast(`${savedName}を保存しました`, {
-      description: cloudUserRef.current
-        ? '端末とクラウドに同期しました'
-        : '端末に自動保存しました',
-      tone: 'success',
-      duration: 3600,
-    });
-  }, [activeDoc?.name, flushActiveCircuit, showToast, syncUrl]);
+    if (!wasSharedOrSample) {
+      showToast(`${savedName}を保存しました`, {
+        description: cloudUserRef.current
+          ? '端末とクラウドに同期しました'
+          : '端末に自動保存しました',
+        tone: 'success',
+        duration: 3600,
+      });
+    }
+  }, [activeDoc?.name, flushActiveCircuit, sharedRouteStatus, showToast, syncUrl]);
 
   // If auth resolves while signed out and an unknown /project/<id> URL was requested, return cleanly to /
   useEffect(() => {
@@ -3152,22 +4076,41 @@ export default function App() {
   // Keep browser tab title synchronized with the current route and circuit/challenge name
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    if (activeView === 'editor' && activeChallenge) {
+    if (activeView === 'editor' && activeSharedRecord) {
+      document.title = `LogiGrid｜${activeSharedRecord.title}（共有）`;
+    } else if (activeView === 'editor' && activeChallenge) {
       document.title = `LogiGrid｜課題：${activeChallenge.title}`;
     } else if (activeView === 'editor' && activeDoc?.name) {
       document.title = `LogiGrid｜${activeDoc.name}`;
     } else {
       document.title = 'LogiGrid｜論理回路';
     }
-  }, [activeChallenge, activeDoc?.name, activeView]);
+  }, [activeChallenge, activeDoc?.name, activeSharedRecord, activeView]);
 
   // Browser Back / Forward navigation support
   useEffect(() => {
     const handlePopState = () => {
-      const route = parseAppRoute(window.location.pathname);
+      const route = parseAppRoute(window.location.pathname, window.location.hash);
+      if (route.kind === 'share') {
+        void openCloudSharedCircuit(route.shareId, { replaceUrl: true });
+        return;
+      }
+
+      if (route.kind === 'shareUrl') {
+        void openUrlSharedCircuit(route.token, { replaceUrl: true });
+        return;
+      }
+
       if (route.kind === 'home') {
         if (activeViewRef.current === 'editor') {
-          flushActiveCircuit({ immediateCloud: true });
+          if (!isReadOnlyTemplateRef.current) {
+            flushActiveCircuit({ immediateCloud: true });
+          }
+          activeSharedRecordRef.current = null;
+          setActiveSharedRecord(null);
+          setSharedRouteStatus('idle');
+          setSharedRouteError(null);
+          setSharedInfoOpen(false);
           activeChallengeIdRef.current = null;
           setActiveChallengeId(null);
           setGradeResult(null);
@@ -3195,6 +4138,10 @@ export default function App() {
 
       const matched = circuitsRef.current.find((c) => c.id === route.circuitId);
       if (!matched) {
+        activeSharedRecordRef.current = null;
+        setActiveSharedRecord(null);
+        setSharedRouteStatus('idle');
+        setSharedRouteError(null);
         activeChallengeIdRef.current = null;
         setActiveChallengeId(null);
         setGradeResult(null);
@@ -3203,10 +4150,11 @@ export default function App() {
         return;
       }
 
-      if (activeViewRef.current === 'editor') {
+      if (activeViewRef.current === 'editor' && !isReadOnlyTemplateRef.current) {
         flushActiveCircuit({ immediateCloud: true });
       }
       if (
+        activeSharedRecordRef.current !== null ||
         activeChallengeIdRef.current !== null ||
         matched.id !== activeIdRef.current
       ) {
@@ -3233,12 +4181,18 @@ export default function App() {
     };
 
     window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    window.addEventListener('hashchange', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('hashchange', handlePopState);
+    };
   }, [
     flushActiveCircuit,
     handleCreateNewCircuit,
     handleOpenChallenge,
+    openCloudSharedCircuit,
     openEditorWithAnimation,
+    openUrlSharedCircuit,
     persistWorkspace,
     recordCircuitOpened,
     switchToCircuit,
@@ -3356,6 +4310,117 @@ export default function App() {
       showToast('回路を複製しました');
     }
   };
+
+  const handleForkTemplateToMyCircuit = useCallback(() => {
+    const shared = activeSharedRecordRef.current;
+    const currentId = activeIdRef.current;
+    const sourceDoc = shared
+      ? null
+      : circuitsRef.current.find((c) => c.id === currentId);
+    if (!shared && !sourceDoc) return;
+
+    const liveState = presentRef.current;
+    const baseName = shared ? shared.title : sourceDoc!.name;
+    const copyDoc: CircuitDocument = {
+      id: generateId('circuit'),
+      name: `${baseName} (コピー)`,
+      updatedAt: Date.now(),
+      nodes: liveState.nodes.map((n) => cloneNode(n)),
+      wires: liveState.wires.map((w) => ({ ...w })),
+      ...(liveState.groups && liveState.groups.length > 0
+        ? { groups: liveState.groups.map((g) => ({ ...g })) }
+        : {}),
+    };
+
+    if (shared && shared.source === 'cloud') {
+      void incrementSharedCircuitForkCount(shared.id);
+      setCommunityCircuits((prev) =>
+        prev.map((item) =>
+          item.id === shared.id ? { ...item, forkCount: item.forkCount + 1 } : item,
+        ),
+      );
+      setMySharedCircuits((prev) =>
+        prev.map((item) =>
+          item.id === shared.id ? { ...item, forkCount: item.forkCount + 1 } : item,
+        ),
+      );
+    }
+
+    activeSharedRecordRef.current = null;
+    setActiveSharedRecord(null);
+    setSharedRouteStatus('idle');
+    setSharedRouteError(null);
+    setSharedInfoOpen(false);
+
+    const nextList = [copyDoc, ...circuitsRef.current];
+    circuitsRef.current = nextList;
+    setCircuits(nextList);
+    activeIdRef.current = copyDoc.id;
+    setActiveId(copyDoc.id);
+    setPast([]);
+    setFuture([]);
+    setSelectedNodeIds(new Set());
+    setSelectedWireIds(new Set());
+    setSelectedGroupId(null);
+    setPendingConnection(null);
+    setSaveStatus('saved');
+    setOpenedAtMap((prev) => {
+      const next = { ...prev, [copyDoc.id]: Date.now() };
+      saveOpenedTimestamps(next);
+      return next;
+    });
+    persistWorkspace(nextList, trashRef.current, snapshotsRef.current, copyDoc.id);
+    if (cloudUserRef.current) void pushCircuitToCloud(copyDoc);
+    if (activeViewRef.current === 'editor') {
+      syncUrl(getCircuitPath(copyDoc.id));
+    }
+    showToast(`「${copyDoc.name}」をマイ回路に作成しました`, {
+      description: 'ここからは自由に配線・編集できます',
+      tone: 'success',
+    });
+  }, [persistWorkspace, pushCircuitToCloud, showToast, syncUrl]);
+  forkTemplateActionRef.current = handleForkTemplateToMyCircuit;
+
+  const handleResetTemplateRuntime = useCallback(() => {
+    const shared = activeSharedRecordRef.current;
+    if (shared) {
+      const freshShared: CircuitState = {
+        nodes: shared.nodes.map((n) => cloneNode(n)),
+        wires: shared.wires.map((w) => ({ ...w })),
+        ...(shared.groups && shared.groups.length > 0
+          ? { groups: shared.groups.map((g) => ({ ...g })) }
+          : {}),
+      };
+      setClockRunning(false);
+      setClockLevel(0);
+      prevSeqStateRef.current = {};
+      prevSimValuesRef.current = {};
+      presentRef.current = freshShared;
+      setPresent(freshShared);
+      setClockStepSeq((s) => s + 1);
+      showToast('共有回路の状態を初期値に戻しました');
+      return;
+    }
+
+    const currentId = activeIdRef.current;
+    const canonical = createStarterCircuits().find((s) => s.id === currentId);
+    if (!canonical) return;
+    const freshState: CircuitState = {
+      nodes: canonical.nodes.map((n) => cloneNode(n)),
+      wires: canonical.wires.map((w) => ({ ...w })),
+      ...(canonical.groups && canonical.groups.length > 0
+        ? { groups: canonical.groups.map((g) => ({ ...g })) }
+        : {}),
+    };
+    setClockRunning(false);
+    setClockLevel(0);
+    prevSeqStateRef.current = {};
+    prevSimValuesRef.current = {};
+    presentRef.current = freshState;
+    setPresent(freshState);
+    setClockStepSeq((s) => s + 1);
+    showToast('テンプレートの状態を初期値に戻しました');
+  }, [showToast]);
 
   const handleRestoreFromTrash = useCallback(
     (id: string) => {
@@ -3790,6 +4855,37 @@ export default function App() {
           recentlyDuplicatedId={recentlyDuplicatedId}
           animateEnter={homeAnimateEnter}
           challengeProgress={challengeProgress}
+          communityCircuits={communityCircuits}
+          mySharedCircuits={mySharedCircuits}
+          likedShareIds={likedShareIds}
+          communityLoading={communityLoading}
+          communityError={communityError}
+          onRefreshCommunity={() => {
+            void refreshCommunityGallery();
+          }}
+          onOpenSharedCircuit={(shareId) => {
+            void openCloudSharedCircuit(shareId);
+          }}
+          onToggleLikeShared={(record) => {
+            void handleToggleLikeShared(record);
+          }}
+          onManageSharedCircuit={(record) => {
+            const matchedLocal = record.sourceCircuitId
+              ? circuits.find((c) => c.id === record.sourceCircuitId) ?? null
+              : null;
+            setShareModalTargetCircuit(
+              matchedLocal ?? {
+                id: record.sourceCircuitId ?? record.id,
+                name: record.title,
+                nodes: record.nodes,
+                wires: record.wires,
+                groups: record.groups,
+                updatedAt: record.updatedAt,
+              },
+            );
+            setShareModalOverrideShare(record);
+            setIsShareModalOpen(true);
+          }}
           onToggleTheme={() =>
             setSettings((prev) => ({
               ...prev,
@@ -3815,18 +4911,55 @@ export default function App() {
           onOpenSettings={() => setIsSettingsOpen(true)}
         />
       ) : (
-        <>
+        <div className="relative flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
           <div
             key={`editor-topbar-${editorOpenSeq}`}
-            className="animate-editor-topbar shrink-0"
+            className="animate-editor-topbar absolute top-0 inset-x-0 z-30"
           >
             <TopBar
-              circuitName={activeDoc?.name ?? '無題の回路'}
+              circuitName={
+                activeSharedRecord?.title ?? activeDoc?.name ?? '無題の回路'
+              }
+              isReadOnlyTemplate={isReadOnlyTemplate}
               challengeContext={
                 activeChallenge
                   ? { level: activeChallenge.level, title: activeChallenge.title }
                   : null
               }
+              sharedContext={
+                activeSharedRecord
+                  ? {
+                      source: activeSharedRecord.source,
+                      authorName: activeSharedRecord.authorName,
+                      likesCount: activeSharedRecord.likesCount,
+                      forkCount: activeSharedRecord.forkCount,
+                      isLiked: likedShareIds.has(activeSharedRecord.id),
+                      infoOpen: sharedInfoOpen,
+                      onToggleInfo: () => setSharedInfoOpen((prev) => !prev),
+                      onToggleLike:
+                        activeSharedRecord.source === 'cloud'
+                          ? () => {
+                              void handleToggleLikeShared(activeSharedRecord);
+                            }
+                          : undefined,
+                    }
+                  : null
+              }
+              subCircuitContext={
+                subCircuitEdit
+                  ? {
+                      title: subCircuitEdit.title,
+                      hasLinkedInstances: Boolean(subCircuitEdit.libraryId),
+                      linkedInstanceCount: subCircuitEdit.linkedInstanceCount,
+                    }
+                  : null
+              }
+              isCircuitShared={Boolean(
+                !isReadOnlyTemplate &&
+                  !activeChallenge &&
+                  activeDoc &&
+                  mySharedCircuits.some((s) => s.sourceCircuitId === activeDoc.id),
+              )}
               saveStatus={saveStatus}
               saveError={storageHealth.errorMessage}
               canUndo={past.length > 0}
@@ -3843,32 +4976,41 @@ export default function App() {
                 setIsCircuitsOpen(true);
               }}
               onOpenSearch={() => setIsSearchOpen(true)}
+              onOpenShare={() => {
+                flushActiveCircuit();
+                setShareModalTargetCircuit(null);
+                setShareModalOverrideShare(null);
+                setIsShareModalOpen(true);
+              }}
               onOpenAccount={() => setIsAccountOpen(true)}
               onOpenSettings={() => setIsSettingsOpen(true)}
-              onToggleTheme={() =>
-                setSettings((prev) => ({
-                  ...prev,
-                  theme: prev.theme === 'dark' ? 'light' : 'dark',
-                }))
-              }
+              onForkTemplate={handleForkTemplateToMyCircuit}
+              onResetTemplateRuntime={handleResetTemplateRuntime}
+              onCancelSubCircuitEdit={handleCancelSubCircuitEdit}
+              onCommitSubCircuitEdit={handleCommitSubCircuitEdit}
+              onRenameSubCircuitTitle={handleRenameSubCircuitTitle}
             />
           </div>
 
-          <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-            <div
-              key={`editor-palette-${editorOpenSeq}`}
-              className="animate-editor-palette order-2 lg:order-1 shrink-0 lg:h-full"
-            >
+          <div
+            key={`editor-palette-${editorOpenSeq}`}
+            className="animate-editor-palette order-2 lg:order-1 shrink-0 lg:h-full lg:pt-12"
+          >
               <ComponentPalette
                 customLibrary={customLibrary}
                 theme={settings.theme}
                 activeChallenge={activeChallenge}
+                isEditingSubCircuit={Boolean(subCircuitEdit)}
+                editingLibraryId={subCircuitEdit?.libraryId}
+                readOnlyTemplate={isReadOnlyTemplate}
                 onAddGate={(type) => {
                   handleAddGateAtViewportCenter(type);
                   setInspectorDismissed(shouldAutoDismissInspector(type));
                 }}
                 onAddCustomBlock={handleAddCustomBlockFromLibrary}
-                onDeleteCustomBlock={handleDeleteCustomBlock}
+                onEditCustomBlock={handleEnterSubCircuitEditFromLibrary}
+                onRenameCustomBlock={handleRenameCustomBlock}
+                onDeleteCustomBlock={handleRequestDeleteCustomBlock}
                 onDragStartGate={setDraggingPaletteGate}
                 onPointerDropGate={handlePointerDropGate}
               />
@@ -3880,11 +5022,99 @@ export default function App() {
                 circuitSwitchSeq > 0 ? 'animate-circuit-switch' : 'animate-editor-canvas'
               }`}
             >
+              {/* Shared Route Loading / Error Recovery Overlay */}
+              {sharedRouteStatus === 'loading' && (
+                <div
+                  data-testid="shared-loading-overlay"
+                  className="absolute inset-0 z-25 bg-[var(--surface-canvas)]/90 backdrop-blur-xs flex flex-col items-center justify-center gap-3 p-6"
+                >
+                  <div className="h-6 w-6 rounded-full border-2 border-[var(--brand-primary)] border-t-transparent animate-spin" />
+                  <p className="text-xs font-medium text-[var(--text-secondary)]">
+                    共有回路を読み込んでいます...
+                  </p>
+                </div>
+              )}
+
+              {sharedRouteStatus === 'error' && (
+                <div
+                  data-testid="shared-error-overlay"
+                  className="absolute inset-0 z-25 bg-[var(--surface-canvas)]/95 backdrop-blur-xs flex items-center justify-center p-6"
+                >
+                  <div className="max-w-sm w-full surface-floating border border-[var(--border-strong)] rounded-xl p-5 text-center space-y-3.5">
+                    <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                      共有回路を開けませんでした
+                    </h2>
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                      {sharedRouteError || 'URLが無効か、公開が停止されています。'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleGoHome}
+                      className="h-9 px-4 rounded-md bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      ホームへ戻る
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Shared Circuit Info Card (Author & Description Memo) */}
+              {activeSharedRecord && sharedInfoOpen && sharedRouteStatus === 'idle' && (
+                <SharedCircuitInfoCard
+                  record={activeSharedRecord}
+                  isLiked={likedShareIds.has(activeSharedRecord.id)}
+                  isOwner={Boolean(
+                    cloudUser &&
+                      activeSharedRecord.ownerId &&
+                      activeSharedRecord.ownerId === cloudUser.uid,
+                  )}
+                  onToggleLike={
+                    activeSharedRecord.source === 'cloud'
+                      ? () => {
+                          void handleToggleLikeShared(activeSharedRecord);
+                        }
+                      : undefined
+                  }
+                  onFork={handleForkTemplateToMyCircuit}
+                  onCopyUrl={() => {
+                    const url =
+                      activeSharedRecord.source === 'cloud'
+                        ? buildCloudShareUrl(
+                            window.location.origin,
+                            activeSharedRecord.id,
+                          )
+                        : window.location.href;
+                    void navigator.clipboard.writeText(url).catch(() => {});
+                    showToast('共有URLをコピーしました');
+                  }}
+                  onManageShare={() => {
+                    const matchedLocal = activeSharedRecord.sourceCircuitId
+                      ? circuits.find(
+                          (c) => c.id === activeSharedRecord.sourceCircuitId,
+                        ) ?? null
+                      : null;
+                    setShareModalTargetCircuit(
+                      matchedLocal ?? {
+                        id: activeSharedRecord.sourceCircuitId ?? activeSharedRecord.id,
+                        name: activeSharedRecord.title,
+                        nodes: activeSharedRecord.nodes,
+                        wires: activeSharedRecord.wires,
+                        groups: activeSharedRecord.groups,
+                        updatedAt: activeSharedRecord.updatedAt,
+                      },
+                    );
+                    setShareModalOverrideShare(activeSharedRecord);
+                    setIsShareModalOpen(true);
+                  }}
+                  onClose={() => setSharedInfoOpen(false)}
+                />
+              )}
             <SelectionToolbar
               selectedNodeCount={selectedNodeIds.size}
               selectedWireCount={selectedWireIds.size}
               selectedGroupId={selectedGroupId}
               selectedSingleNodeType={selectedSingleNode?.type ?? null}
+              readOnly={isReadOnlyTemplate}
               isSingleCustomSelected={selectedSingleNode?.type === 'CUSTOM'}
               canEditSelectedNode={selectedSingleNode !== null}
               isInspectorOpen={singleSelectedNode !== null || selectedGroup !== null}
@@ -3896,7 +5126,12 @@ export default function App() {
               onDuplicate={() => handleDuplicateSelection()}
               onDelete={() => handleDeleteSelection()}
               onGroupSelection={() => handleCreateGroupFromNodes()}
-              onBundleSelection={() => handleBundleNodes(selectedNodeIds)}
+              onBundleSelection={() => handleOpenCustomBundleModal(selectedNodeIds)}
+              onEditSelectedCustom={() => {
+                if (selectedSingleNode?.type === 'CUSTOM') {
+                  handleEnterSubCircuitEditFromNode(selectedSingleNode.id);
+                }
+              }}
               onUnpackSelectedCustom={() => {
                 if (selectedSingleNode?.type === 'CUSTOM') {
                   handleUnpackCustom(selectedSingleNode.id);
@@ -3908,7 +5143,6 @@ export default function App() {
               onDeleteSelectedGroup={() => {
                 if (selectedGroupId) handleDeleteGroupOnly(selectedGroupId);
               }}
-              onAlignNodes={handleAlignNodes}
               onRewireStart={() => {
                 const wireId = Array.from(selectedWireIds)[0];
                 const wire = present.wires.find((w) => w.id === wireId);
@@ -4012,12 +5246,17 @@ export default function App() {
               onRewirePorts={handleRewirePorts}
               onPeelWire={handlePeelWire}
               onDropGateAt={handleDropGateAt}
+              onDropCustomBlockAt={handleDropCustomBlockAt}
+              onOpenCustomNode={handleEnterSubCircuitEditFromNode}
               onOpenContextMenu={setContextMenuTarget}
               onFitView={handleFitView}
               onDeleteWire={(wireId) =>
                 handleDeleteSelection(new Set(), new Set([wireId]))
               }
               onInsertRerouteOnWire={handleInsertRerouteOnWire}
+              readOnly={isReadOnlyTemplate}
+              onForkTemplate={handleForkTemplateToMyCircuit}
+              onResetTemplateRuntime={handleResetTemplateRuntime}
               onCreateStarterAndCircuit={handleCreateStarterAndCircuit}
               onOpenHelp={() => setIsHelpOpen(true)}
             />
@@ -4028,6 +5267,7 @@ export default function App() {
                 progress={activeChallengeProgress}
                 currentGateCount={activeChallengeGateCount}
                 gradeResult={gradeResult}
+                gradeRunId={gradeRunSeq}
                 isDirtySinceGrade={isDirtySinceGrade}
                 activeInputPattern={activeChallengeInputPattern}
                 onGrade={handleGradeChallenge}
@@ -4046,6 +5286,7 @@ export default function App() {
                 portValues={simulation.portValues[singleSelectedNode.id] ?? {}}
                 theme={settings.theme}
                 dockSide={activeChallenge ? 'left' : 'right'}
+                readOnly={isReadOnlyTemplate}
                 isLockedPin={Boolean(
                   activeChallenge &&
                     isFixedChallengeNode(activeChallenge, singleSelectedNode.id),
@@ -4053,13 +5294,18 @@ export default function App() {
                 onToggleInput={handleToggleInput}
                 onStepClock={handleStepClock}
                 onUpdateLabel={handleUpdateNodeLabel}
+                onUpdateRomData={handleUpdateNodeRomData}
                 onReplaceGate={
-                  activeChallenge &&
-                  isFixedChallengeNode(activeChallenge, singleSelectedNode.id)
+                  isReadOnlyTemplate ||
+                  (activeChallenge &&
+                    isFixedChallengeNode(activeChallenge, singleSelectedNode.id))
                     ? undefined
                     : handleReplaceGate
                 }
                 onUpdateCustomMeta={handleUpdateCustomMeta}
+                onCommitCustomTitle={handleCommitCustomTitle}
+                onUpdateCustomPinLabel={handleUpdateCustomPinLabel}
+                onEditCustomInternals={handleEnterSubCircuitEditFromNode}
                 onSaveCustomToLibrary={handleSaveCustomToLibrary}
                 onUnpackCustom={handleUnpackCustom}
                 onBranchFromReroute={handleBranchFromReroute}
@@ -4081,7 +5327,6 @@ export default function App() {
               />
             )}
             </main>
-          </div>
 
           <ContextMenu
             target={contextMenuTarget}
@@ -4092,6 +5337,8 @@ export default function App() {
             }
             hasClipboard={clipboard !== null && clipboard.nodes.length > 0}
             selectedNodeCount={selectedNodeIds.size}
+            readOnly={isReadOnlyTemplate}
+            onForkTemplate={handleForkTemplateToMyCircuit}
             onClose={() => setContextMenuTarget(null)}
             onEditNode={(nodeId) => {
               setSelectedNodeIds(new Set([nodeId]));
@@ -4138,8 +5385,9 @@ export default function App() {
               const targetSet = selectedNodeIds.has(nodeId)
                 ? selectedNodeIds
                 : new Set([nodeId]);
-              handleBundleNodes(targetSet);
+              handleOpenCustomBundleModal(targetSet);
             }}
+            onEditCustomInternals={(nodeId) => handleEnterSubCircuitEditFromNode(nodeId)}
             onUnpackNode={(nodeId) => handleUnpackCustom(nodeId)}
             onBundleGroup={(groupId) => handleBundleGroup(groupId)}
             onDeleteGroup={(groupId) => handleDeleteGroupOnly(groupId)}
@@ -4158,7 +5406,7 @@ export default function App() {
             }}
             onFitView={handleFitView}
           />
-        </>
+        </div>
       )}
 
       {/* SwipeToast feedback notification (visible on both Home & Editor) */}
@@ -4248,6 +5496,7 @@ export default function App() {
         onRestoreSnapshot={handleRestoreSnapshot}
         onLoadCircuit={handleLoadCircuit}
         onDuplicateCircuit={handleDuplicateCircuit}
+        onForkTemplate={handleForkTemplateToMyCircuit}
         onDeleteCircuit={handleDeleteCircuit}
         onRestoreFromTrash={handleRestoreFromTrash}
         onPurgeFromTrash={handlePurgeFromTrash}
@@ -4285,9 +5534,20 @@ export default function App() {
       <SettingsModal
         isOpen={isSettingsOpen}
         settings={settings}
+        canClearCanvas={activeView === 'editor' && !isReadOnlyTemplate}
+        cloudUser={cloudUser}
+        cloudSyncStatus={cloudSyncStatus}
         onClose={() => setIsSettingsOpen(false)}
         onUpdateSettings={setSettings}
+        onOpenAccount={() => setIsAccountOpen(true)}
+        onOpenHelp={() => setIsHelpOpen(true)}
+        onExportAllJson={handleExportAllJson}
+        onImportJson={handleImportJson}
         onClearCanvas={() => {
+          if (isReadOnlyTemplateRef.current) {
+            handleResetTemplateRuntime();
+            return;
+          }
           if (activeChallengeIdRef.current) {
             handleResetChallenge();
             return;
@@ -4306,6 +5566,122 @@ export default function App() {
         theme={settings.theme}
         onClose={() => setIsHelpOpen(false)}
       />
+
+      <CustomCircuitModal
+        open={pendingCustomBundle !== null}
+        preview={pendingCustomBundle?.preview ?? null}
+        sourceState={present}
+        selectedNodeIds={pendingCustomBundle?.targetNodeIds ?? new Set()}
+        customLibrary={customLibrary}
+        editingLibraryId={subCircuitEdit?.libraryId}
+        theme={settings.theme}
+        onClose={() => setPendingCustomBundle(null)}
+        onConfirm={handleConfirmCustomBundle}
+      />
+
+      <ConfirmDeleteModal
+        isOpen={pendingDeleteCustomBlock !== null}
+        circuitName={pendingDeleteCustomBlock?.title ?? ''}
+        title="このマイICをライブラリから削除しますか？"
+        description={(() => {
+          if (!pendingDeleteCustomBlock) return '';
+          const usage = countLibraryUsageAcrossCircuits(
+            circuits,
+            pendingDeleteCustomBlock.id,
+          );
+          if (usage.instanceCount > 0) {
+            return `現在 ${usage.circuitCount}件の回路内で計${usage.instanceCount}個使用されています。削除しても配置済みのブロックは独立した回路としてそのまま動作し続けます。`;
+          }
+          return 'マイIC一覧から削除されます。すでにキャンバスへ配置済みのブロックがある場合は独立した回路として保持されます。';
+        })()}
+        confirmLabel="ライブラリから削除"
+        onConfirm={handleConfirmDeleteCustomBlock}
+        onCancel={() => setPendingDeleteCustomBlock(null)}
+      />
+
+      {(() => {
+        const modalCircuit: CircuitDocument | null =
+          shareModalTargetCircuit ??
+          (activeDoc
+            ? {
+                ...activeDoc,
+                nodes: present.nodes,
+                wires: present.wires,
+                groups: present.groups,
+              }
+            : null);
+        if (!modalCircuit) return null;
+        const existingShare =
+          shareModalOverrideShare ??
+          mySharedCircuits.find((s) => s.sourceCircuitId === modalCircuit.id) ??
+          null;
+        return (
+          <ShareCircuitModal
+            isOpen={isShareModalOpen}
+            circuit={modalCircuit}
+            cloudUser={cloudUser}
+            existingShare={existingShare}
+            onClose={() => {
+              setIsShareModalOpen(false);
+              setShareModalTargetCircuit(null);
+              setShareModalOverrideShare(null);
+            }}
+            onSignIn={() => {
+              setIsShareModalOpen(false);
+              setIsAccountOpen(true);
+            }}
+            onPublished={(record) => {
+              setMySharedCircuits((prev) => [
+                record,
+                ...prev.filter((item) => item.id !== record.id),
+              ]);
+              if (record.visibility === 'public') {
+                setCommunityCircuits((prev) => [
+                  record,
+                  ...prev.filter((item) => item.id !== record.id),
+                ]);
+              }
+              setShareModalOverrideShare(record);
+            }}
+            onUpdated={(record) => {
+              setMySharedCircuits((prev) =>
+                prev.map((item) => (item.id === record.id ? record : item)),
+              );
+              setCommunityCircuits((prev) => {
+                const without = prev.filter((item) => item.id !== record.id);
+                return record.visibility === 'public' ? [record, ...without] : without;
+              });
+              setActiveSharedRecord((prev) =>
+                prev && prev.id === record.id ? record : prev,
+              );
+              setShareModalOverrideShare(record);
+            }}
+            onUnpublished={(shareId) => {
+              setMySharedCircuits((prev) =>
+                prev.filter((item) => item.id !== shareId),
+              );
+              setCommunityCircuits((prev) =>
+                prev.filter((item) => item.id !== shareId),
+              );
+              setShareModalOverrideShare(null);
+              if (activeSharedRecordRef.current?.id === shareId) {
+                handleGoHome();
+              }
+            }}
+            onOpenSharedPreview={(urlPath) => {
+              const hashIdx = urlPath.indexOf('#');
+              const pathname = hashIdx >= 0 ? urlPath.slice(0, hashIdx) : urlPath;
+              const hash = hashIdx >= 0 ? urlPath.slice(hashIdx) : '';
+              const parsed = parseAppRoute(pathname, hash);
+              if (parsed.kind === 'share') {
+                void openCloudSharedCircuit(parsed.shareId);
+              } else if (parsed.kind === 'shareUrl') {
+                void openUrlSharedCircuit(parsed.token);
+              }
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }

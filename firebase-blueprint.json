@@ -210,6 +210,122 @@
         }
       },
       "required": ["challengeId", "ownerId", "status", "bestStars", "hintsRevealed", "draftNodes", "draftWires", "clientUpdatedAt", "createdAt", "updatedAt"]
+    },
+    "SharedCircuit": {
+      "title": "SharedCircuit",
+      "description": "A published snapshot of a logic circuit shared via short URL or displayed in the public community gallery.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique share identifier used in /share/{shareId} URLs."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Publisher Firebase Auth UID."
+        },
+        "sourceCircuitId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Source local/cloud circuit identifier for owner re-sync tracking."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "unlisted"],
+          "description": "Whether the shared circuit appears in the public community gallery or is link-only."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Public display title of the shared circuit."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Optional public description or usage notes."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Public nickname of the creator (no email or PII)."
+        },
+        "nodes": {
+          "type": "array",
+          "description": "Published circuit nodes snapshot (max 600)."
+        },
+        "wires": {
+          "type": "array",
+          "description": "Published circuit wires snapshot (max 1500)."
+        },
+        "groups": {
+          "type": "array",
+          "description": "Optional published memo group frames (max 100)."
+        },
+        "gateCount": {
+          "type": "number",
+          "description": "Cached node count for display and filtering (0 to 600)."
+        },
+        "wireCount": {
+          "type": "number",
+          "description": "Cached wire count for display (0 to 1500)."
+        },
+        "likesCount": {
+          "type": "number",
+          "description": "Total like count maintained atomically with likes subcollection."
+        },
+        "forkCount": {
+          "type": "number",
+          "description": "Total fork/copy count."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when first published."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when snapshot or metadata was last updated."
+        }
+      },
+      "required": ["id", "ownerId", "sourceCircuitId", "visibility", "title", "description", "authorName", "nodes", "wires", "gateCount", "wireCount", "likesCount", "forkCount", "createdAt", "updatedAt"]
+    },
+    "SharedCircuitLike": {
+      "title": "SharedCircuitLike",
+      "description": "One-like-per-user record paired atomically with SharedCircuit.likesCount.",
+      "type": "object",
+      "properties": {
+        "shareId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent shared circuit identifier."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user who liked the circuit."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the like was recorded."
+        }
+      },
+      "required": ["shareId", "userId", "createdAt"]
     }
   },
   "firestore": {
@@ -228,6 +344,14 @@
     "/users/{userId}/challengeProgress/{challengeId}": {
       "schema": { "$ref": "#/entities/ChallengeProgress" },
       "description": "Per-challenge completion status, star ratings, and draft solutions owned strictly by {userId}."
+    },
+    "/sharedCircuits/{shareId}": {
+      "schema": { "$ref": "#/entities/SharedCircuit" },
+      "description": "Public or unlisted shared circuit snapshots readable by exact shareId, listable only when public or owned by requester."
+    },
+    "/sharedCircuits/{shareId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/SharedCircuitLike" },
+      "description": "Per-user like marker atomically synchronized with parent likesCount."
     }
   }
 }

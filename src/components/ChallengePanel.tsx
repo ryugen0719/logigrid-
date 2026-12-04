@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -8,7 +8,9 @@ import {
   ChevronDown,
   ChevronUp,
   CopyPlus,
+  Crosshair,
   Lightbulb,
+  Loader2,
   Play,
   RotateCcw,
   Star,
@@ -32,6 +34,7 @@ interface ChallengePanelProps {
   progress: ChallengeProgressRecord;
   currentGateCount: number;
   gradeResult: ChallengeGradeResult | null;
+  gradeRunId?: number;
   isDirtySinceGrade: boolean;
   activeInputPattern: Record<string, 0 | 1>;
   onGrade: () => void;
@@ -42,11 +45,14 @@ interface ChallengePanelProps {
   onOpenNextChallenge: (challengeId: string) => void;
 }
 
+type GradeAnimationPhase = 'idle' | 'scanning' | 'done';
+
 export function ChallengePanel({
   challenge,
   progress,
   currentGateCount,
   gradeResult,
+  gradeRunId = 0,
   isDirtySinceGrade,
   activeInputPattern,
   onGrade,
@@ -58,6 +64,65 @@ export function ChallengePanel({
 }: ChallengePanelProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [dismissedClearBanner, setDismissedClearBanner] = useState(false);
+  const [gradePhase, setGradePhase] = useState<GradeAnimationPhase>('idle');
+  const [scanRowIndex, setScanRowIndex] = useState<number>(-1);
+  const lastAnimatedRunRef = useRef<number>(0);
+
+  useEffect(() => {
+    setDismissedClearBanner(false);
+  }, [challenge.id, gradeRunId]);
+
+  // Trigger smooth step-by-step truth-table sweep when a new grading run completes
+  useEffect(() => {
+    if (!gradeResult) {
+      setGradePhase('idle');
+      setScanRowIndex(-1);
+      return;
+    }
+
+    // If restored or already animated for this runId, show final immediately
+    if (gradeRunId === 0 || gradeRunId === lastAnimatedRunRef.current) {
+      setGradePhase('done');
+      setScanRowIndex(gradeResult.rows.length);
+      return;
+    }
+
+    lastAnimatedRunRef.current = gradeRunId;
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const totalRows = gradeResult.rows.length;
+    if (prefersReducedMotion || totalRows === 0) {
+      setGradePhase('done');
+      setScanRowIndex(totalRows);
+      return;
+    }
+
+    // Cap total sweep between ~240ms and ~780ms so grading feels crisp and responsive
+    const stepMs = Math.min(70, Math.max(38, Math.round(760 / totalRows)));
+    setGradePhase('scanning');
+    setScanRowIndex(0);
+
+    let current = 0;
+    const intervalId = window.setInterval(() => {
+      current += 1;
+      if (current >= totalRows) {
+        window.clearInterval(intervalId);
+        setScanRowIndex(totalRows);
+        setGradePhase('done');
+      } else {
+        setScanRowIndex(current);
+      }
+    }, stepMs);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [gradeResult, gradeRunId]);
 
   const restrictionLabel = useMemo(
     () => getChallengeRestrictionLabel(challenge),
@@ -89,45 +154,120 @@ export function ChallengePanel({
     return rows;
   }, [challenge]);
 
+  const firstFailedRow = useMemo(() => {
+    if (!gradeResult || gradeResult.passed) return null;
+    return gradeResult.rows.find((r) => !r.passed) ?? null;
+  }, [gradeResult]);
+
+  const isScanning = gradePhase === 'scanning' && gradeResult !== null;
+  const showFinalResult = gradeResult !== null && gradePhase === 'done';
+
   const isRowActiveOnCanvas = (inputs: Record<string, 0 | 1>) =>
     challenge.inputs.every((pin) => (activeInputPattern[pin.id] ?? 0) === inputs[pin.id]);
 
-  if (collapsed) {
+  const renderFloatingClearNextBar = () => {
+    if (!showFinalResult || !gradeResult?.passed || !nextChallenge || dismissedClearBanner) {
+      return null;
+    }
     return (
       <div
-        data-testid="challenge-panel-collapsed"
-        className="absolute top-3 right-3 z-20 flex items-center gap-1.5"
+        data-testid="challenge-clear-next-banner"
+        className="animate-palette-enter absolute bottom-16 lg:bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 surface-floating border-2 border-[#35B878] rounded-xl pl-3.5 pr-2 py-2 max-w-[calc(100%-24px)] shadow-lg"
       >
+        <div className="flex items-center gap-2 min-w-0">
+          <CheckCircle2 className="w-5 h-5 text-[#35B878] shrink-0" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-bold text-[var(--text-primary)] whitespace-nowrap">
+                課題クリア！
+              </span>
+              <span className="flex items-center gap-0.5">
+                {[1, 2, 3].map((idx) => (
+                  <Star
+                    key={idx}
+                    className={`w-3.5 h-3.5 ${
+                      idx <= gradeResult.stars
+                        ? 'text-[#F59E0B] fill-current'
+                        : 'text-[var(--text-muted)] opacity-30'
+                    }`}
+                  />
+                ))}
+              </span>
+            </div>
+            <div className="hidden sm:block text-[11px] text-[var(--text-secondary)] truncate max-w-[200px]">
+              次は Lv.{nextChallenge.level}「{nextChallenge.title}」
+            </div>
+          </div>
+        </div>
+
+        <a
+          href={getChallengePath(nextChallenge.slug)}
+          data-testid="challenge-clear-next-cta"
+          onClick={(e: React.MouseEvent<HTMLAnchorElement>) => {
+            if (!isPlainLeftClick(e)) return;
+            e.preventDefault();
+            onOpenNextChallenge(nextChallenge.id);
+          }}
+          className="h-9 px-4 rounded-lg bg-[#229A5F] hover:bg-[#1D8753] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap no-underline transition-colors shrink-0"
+        >
+          <span>次の課題へ進む</span>
+          <ArrowRight className="w-4 h-4 shrink-0" />
+        </a>
+
         <button
           type="button"
-          data-testid="challenge-grade-btn"
-          onClick={onGrade}
-          className="h-9 px-3.5 rounded-lg bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+          onClick={() => setDismissedClearBanner(true)}
+          aria-label="閉じる"
+          className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
         >
-          <Play className="w-3.5 h-3.5 fill-current" />
-          <span>採点する</span>
-        </button>
-        <button
-          type="button"
-          data-testid="challenge-panel-toggle"
-          aria-expanded="false"
-          onClick={() => setCollapsed(false)}
-          className="h-9 px-3.5 rounded-lg surface-floating border border-[var(--border-strong)] hover:bg-[var(--surface-hover)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2 transition-colors cursor-pointer"
-        >
-          <span>課題パネルを開く</span>
-          <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+          <X className="w-3.5 h-3.5" />
         </button>
       </div>
+    );
+  };
+
+  if (collapsed) {
+    return (
+      <>
+        <div
+          data-testid="challenge-panel-collapsed"
+          className="absolute top-[60px] right-3 z-20 flex items-center gap-1.5"
+        >
+          <button
+            type="button"
+            data-testid="challenge-grade-btn"
+            onClick={() => {
+              setCollapsed(false);
+              onGrade();
+            }}
+            className="h-9 px-3.5 rounded-lg bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Play className="w-3.5 h-3.5 fill-current" />
+            <span>採点する</span>
+          </button>
+          <button
+            type="button"
+            data-testid="challenge-panel-toggle"
+            aria-expanded="false"
+            onClick={() => setCollapsed(false)}
+            className="h-9 px-3.5 rounded-lg surface-floating border border-[var(--border-strong)] hover:bg-[var(--surface-hover)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2 transition-colors cursor-pointer"
+          >
+            <span>課題パネルを開く</span>
+            <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+          </button>
+        </div>
+        {renderFloatingClearNextBar()}
+      </>
     );
   }
 
   return (
-    <aside
-      data-testid="challenge-panel"
-      aria-label="課題ミッションと自動採点パネル"
-      className="absolute top-3 right-3 z-20 w-[min(324px,calc(100%-24px))] xl:w-[344px] max-h-[calc(100%-24px)] surface-floating rounded-xl border border-[var(--border-strong)] flex flex-col overflow-hidden"
-    >
-
+    <>
+      <aside
+        data-testid="challenge-panel"
+        aria-label="課題ミッションと自動採点パネル"
+        className="absolute top-[60px] right-3 z-20 w-[min(324px,calc(100%-24px))] xl:w-[344px] max-h-[calc(100%-72px)] surface-floating rounded-xl border border-[var(--border-strong)] flex flex-col overflow-hidden"
+      >
       {/* Header */}
       <div className="px-3.5 py-2.5 border-b border-[var(--border-divider)] flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
@@ -220,8 +360,19 @@ export function ChallengePanel({
               onClick={onGrade}
               className="flex-1 h-9 px-3.5 rounded-lg bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              <span>採点する</span>
+              {isScanning ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span className="font-mono-tabular">
+                    検証中... ({Math.min(scanRowIndex + 1, gradeResult.totalCount)}/{gradeResult.totalCount})
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>採点する</span>
+                </>
+              )}
             </button>
 
             <button
@@ -279,18 +430,59 @@ export function ChallengePanel({
           )}
         </div>
 
-        {/* Grading Result Banner */}
-        {gradeResult && (
+        {/* Scanning Progress Strip */}
+        {isScanning && (
           <div
+            data-testid="challenge-grade-scanning"
+            className="p-2.5 rounded-lg border border-[var(--brand-primary-border)] bg-[var(--brand-primary-soft)] flex items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Loader2 className="w-3.5 h-3.5 text-[var(--brand-primary-text)] animate-spin shrink-0" />
+              <span className="text-[11.5px] font-semibold text-[var(--text-primary)] truncate">
+                全 {gradeResult.totalCount} 通りの入力パターンを検証中...
+              </span>
+            </div>
+            <span className="text-[11px] font-mono-tabular font-semibold text-[var(--brand-primary-text)] shrink-0">
+              {Math.min(scanRowIndex + 1, gradeResult.totalCount)}/{gradeResult.totalCount}
+            </span>
+          </div>
+        )}
+
+        {/* Grading Result Banner */}
+        {showFinalResult && (
+          <div
+            key={`grade-result-${gradeRunId}`}
             data-testid="challenge-grade-result"
             data-passed={gradeResult.passed ? 'true' : 'false'}
-            className={`p-3 rounded-lg border space-y-2 ${
+            className={`relative overflow-hidden p-3 rounded-lg border space-y-2 ${
               gradeResult.passed
                 ? 'bg-[var(--success-bg)] border-[var(--success-border)]'
-                : 'bg-[var(--danger-bg)] border-[var(--danger-border)]'
+                : 'bg-[var(--danger-bg)] border-[var(--danger-border)] animate-grade-shake'
             }`}
           >
-            <div className="flex items-start justify-between gap-2">
+            {/* Subtle radial spark celebration on clear */}
+            {gradeResult.passed && gradeRunId > 0 && (
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 120 120"
+                className="w-24 h-24 absolute -top-5 -right-5 animate-celebrate-burst"
+              >
+                <g stroke="#35B878" strokeWidth="2.5" strokeLinecap="round" opacity="0.7">
+                  <line x1="60" y1="12" x2="60" y2="26" />
+                  <line x1="60" y1="94" x2="60" y2="108" />
+                  <line x1="12" y1="60" x2="26" y2="60" />
+                  <line x1="94" y1="60" x2="108" y2="60" />
+                </g>
+                <g stroke="#F2C94C" strokeWidth="2.5" strokeLinecap="round" opacity="0.85">
+                  <line x1="26" y1="26" x2="36" y2="36" />
+                  <line x1="84" y1="84" x2="94" y2="94" />
+                  <line x1="94" y1="26" x2="84" y2="36" />
+                  <line x1="36" y1="84" x2="26" y2="94" />
+                </g>
+              </svg>
+            )}
+
+            <div className="relative flex items-start justify-between gap-2">
               <div className="flex items-start gap-2 min-w-0">
                 {gradeResult.passed ? (
                   <CheckCircle2 className="w-4 h-4 text-[var(--success-text)] shrink-0 mt-0.5" />
@@ -305,7 +497,7 @@ export function ChallengePanel({
                         : 'text-[var(--danger-text)]'
                     }`}
                   >
-                    {gradeResult.passed ? '合格・クリア！' : '不合格'}
+                    {gradeResult.passed ? '合格・クリア！' : '不一致が見つかりました'}
                   </div>
                   <p className="text-[11.5px] text-[var(--text-primary)] leading-snug mt-0.5">
                     {gradeResult.summaryMessage}
@@ -318,32 +510,57 @@ export function ChallengePanel({
                   data-testid="challenge-grade-stars"
                   className="flex items-center gap-0.5 shrink-0 pt-0.5"
                 >
-                  {[1, 2, 3].map((idx) => (
-                    <Star
-                      key={idx}
-                      className={`w-3.5 h-3.5 ${
-                        idx <= gradeResult.stars
-                          ? 'text-[var(--signal-high-text)] fill-current'
-                          : 'text-[var(--text-muted)] opacity-30'
-                      }`}
-                    />
-                  ))}
+                  {[1, 2, 3].map((idx) => {
+                    const earned = idx <= gradeResult.stars;
+                    return (
+                      <Star
+                        key={idx}
+                        style={
+                          earned
+                            ? ({
+                                '--star-delay': `${(idx - 1) * 95}ms`,
+                              } as React.CSSProperties)
+                            : undefined
+                        }
+                        className={`w-4 h-4 ${
+                          earned
+                            ? 'text-[var(--signal-high-text)] fill-current animate-star-pop'
+                            : 'text-[var(--text-muted)] opacity-30'
+                        }`}
+                      />
+                    );
+                  })}
                 </div>
               )}
             </div>
 
-            <p className="text-[10.5px] text-[var(--text-secondary)] leading-relaxed">
+            <p className="relative text-[10.5px] text-[var(--text-secondary)] leading-relaxed">
               {gradeResult.starExplanation}
             </p>
 
             {isDirtySinceGrade && (
-              <p className="text-[10.5px] text-[var(--signal-high-text)] font-medium">
+              <p className="relative text-[10.5px] text-[var(--signal-high-text)] font-medium">
                 回路が編集されました — 再度「採点する」で最新結果を検証できます
               </p>
             )}
 
+            {/* One-click jump to first failed pattern */}
+            {!gradeResult.passed && firstFailedRow && (
+              <div className="relative pt-1">
+                <button
+                  type="button"
+                  data-testid="challenge-jump-first-fail-btn"
+                  onClick={() => onApplyInputPattern(firstFailedRow.inputs)}
+                  className="h-8 px-3 rounded-md bg-[var(--surface-panel)] hover:bg-[var(--surface-hover)] border border-[var(--danger-border)] text-[11.5px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Crosshair className="w-3.5 h-3.5 text-[var(--danger-text)] shrink-0" />
+                  <span>最初の不一致パターンをキャンバスで確認</span>
+                </button>
+              </div>
+            )}
+
             {gradeResult.passed && nextChallenge && (
-              <div className="pt-1">
+              <div className="relative pt-1.5">
                 <a
                   href={getChallengePath(nextChallenge.slug)}
                   data-testid="challenge-next-btn"
@@ -352,10 +569,10 @@ export function ChallengePanel({
                     e.preventDefault();
                     onOpenNextChallenge(nextChallenge.id);
                   }}
-                  className="h-8 px-3 rounded-md bg-[var(--surface-panel)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] text-[11.5px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5 no-underline transition-colors"
+                  className="w-full h-10 px-3.5 rounded-lg bg-[#229A5F] hover:bg-[#1D8753] text-white text-xs font-bold flex items-center justify-between gap-2 no-underline transition-colors"
                 >
-                  <span>次の課題へ: {nextChallenge.title}</span>
-                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">次の課題へ: {nextChallenge.title}</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" />
                 </a>
               </div>
             )}
@@ -363,7 +580,7 @@ export function ChallengePanel({
         )}
 
         {/* Post-Clear Educational Explanation */}
-        {(gradeResult?.passed || progress.status === 'cleared') && (
+        {(showFinalResult && gradeResult.passed || progress.status === 'cleared') && (
           <div
             data-testid="challenge-explanation"
             className="p-2.5 rounded-lg bg-[var(--surface-recessed)] border border-[var(--border-divider)] space-y-1"
@@ -386,7 +603,9 @@ export function ChallengePanel({
             </h3>
             {gradeResult && (
               <span className="text-[10.5px] font-mono-tabular text-[var(--text-muted)]">
-                {gradeResult.passedCount}/{gradeResult.totalCount} 一致
+                {isScanning
+                  ? `検証中 ${Math.min(scanRowIndex + 1, gradeResult.totalCount)}/${gradeResult.totalCount}`
+                  : `${gradeResult.passedCount}/${gradeResult.totalCount} 一致`}
               </span>
             )}
           </div>
@@ -503,8 +722,10 @@ export function ChallengePanel({
                 <tbody>
                   {previewRows.map((row, rowIdx) => {
                     const gradedRow = gradeResult?.rows[rowIdx] ?? null;
+                    const rowRevealed = !isScanning || rowIdx <= scanRowIndex;
+                    const isCurrentlyScanning = isScanning && rowIdx === scanRowIndex;
                     const active = isRowActiveOnCanvas(row.inputs);
-                    const rowFailed = gradedRow !== null && !gradedRow.passed;
+                    const rowFailed = rowRevealed && gradedRow !== null && !gradedRow.passed;
                     return (
                       <tr
                         key={rowIdx}
@@ -512,12 +733,14 @@ export function ChallengePanel({
                         onClick={() => onApplyInputPattern(row.inputs)}
                         title="クリックしてこの入力パターンをキャンバスへ適用"
                         className={`border-b last:border-b-0 border-[var(--border-divider)] transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-[var(--signal-high-bg)]'
-                            : rowFailed
-                              ? 'bg-[var(--danger-bg)]/60 hover:bg-[var(--danger-bg)]'
-                              : 'hover:bg-[var(--surface-hover)]'
-                        }`}
+                          isCurrentlyScanning
+                            ? 'bg-[var(--brand-primary-soft)] animate-grade-scan'
+                            : active
+                              ? 'bg-[var(--signal-high-bg)]'
+                              : rowFailed
+                                ? 'bg-[var(--danger-bg)]/60 hover:bg-[var(--danger-bg)]'
+                                : 'hover:bg-[var(--surface-hover)]'
+                        } ${!rowRevealed ? 'opacity-45' : ''}`}
                       >
                         {challenge.inputs.map((pin) => {
                           const v = row.inputs[pin.id];
@@ -554,6 +777,16 @@ export function ChallengePanel({
                         })}
                         {gradedRow &&
                           challenge.outputs.map((pin) => {
+                            if (!rowRevealed) {
+                              return (
+                                <td
+                                  key={`act_${pin.id}`}
+                                  className="py-1.5 px-1.5 text-center text-[var(--text-muted)]"
+                                >
+                                  —
+                                </td>
+                              );
+                            }
                             const act = gradedRow.actual[pin.id];
                             const exp = gradedRow.expected[pin.id];
                             const match = act === exp && !gradedRow.hasCycle;
@@ -572,7 +805,9 @@ export function ChallengePanel({
                           })}
                         {gradedRow && (
                           <td className="py-1.5 px-1.5 text-center">
-                            {gradedRow.passed ? (
+                            {!rowRevealed ? (
+                              <span className="text-[var(--text-muted)]">·</span>
+                            ) : gradedRow.passed ? (
                               <Check
                                 className="w-3.5 h-3.5 text-[var(--success-text)] mx-auto"
                                 aria-label="一致"
@@ -655,6 +890,8 @@ export function ChallengePanel({
           ) : null}
         </div>
       </div>
-    </aside>
+      </aside>
+      {renderFloatingClearNextBar()}
+    </>
   );
 }

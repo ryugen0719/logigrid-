@@ -73,3 +73,32 @@ test('Dirty Dozen #3-#12 guards exist in security rules and sync with blueprint 
   // #12 Parent Master Gate existence check on subcollection writes
   assert.match(rulesText, /parentWorkspaceExists\(userId\)/);
 });
+
+test('SharedCircuit and SharedCircuitLike rules enforce blueprint bounds, unlisted protection, and atomic likes', () => {
+  const paths = Object.keys(blueprint.firestore ?? {});
+  assert.ok(paths.includes('/sharedCircuits/{shareId}'));
+  assert.ok(paths.includes('/sharedCircuits/{shareId}/likes/{userId}'));
+
+  assert.match(rulesText, /match \/sharedCircuits\/\{shareId\}/);
+  assert.match(rulesText, /match \/likes\/\{userId\}/);
+
+  // Unlisted circuits cannot be scraped via list
+  assert.match(rulesText, /existing\(\)\.visibility == 'public'/);
+  // Validation blueprint wraps updates
+  assert.match(rulesText, /allow update:[\s\S]*isValidSharedCircuit\(incoming\(\), shareId\)/);
+  // Blueprint maxLength sync
+  const titleMax = blueprint.entities.SharedCircuit.properties.title.maxLength;
+  const descMax = blueprint.entities.SharedCircuit.properties.description.maxLength;
+  const authorMax = blueprint.entities.SharedCircuit.properties.authorName.maxLength;
+  assert.ok(rulesText.includes(`data.title.size() <= ${titleMax}`));
+  assert.ok(rulesText.includes(`data.description.size() <= ${descMax}`));
+  assert.ok(rulesText.includes(`data.authorName.size() <= ${authorMax}`));
+
+  // Atomic likesCount <-> likes/{uid}
+  assert.match(rulesText, /existsAfter\(\/databases\/\$\(database\)\/documents\/sharedCircuits\/\$\(shareId\)\/likes\/\$\(request\.auth\.uid\)\)/);
+  assert.match(rulesText, /getAfter\(\/databases\/\$\(database\)\/documents\/sharedCircuits\/\$\(shareId\)\)\.data\.likesCount/);
+  // Initial counters forced to 0 on create
+  assert.match(rulesText, /incoming\(\)\.likesCount == 0/);
+  assert.match(rulesText, /incoming\(\)\.forkCount == 0/);
+});
+

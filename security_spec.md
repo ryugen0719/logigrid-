@@ -27,3 +27,19 @@
 10. **Volumetric Array Exhaustion**: `alice` creates a circuit with `nodes.size() > 600` or `wires.size() > 1500` or invalid non-map array element (`nodes: ["bad"]`).
 11. **Value Poisoning on Allowed Update Key**: `alice` updates `name` on `/users/alice/circuits/c1` with a boolean (`name: true`) or empty string (`name: ""`).
 12. **Orphaned Subcollection Write**: `alice` attempts to create `/users/alice/circuits/c1` before `/users/alice` workspace root exists.
+
+## 3. Shared Circuits & Community Gallery Invariants (`/sharedCircuits/{shareId}`)
+- **PII Isolation**: `/sharedCircuits/{shareId}` stores only a public `authorName` (1..40 chars) and never stores user email, photoURL, or private workspace data.
+- **Unlisted Scraping Prevention (Secure List Query)**: `allow list` strictly requires `existing().visibility == 'public' || (isSignedIn() && existing().ownerId == request.auth.uid)`. Link-only (`unlisted`) circuits can never be listed or scraped by third parties, while direct `allow get` allows anyone with the unguessable `shareId` to view and simulate.
+- **Immutable Identity & Initial Counters**: On `create`, `ownerId == request.auth.uid`, `likesCount == 0`, `forkCount == 0`, and `createdAt == updatedAt == request.time`. On `update`, `id`, `ownerId`, `sourceCircuitId`, and `createdAt` are immutable.
+- **Tiered Action-Based Updates**:
+  - Owner update action allows modifying only `['title', 'description', 'authorName', 'visibility', 'nodes', 'wires', 'groups', 'gateCount', 'wireCount', 'updatedAt']` (owner cannot inflate `likesCount` or `forkCount`).
+  - Like (+1) and Unlike (-1) actions require atomic batch pairing with `/sharedCircuits/{shareId}/likes/{request.auth.uid}` enforced via `exists()` + `existsAfter()` + `getAfter()`.
+  - Fork counter action permits only `['forkCount']` incremented strictly by `+1` for verified users.
+- **Additional Adversarial Payloads (Must Return PERMISSION_DENIED)**:
+  - **Unlisted Gallery Scrape**: Unauthenticated or non-owner runs `list` query without `visibility == 'public'`.
+  - **Counter Forgery**: Owner creates shared circuit with `likesCount: 999` or updates `likesCount` without a matching atomic like doc.
+  - **Duplicate Like Bypass**: User creates `/likes/{uid}` twice or increments `likesCount` by `+2`.
+  - **Cross-User Like Impersonation**: `bob` tries to create or delete `/sharedCircuits/s1/likes/alice`.
+  - **Non-Owner Edit / Unpublish**: `bob` tries to edit title/visibility or delete `alice`'s shared circuit.
+

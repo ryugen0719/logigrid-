@@ -14,10 +14,12 @@ import type {
   WireStyle,
 } from '../types/circuit';
 import {
+  DEFAULT_ROM16_DATA,
   GATE_DEFINITIONS,
   getNodeDefinition,
   getNodePortSpec,
   GRID_SIZE,
+  sanitizeRomData,
 } from './gates';
 
 let idCounter = 0;
@@ -35,11 +37,13 @@ export function snapValue(val: number, snap: boolean): number {
 }
 
 export function cloneNode(node: CircuitNode): CircuitNode {
+  const romPatch = node.romData ? { romData: [...node.romData] } : {};
   if (!node.custom) {
-    return { ...node };
+    return { ...node, ...romPatch };
   }
   return {
     ...node,
+    ...romPatch,
     custom: {
       ...node.custom,
       nodes: node.custom.nodes.map((n) => cloneNode(n)),
@@ -74,6 +78,7 @@ export function createNode(
     x: snapValue(x - def.width / 2, snap),
     y: snapValue(y - def.height / 2, snap),
     ...(type === 'INPUT' ? { value: 0 as const } : {}),
+    ...(type === 'ROM16' ? { romData: [...DEFAULT_ROM16_DATA] } : {}),
     ...(label ? { label } : {}),
   };
 }
@@ -485,6 +490,11 @@ function sanitizePinLabel(raw: string | undefined, fallback: string): string {
   return trimmed.slice(0, 6);
 }
 
+export interface CustomPinConfigOverride {
+  originalPortId: string;
+  label: string;
+}
+
 export function bundleNodesIntoCustomBlock(
   state: CircuitState,
   selectedNodeIds: Set<string>,
@@ -492,6 +502,9 @@ export function bundleNodesIntoCustomBlock(
     title?: string;
     memo?: string;
     snap?: boolean;
+    libraryId?: string;
+    inputOverrides?: CustomPinConfigOverride[];
+    outputOverrides?: CustomPinConfigOverride[];
   },
 ):
   | { ok: true; state: CircuitState; customNode: CircuitNode }
@@ -794,13 +807,69 @@ export function bundleNodesIntoCustomBlock(
     }
   }
 
+  // Apply optional user pin reordering & renaming overrides while keeping external wires aligned
+  let finalInputMappings = inputMappings;
+  const inputPortRemap = new Map<string, string>();
+  if (options?.inputOverrides && options.inputOverrides.length > 0) {
+    const byOrig = new Map(inputMappings.map((m) => [m.portId, m]));
+    const reordered: CustomPortMapping[] = [];
+    const used = new Set<string>();
+    for (const ov of options.inputOverrides) {
+      const match = byOrig.get(ov.originalPortId);
+      if (!match || used.has(match.portId)) continue;
+      used.add(match.portId);
+      const nextPortId = `in${reordered.length}`;
+      inputPortRemap.set(match.portId, nextPortId);
+      reordered.push({
+        ...match,
+        portId: nextPortId,
+        label: sanitizePinLabel(ov.label, match.label),
+      });
+    }
+    for (const m of inputMappings) {
+      if (used.has(m.portId)) continue;
+      const nextPortId = `in${reordered.length}`;
+      inputPortRemap.set(m.portId, nextPortId);
+      reordered.push({ ...m, portId: nextPortId });
+    }
+    finalInputMappings = reordered;
+  }
+
+  let finalOutputMappings = outputMappings;
+  const outputPortRemap = new Map<string, string>();
+  if (options?.outputOverrides && options.outputOverrides.length > 0) {
+    const byOrig = new Map(outputMappings.map((m) => [m.portId, m]));
+    const reordered: CustomPortMapping[] = [];
+    const used = new Set<string>();
+    for (const ov of options.outputOverrides) {
+      const match = byOrig.get(ov.originalPortId);
+      if (!match || used.has(match.portId)) continue;
+      used.add(match.portId);
+      const nextPortId = `out${reordered.length}`;
+      outputPortRemap.set(match.portId, nextPortId);
+      reordered.push({
+        ...match,
+        portId: nextPortId,
+        label: sanitizePinLabel(ov.label, match.label),
+      });
+    }
+    for (const m of outputMappings) {
+      if (used.has(m.portId)) continue;
+      const nextPortId = `out${reordered.length}`;
+      outputPortRemap.set(m.portId, nextPortId);
+      reordered.push({ ...m, portId: nextPortId });
+    }
+    finalOutputMappings = reordered;
+  }
+
   const customData: CustomBlockData = {
-    title: (inheritedTitle || '機能ブロック').slice(0, 48),
+    title: (inheritedTitle || 'オリジナル回路').slice(0, 48),
     ...(inheritedMemo ? { memo: inheritedMemo.slice(0, 300) } : {}),
+    ...(options?.libraryId ? { libraryId: options.libraryId } : {}),
     nodes: normalizedInternalNodes,
     wires: internalWires,
-    inputs: inputMappings,
-    outputs: outputMappings,
+    inputs: finalInputMappings,
+    outputs: finalOutputMappings,
   };
 
   const tempNodeForMeasure: CircuitNode = {
@@ -821,11 +890,21 @@ export function bundleNodesIntoCustomBlock(
     custom: customData,
   };
 
-  const finalizedExternalWires = newExternalWires.map((w) => ({
-    ...w,
-    fromNodeId: w.fromNodeId === '__NEW_CUSTOM_ID__' ? customId : w.fromNodeId,
-    toNodeId: w.toNodeId === '__NEW_CUSTOM_ID__' ? customId : w.toNodeId,
-  }));
+  const finalizedExternalWires = newExternalWires.map((w) => {
+    const isFromCustom = w.fromNodeId === '__NEW_CUSTOM_ID__';
+    const isToCustom = w.toNodeId === '__NEW_CUSTOM_ID__';
+    return {
+      ...w,
+      fromNodeId: isFromCustom ? customId : w.fromNodeId,
+      fromPortId: isFromCustom
+        ? outputPortRemap.get(w.fromPortId) ?? w.fromPortId
+        : w.fromPortId,
+      toNodeId: isToCustom ? customId : w.toNodeId,
+      toPortId: isToCustom
+        ? inputPortRemap.get(w.toPortId) ?? w.toPortId
+        : w.toPortId,
+    };
+  });
 
   const remainingNodes = state.nodes.filter((n) => !selectedNodeIds.has(n.id));
 
@@ -892,6 +971,7 @@ export function unpackCustomBlock(
   const unpackedNodeMap = new Map(unpackedNodes.map((n) => [n.id, n]));
 
   const nextWires: CircuitWire[] = [];
+  const bypassedInternalInputIds = new Set<string>();
   for (const w of state.wires) {
     if (w.fromNodeId !== customNodeId && w.toNodeId !== customNodeId) {
       nextWires.push(w);
@@ -910,16 +990,33 @@ export function unpackCustomBlock(
         const mappedToId = idMap.get(t.nodeId);
         if (!mappedToId) continue;
         const targetNode = unpackedNodeMap.get(mappedToId);
-        // Only reconnect if the inner target port is an actual input port
         const spec = targetNode ? getNodePortSpec(targetNode, t.portId) : undefined;
-        if (!spec || spec.direction !== 'in') continue;
-        nextWires.push({
-          id: generateId('wire'),
-          fromNodeId: w.fromNodeId,
-          fromPortId: w.fromPortId,
-          toNodeId: mappedToId,
-          toPortId: t.portId,
-        });
+        if (spec && spec.direction === 'in') {
+          nextWires.push({
+            id: generateId('wire'),
+            fromNodeId: w.fromNodeId,
+            fromPortId: w.fromPortId,
+            toNodeId: mappedToId,
+            toPortId: t.portId,
+          });
+        } else if (targetNode && targetNode.type === 'INPUT' && t.portId === 'out0') {
+          // Mapping pointed to an internal INPUT terminal: bypass it directly to its downstream internal targets
+          const downstream = unpackedInternalWires.filter(
+            (iw) => iw.fromNodeId === mappedToId && iw.fromPortId === 'out0',
+          );
+          if (downstream.length > 0) {
+            bypassedInternalInputIds.add(mappedToId);
+            for (const dw of downstream) {
+              nextWires.push({
+                id: generateId('wire'),
+                fromNodeId: w.fromNodeId,
+                fromPortId: w.fromPortId,
+                toNodeId: dw.toNodeId,
+                toPortId: dw.toPortId,
+              });
+            }
+          }
+        }
       }
       continue;
     }
@@ -961,14 +1058,22 @@ export function unpackCustomBlock(
     }
   }
 
+  const finalUnpackedNodes = unpackedNodes.filter(
+    (n) => !bypassedInternalInputIds.has(n.id),
+  );
+  const finalUnpackedWires = unpackedInternalWires.filter(
+    (w) =>
+      !bypassedInternalInputIds.has(w.fromNodeId) &&
+      !bypassedInternalInputIds.has(w.toNodeId),
+  );
   const remainingNodes = state.nodes.filter((n) => n.id !== customNodeId);
 
   return {
     ok: true,
-    unpackedNodeIds: unpackedNodes.map((n) => n.id),
+    unpackedNodeIds: finalUnpackedNodes.map((n) => n.id),
     state: {
-      nodes: [...remainingNodes, ...unpackedNodes],
-      wires: [...nextWires, ...unpackedInternalWires],
+      nodes: [...remainingNodes, ...finalUnpackedNodes],
+      wires: [...nextWires, ...finalUnpackedWires],
       ...(state.groups ? { groups: state.groups } : {}),
     },
   };
@@ -1079,10 +1184,16 @@ function sanitizeCustomBlockData(
       ? c.memo.trim().slice(0, 300)
       : undefined;
 
+  const libraryId =
+    typeof c.libraryId === 'string' && c.libraryId.trim()
+      ? c.libraryId.trim().slice(0, 128)
+      : undefined;
+
   return {
     custom: {
       title,
       ...(memo ? { memo } : {}),
+      ...(libraryId ? { libraryId } : {}),
       nodes: inner.state.nodes,
       wires: inner.state.wires,
       inputs: inSan.mappings,
@@ -1206,6 +1317,13 @@ export function sanitizeCircuitState(
         ? { label: n.label.slice(0, 48) }
         : {}),
       ...(type === 'INPUT' ? { value: n.value === 1 ? 1 : 0 } : {}),
+      ...(type === 'ROM16'
+        ? {
+            romData: sanitizeRomData(
+              Array.isArray(n.romData) ? (n.romData as number[]) : undefined,
+            ),
+          }
+        : {}),
       ...(customData ? { custom: customData } : {}),
     });
   }
@@ -1593,12 +1711,16 @@ export function sanitizeCustomBlockLibraryItem(
       ? item.updatedAt
       : Date.now();
 
+  // Omit libraryId inside CustomBlockLibraryItem.block for strict Firestore schema compliance
+  const { libraryId: _ignoredLibId, ...pureBlock } = sanBlock.custom;
+  void _ignoredLibId;
+
   return {
     id: item.id.trim().slice(0, 128),
     title,
     ...(memo ? { memo } : {}),
     block: {
-      ...sanBlock.custom,
+      ...pureBlock,
       title,
       ...(memo ? { memo } : {}),
     },
@@ -1615,6 +1737,7 @@ export function instantiateCustomBlockNode(
   const clonedBlock: CustomBlockData = {
     title: item.title,
     ...(item.memo ? { memo: item.memo } : {}),
+    libraryId: item.id,
     nodes: item.block.nodes.map((n) => cloneNode(n)),
     wires: item.block.wires.map((w) => ({ ...w })),
     inputs: item.block.inputs.map((m) => ({
@@ -1679,7 +1802,7 @@ export function computeCircuitMetrics(
   let customBlockCount = 0;
 
   for (const n of nodes) {
-    if (n.type === 'DFF' || n.type === 'CLOCK') {
+    if (n.type === 'DFF' || n.type === 'CLOCK' || n.type === 'REG4') {
       sequentialCount += 1;
     } else if (n.type === 'CUSTOM') {
       customBlockCount += 1;
@@ -1687,6 +1810,7 @@ export function computeCircuitMetrics(
       n.type !== 'INPUT' &&
       n.type !== 'OUTPUT' &&
       n.type !== 'HEX7SEG' &&
+      n.type !== 'LEDMATRIX' &&
       n.type !== 'REROUTE'
     ) {
       gateCount += 1;
@@ -1780,6 +1904,9 @@ export function replaceGateType(
     y: nextY,
     ...(keepLabel ? { label: keepLabel } : {}),
     ...(nextType === 'INPUT' ? { value: target.value ?? 0 } : {}),
+    ...(nextType === 'ROM16'
+      ? { romData: target.romData ? sanitizeRomData(target.romData) : [...DEFAULT_ROM16_DATA] }
+      : {}),
   };
 
   let keptWires = 0;
@@ -1849,12 +1976,12 @@ const REPLACEMENT_GROUPS: ReplacementGateGroup[] = [
   {
     id: 'io',
     label: '入出力部品',
-    gates: ['INPUT', 'OUTPUT', 'HEX7SEG'],
+    gates: ['INPUT', 'OUTPUT', 'HEX7SEG', 'LEDMATRIX'],
   },
   {
     id: 'advanced',
     label: '高度な回路',
-    gates: ['CLOCK', 'DFF', 'MUX2', 'ADDER'],
+    gates: ['CLOCK', 'DFF', 'REG4', 'ROM16', 'MUX2', 'ADDER', 'ALU4', 'DEC24'],
   },
 ];
 
@@ -2057,6 +2184,400 @@ export function findWireNearPoint(
 
   return closestWire;
 }
+
+// ============================================================================
+// Custom Circuit Creation Preview, Sub-Circuit Editor & Instance Propagation
+// ============================================================================
+
+export function stripCustomBlockLibraryId(block: CustomBlockData): CustomBlockData {
+  return {
+    title: block.title,
+    ...(block.memo ? { memo: block.memo } : {}),
+    nodes: block.nodes.map((n) => cloneNode(n)),
+    wires: block.wires.map((w) => ({ ...w })),
+    inputs: block.inputs.map((m) => ({
+      ...m,
+      ...(m.extraTargets
+        ? { extraTargets: m.extraTargets.map((t) => ({ ...t })) }
+        : {}),
+    })),
+    outputs: block.outputs.map((m) => ({
+      ...m,
+      ...(m.extraTargets
+        ? { extraTargets: m.extraTargets.map((t) => ({ ...t })) }
+        : {}),
+    })),
+  };
+}
+
+export interface CustomBlockBundlePreview {
+  title: string;
+  memo: string;
+  internalNodeCount: number;
+  inputs: { originalPortId: string; label: string }[];
+  outputs: { originalPortId: string; label: string }[];
+}
+
+export function previewCustomBlockBundle(
+  state: CircuitState,
+  selectedNodeIds: Set<string>,
+  options?: { title?: string; memo?: string },
+): { ok: true; preview: CustomBlockBundlePreview } | { ok: false; error: string } {
+  const dryRun = bundleNodesIntoCustomBlock(state, selectedNodeIds, {
+    title: options?.title,
+    memo: options?.memo,
+    snap: false,
+  });
+  if (!dryRun.ok || !dryRun.customNode.custom) {
+    return {
+      ok: false,
+      error: dryRun.ok ? 'プレビューの生成に失敗しました' : dryRun.error,
+    };
+  }
+  const c = dryRun.customNode.custom;
+  return {
+    ok: true,
+    preview: {
+      title: c.title,
+      memo: c.memo ?? '',
+      internalNodeCount: c.nodes.length,
+      inputs: c.inputs.map((inp) => ({
+        originalPortId: inp.portId,
+        label: inp.label,
+      })),
+      outputs: c.outputs.map((outp) => ({
+        originalPortId: outp.portId,
+        label: outp.label,
+      })),
+    },
+  };
+}
+
+/**
+ * Unpacks a CustomBlockData into a full interactive CircuitState suitable for editing on the main canvas.
+ * Ensures every external input/output pin is represented as an interactive INPUT / OUTPUT terminal block
+ * so the user can live-test and edit pins seamlessly.
+ */
+export function extractSubCircuitForEditing(block: CustomBlockData): CircuitState {
+  const OFFSET_X = 480;
+  const OFFSET_Y = 260;
+
+  const nodes: CircuitNode[] = block.nodes.map((n) => {
+    const cloned = cloneNode(n);
+    return {
+      ...cloned,
+      x: Math.round(cloned.x + OFFSET_X),
+      y: Math.round(cloned.y + OFFSET_Y),
+    };
+  });
+  const wires: CircuitWire[] = block.wires.map((w) => ({ ...w }));
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+
+  let minX = OFFSET_X - 100;
+  let maxX = OFFSET_X + 100;
+  let minY = OFFSET_Y - 80;
+  let maxY = OFFSET_Y + 80;
+  if (nodes.length > 0) {
+    minX = Math.min(...nodes.map((n) => n.x));
+    maxX = Math.max(...nodes.map((n) => n.x + getNodeDefinition(n).width));
+    minY = Math.min(...nodes.map((n) => n.y));
+    maxY = Math.max(...nodes.map((n) => n.y + getNodeDefinition(n).height));
+  }
+  const midY = (minY + maxY) / 2;
+  const IO_PITCH = 120; // 80px block height + 40px breathing room
+
+  const pendingSyntheticInputs: Array<{
+    inp: CustomPortMapping;
+    targets: Array<{ nodeId: string; portId: string }>;
+    idealY: number;
+  }> = [];
+
+  for (const inp of block.inputs) {
+    const primaryNode = nodeMap.get(inp.targetNodeId);
+    if (primaryNode && primaryNode.type === 'INPUT' && inp.targetPortId === 'out0') {
+      primaryNode.label = inp.label;
+      continue;
+    }
+
+    const targets = [
+      { nodeId: inp.targetNodeId, portId: inp.targetPortId },
+      ...(inp.extraTargets ?? []),
+    ];
+    const targetYs = targets
+      .map((t) => nodeMap.get(t.nodeId)?.y)
+      .filter((y): y is number => typeof y === 'number');
+    const idealY =
+      targetYs.length > 0
+        ? targetYs.reduce((a, b) => a + b, 0) / targetYs.length
+        : minY + pendingSyntheticInputs.length * IO_PITCH;
+
+    pendingSyntheticInputs.push({ inp, targets, idealY });
+  }
+
+  const inputStartY = snapValue(
+    midY - ((pendingSyntheticInputs.length - 1) * IO_PITCH + 80) / 2,
+    true,
+  );
+  let prevInputY = -Infinity;
+  pendingSyntheticInputs.forEach(({ inp, targets, idealY }, idx) => {
+    const synId = generateId('sub_in');
+    const desiredY =
+      pendingSyntheticInputs.length > 1
+        ? snapValue(inputStartY + idx * IO_PITCH, true)
+        : snapValue(idealY, true);
+    const y = snapValue(Math.max(desiredY, prevInputY + IO_PITCH), true);
+    prevInputY = y;
+
+    const synNode: CircuitNode = {
+      id: synId,
+      type: 'INPUT',
+      x: snapValue(minX - 200, true),
+      y,
+      label: inp.label,
+      value: 0,
+    };
+    nodes.push(synNode);
+    nodeMap.set(synId, synNode);
+
+    for (const t of targets) {
+      const targetNode = nodeMap.get(t.nodeId);
+      if (!targetNode) continue;
+      const spec = getNodePortSpec(targetNode, t.portId);
+      if (!spec || spec.direction !== 'in') continue;
+      const alreadyDriven = wires.some(
+        (w) => w.toNodeId === t.nodeId && w.toPortId === t.portId,
+      );
+      if (alreadyDriven) continue;
+      wires.push({
+        id: generateId('sub_w'),
+        fromNodeId: synId,
+        fromPortId: 'out0',
+        toNodeId: t.nodeId,
+        toPortId: t.portId,
+      });
+    }
+  });
+
+  const pendingSyntheticOutputs: Array<{
+    outp: CustomPortMapping;
+    srcNode?: CircuitNode;
+    idealY: number;
+  }> = [];
+
+  for (const outp of block.outputs) {
+    const primaryNode = nodeMap.get(outp.targetNodeId);
+    if (
+      primaryNode &&
+      (primaryNode.type === 'OUTPUT' || primaryNode.type === 'HEX7SEG') &&
+      outp.targetPortId === 'in0'
+    ) {
+      primaryNode.label = outp.label;
+      continue;
+    }
+
+    const srcNode = nodeMap.get(outp.targetNodeId);
+    const idealY = srcNode
+      ? srcNode.y
+      : minY + pendingSyntheticOutputs.length * IO_PITCH;
+    pendingSyntheticOutputs.push({ outp, srcNode, idealY });
+  }
+
+  let prevOutputY = -Infinity;
+  const outputStartY = snapValue(
+    midY - ((pendingSyntheticOutputs.length - 1) * IO_PITCH + 80) / 2,
+    true,
+  );
+  pendingSyntheticOutputs.forEach(({ outp, srcNode, idealY }, idx) => {
+    const synId = generateId('sub_out');
+    const desiredY =
+      srcNode && pendingSyntheticOutputs.length <= 2
+        ? snapValue(idealY, true)
+        : snapValue(outputStartY + idx * IO_PITCH, true);
+    const y = snapValue(Math.max(desiredY, prevOutputY + IO_PITCH), true);
+    prevOutputY = y;
+
+    const synNode: CircuitNode = {
+      id: synId,
+      type: 'OUTPUT',
+      x: snapValue(maxX + 100, true),
+      y,
+      label: outp.label,
+    };
+    nodes.push(synNode);
+    nodeMap.set(synId, synNode);
+
+    if (srcNode) {
+      const spec = getNodePortSpec(srcNode, outp.targetPortId);
+      if (spec && spec.direction === 'out') {
+        wires.push({
+          id: generateId('sub_w'),
+          fromNodeId: srcNode.id,
+          fromPortId: outp.targetPortId,
+          toNodeId: synId,
+          toPortId: 'in0',
+        });
+      }
+    }
+  });
+
+  return { nodes, wires };
+}
+
+/**
+ * Rebuilds a clean CustomBlockData from an edited sub-circuit canvas state.
+ * Resets internal INPUT default values to 0 so live-testing toggles inside the editor
+ * don't leak constant HIGH values into unconnected pins.
+ */
+export function rebuildCustomBlockFromSubCircuit(
+  editedState: CircuitState,
+  meta: { title: string; memo?: string; libraryId?: string },
+): { ok: true; block: CustomBlockData } | { ok: false; error: string } {
+  if (editedState.nodes.length === 0) {
+    return { ok: false, error: '内部に少なくとも1つの部品が必要です' };
+  }
+
+  const normalizedState: CircuitState = {
+    nodes: editedState.nodes.map((n) =>
+      n.type === 'INPUT' ? { ...cloneNode(n), value: 0 } : cloneNode(n),
+    ),
+    wires: editedState.wires.map((w) => ({ ...w })),
+  };
+
+  const allIds = new Set(normalizedState.nodes.map((n) => n.id));
+  const bundled = bundleNodesIntoCustomBlock(normalizedState, allIds, {
+    title: meta.title,
+    memo: meta.memo,
+    libraryId: meta.libraryId,
+    snap: false,
+  });
+
+  if (!bundled.ok || !bundled.customNode.custom) {
+    return {
+      ok: false,
+      error: bundled.ok ? 'カスタム回路の再構築に失敗しました' : bundled.error,
+    };
+  }
+
+  return { ok: true, block: bundled.customNode.custom };
+}
+
+function cloneCustomBlockWithId(
+  block: CustomBlockData,
+  libraryId?: string,
+): CustomBlockData {
+  const pure = stripCustomBlockLibraryId(block);
+  return {
+    ...pure,
+    ...(libraryId ? { libraryId } : {}),
+  };
+}
+
+/**
+ * Counts how many CUSTOM nodes in a circuit (top-level + nested) link to a given libraryId.
+ */
+export function countLinkedCustomInstances(
+  state: CircuitState,
+  libraryId: string,
+): number {
+  let count = 0;
+  const walk = (nodes: CircuitNode[]) => {
+    for (const n of nodes) {
+      if (n.type === 'CUSTOM' && n.custom) {
+        if (n.custom.libraryId === libraryId) {
+          count += 1;
+        }
+        walk(n.custom.nodes);
+      }
+    }
+  };
+  walk(state.nodes);
+  return count;
+}
+
+/**
+ * Updates either a single CUSTOM node by nodeId or propagates an edited CustomBlockData
+ * to all CUSTOM instances sharing the same libraryId (preserving valid external wires).
+ */
+export function propagateCustomBlockUpdate(
+  state: CircuitState,
+  target: { libraryId?: string; nodeId?: string; detachLibraryLink?: boolean },
+  updatedBlock: CustomBlockData,
+): { state: CircuitState; updatedCount: number } {
+  let updatedCount = 0;
+
+  const updateNodeList = (
+    nodes: CircuitNode[],
+    wires: CircuitWire[],
+  ): { nodes: CircuitNode[]; wires: CircuitWire[] } => {
+    const updatedNodeIds = new Set<string>();
+    const nextNodes = nodes.map((n) => {
+      if (n.type !== 'CUSTOM' || !n.custom) return n;
+
+      const matchesById = target.nodeId && n.id === target.nodeId;
+      const matchesByLib =
+        !target.detachLibraryLink &&
+        target.libraryId &&
+        n.custom.libraryId === target.libraryId;
+
+      if (matchesById || matchesByLib) {
+        updatedCount += 1;
+        updatedNodeIds.add(n.id);
+        const nextLibId = target.detachLibraryLink
+          ? undefined
+          : target.libraryId ?? n.custom.libraryId;
+        return {
+          ...n,
+          custom: cloneCustomBlockWithId(updatedBlock, nextLibId),
+        };
+      }
+
+      // Recurse into nested custom blocks if propagating by libraryId
+      if (target.libraryId && !target.detachLibraryLink) {
+        const innerRes = updateNodeList(n.custom.nodes, n.custom.wires);
+        if (innerRes.nodes !== n.custom.nodes || innerRes.wires !== n.custom.wires) {
+          return {
+            ...n,
+            custom: {
+              ...n.custom,
+              nodes: innerRes.nodes,
+              wires: innerRes.wires,
+            },
+          };
+        }
+      }
+      return n;
+    });
+
+    if (updatedNodeIds.size === 0) {
+      return { nodes: nextNodes, wires };
+    }
+
+    const validInPorts = new Set(updatedBlock.inputs.map((p) => p.portId));
+    const validOutPorts = new Set(updatedBlock.outputs.map((p) => p.portId));
+    const nextWires = wires.filter((w) => {
+      if (updatedNodeIds.has(w.toNodeId) && !validInPorts.has(w.toPortId)) {
+        return false;
+      }
+      if (updatedNodeIds.has(w.fromNodeId) && !validOutPorts.has(w.fromPortId)) {
+        return false;
+      }
+      return true;
+    });
+
+    return { nodes: nextNodes, wires: nextWires };
+  };
+
+  const res = updateNodeList(state.nodes, state.wires);
+  return {
+    state: {
+      nodes: res.nodes,
+      wires: res.wires,
+      ...(state.groups ? { groups: state.groups } : {}),
+    },
+    updatedCount,
+  };
+}
+
 
 
 

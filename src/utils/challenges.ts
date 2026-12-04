@@ -840,7 +840,17 @@ export function getChallengeGateRestrictionReason(
   if (gateType === 'INPUT' || gateType === 'OUTPUT') {
     return '課題の入出力ピンはキャンバスに固定配置されています';
   }
-  if (gateType === 'CLOCK' || gateType === 'DFF' || gateType === 'HEX7SEG' || gateType === 'CUSTOM') {
+  if (
+    gateType === 'CLOCK' ||
+    gateType === 'DFF' ||
+    gateType === 'REG4' ||
+    gateType === 'ROM16' ||
+    gateType === 'ALU4' ||
+    gateType === 'DEC24' ||
+    gateType === 'HEX7SEG' ||
+    gateType === 'LEDMATRIX' ||
+    gateType === 'CUSTOM'
+  ) {
     return 'この課題（組み合わせ論理採点）では使用できません';
   }
   if (challenge.allowedGates) {

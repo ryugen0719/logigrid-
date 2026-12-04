@@ -3,16 +3,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
-  ChevronDown,
   CopyPlus,
-  Info,
-  Moon,
+  LayoutGrid,
+  List,
+  Lock,
+  MoreHorizontal,
   Pencil,
   Plus,
   Search,
   Settings,
   Star,
-  Sun,
   Trash2,
   Upload,
   User,
@@ -27,19 +27,27 @@ import type {
   CloudUserProfile,
   ThemeMode,
 } from '../types/circuit';
+import type { SharedCircuitRecord } from '../types/share';
+import { CHALLENGES } from '../utils/challenges';
 import {
   getCircuitPath,
   HOME_PATH,
   isPlainLeftClick,
   NEW_CIRCUIT_PATH,
 } from '../utils/routes';
-import { sortCircuitsByRecency } from '../utils/storage';
+import { isSampleCircuitId, sortCircuitsByRecency } from '../utils/storage';
 import { CANVAS_THEMES } from '../utils/theme';
+import { BrandLogo } from './BrandLogo';
 import { CircuitThumbnail } from './CircuitThumbnail';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { HomeChallengesSection } from './HomeChallengesSection';
+import { HomeCommunitySection } from './HomeCommunitySection';
 
 let hasPlayedHeroIntro = false;
+
+type HomeTab = 'my' | 'community' | 'challenges' | 'samples';
+type HomeSortMode = 'recent' | 'name' | 'size';
+type HomeViewMode = 'grid' | 'list';
 
 interface HomeScreenProps {
   circuits: CircuitDocument[];
@@ -52,6 +60,15 @@ interface HomeScreenProps {
   recentlyDuplicatedId?: string | null;
   animateEnter?: boolean;
   challengeProgress: ChallengeProgressMap;
+  communityCircuits: SharedCircuitRecord[];
+  mySharedCircuits: SharedCircuitRecord[];
+  likedShareIds: Set<string>;
+  communityLoading: boolean;
+  communityError: string | null;
+  onRefreshCommunity: () => void;
+  onOpenSharedCircuit: (shareId: string) => void;
+  onToggleLikeShared: (record: SharedCircuitRecord) => void;
+  onManageSharedCircuit?: (record: SharedCircuitRecord) => void;
   onToggleTheme: () => void;
   onOpenCircuit: (id: string) => void;
   onOpenChallenge: (challengeId: string) => void;
@@ -63,10 +80,6 @@ interface HomeScreenProps {
   onImportJson: (jsonText: string) => { ok: boolean; error?: string; count?: number };
   onOpenAccount: () => void;
   onOpenSettings: () => void;
-}
-
-function isSampleCircuit(id: string): boolean {
-  return id.startsWith('sample_');
 }
 
 function formatDateCompact(ts: number): string {
@@ -89,6 +102,15 @@ export function HomeScreen({
   recentlyDuplicatedId,
   animateEnter = false,
   challengeProgress,
+  communityCircuits,
+  mySharedCircuits,
+  likedShareIds,
+  communityLoading,
+  communityError,
+  onRefreshCommunity,
+  onOpenSharedCircuit,
+  onToggleLikeShared,
+  onManageSharedCircuit,
   onToggleTheme,
   onOpenCircuit,
   onOpenChallenge,
@@ -102,6 +124,45 @@ export function HomeScreen({
   onOpenSettings,
 }: HomeScreenProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState<HomeTab>(() => {
+    try {
+      const saved = window.localStorage.getItem('logigrid.home.activeTab');
+      if (
+        saved === 'my' ||
+        saved === 'community' ||
+        saved === 'challenges' ||
+        saved === 'samples'
+      ) {
+        return saved;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'my';
+  });
+  const [sortMode, setSortMode] = useState<HomeSortMode>(() => {
+    try {
+      const saved = window.localStorage.getItem('logigrid.home.sort');
+      if (saved === 'recent' || saved === 'name' || saved === 'size') {
+        return saved;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'recent';
+  });
+  const [viewMode, setViewMode] = useState<HomeViewMode>(() => {
+    try {
+      const saved = window.localStorage.getItem('logigrid.home.view');
+      if (saved === 'grid' || saved === 'list') {
+        return saved;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'grid';
+  });
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
@@ -112,31 +173,41 @@ export function HomeScreen({
   const deleteTimersRef = useRef<Map<string, number>>(new Map());
   const launchTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const workspaceSectionRef = useRef<HTMLDivElement>(null);
   const aboutSectionRef = useRef<HTMLElement>(null);
   const [isCompactViewport, setIsCompactViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 560 : false,
   );
-  const [isSamplesCollapsed, setIsSamplesCollapsed] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('logigrid.home.samplesCollapsed') === '1';
-    } catch {
-      return false;
-    }
-  });
   const [heroIntroMode] = useState<'metrics' | 'none'>(() =>
     hasPlayedHeroIntro ? 'none' : 'metrics',
   );
 
-  const toggleSamplesCollapsed = () => {
-    setIsSamplesCollapsed((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem('logigrid.home.samplesCollapsed', next ? '1' : '0');
-      } catch {
-        // Ignore storage quota / privacy mode errors
-      }
-      return next;
-    });
+  const selectTab = (tab: HomeTab) => {
+    setActiveTab(tab);
+    setOpenMenuId(null);
+    try {
+      window.localStorage.setItem('logigrid.home.activeTab', tab);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const selectSort = (next: HomeSortMode) => {
+    setSortMode(next);
+    try {
+      window.localStorage.setItem('logigrid.home.sort', next);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const selectView = (next: HomeViewMode) => {
+    setViewMode(next);
+    try {
+      window.localStorage.setItem('logigrid.home.view', next);
+    } catch {
+      // Ignore storage errors
+    }
   };
 
   useEffect(() => {
@@ -154,6 +225,25 @@ export function HomeScreen({
     mq.addEventListener('change', update);
     return () => mq.removeEventListener('change', update);
   }, []);
+
+  // Close card overflow menu on outside pointerdown or Escape
+  useEffect(() => {
+    if (!openMenuId) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-card-menu-root="true"]')) return;
+      setOpenMenuId(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenuId(null);
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openMenuId]);
 
   useEffect(() => {
     const timers = deleteTimersRef.current;
@@ -227,25 +317,35 @@ export function HomeScreen({
   const palette = CANVAS_THEMES[theme];
   const tip = palette.tooltip;
 
-  const sortedCircuits = useMemo(
+  const sortedByRecency = useMemo(
     () => sortCircuitsByRecency(circuits, activeCircuitId, openedAtMap),
     [circuits, activeCircuitId, openedAtMap],
   );
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredCircuits = useMemo(() => {
-    if (!normalizedQuery) return sortedCircuits;
-    return sortedCircuits.filter((c) =>
+    if (!normalizedQuery) return sortedByRecency;
+    return sortedByRecency.filter((c) =>
       c.name.toLowerCase().includes(normalizedQuery),
     );
-  }, [sortedCircuits, normalizedQuery]);
+  }, [sortedByRecency, normalizedQuery]);
 
-  const userCircuits = useMemo(
-    () => filteredCircuits.filter((c) => !isSampleCircuit(c.id)),
-    [filteredCircuits],
-  );
+  const userCircuits = useMemo(() => {
+    const raw = filteredCircuits.filter((c) => !isSampleCircuitId(c.id));
+    if (sortMode === 'name') {
+      return [...raw].sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    }
+    if (sortMode === 'size') {
+      return [...raw].sort(
+        (a, b) =>
+          b.nodes.length + b.wires.length - (a.nodes.length + a.wires.length),
+      );
+    }
+    return raw;
+  }, [filteredCircuits, sortMode]);
+
   const sampleCircuits = useMemo(
-    () => filteredCircuits.filter((c) => isSampleCircuit(c.id)),
+    () => filteredCircuits.filter((c) => isSampleCircuitId(c.id)),
     [filteredCircuits],
   );
 
@@ -257,7 +357,21 @@ export function HomeScreen({
     return [main, ...userCircuits.filter((c) => c.id !== mainCircuitId)];
   }, [userCircuits, mainCircuitId]);
 
+  const matchingChallengeCount = useMemo(() => {
+    if (!normalizedQuery) return CHALLENGES.length;
+    return CHALLENGES.filter((ch) => {
+      const hay = `${ch.title} ${ch.concept} ${ch.summary} ${ch.mission} lv.${ch.level}`.toLowerCase();
+      return hay.includes(normalizedQuery);
+    }).length;
+  }, [normalizedQuery]);
+
+  const totalUserCount = useMemo(
+    () => circuits.filter((c) => !isSampleCircuitId(c.id)).length,
+    [circuits],
+  );
+
   const startRename = (doc: CircuitDocument) => {
+    setOpenMenuId(null);
     setEditingId(doc.id);
     setEditingName(doc.name);
   };
@@ -290,6 +404,7 @@ export function HomeScreen({
         setImportError(res.error ?? 'JSONの読み込みに失敗しました');
       } else {
         setImportError(null);
+        selectTab('my');
       }
     };
     reader.readAsText(file);
@@ -318,8 +433,154 @@ export function HomeScreen({
     .charAt(0)
     .toUpperCase();
 
+  const renderCardMenu = (doc: CircuitDocument, isSample: boolean) => {
+    const isMain = doc.id === mainCircuitId;
+    const canDelete = !isSample && circuits.length > 1;
+    const isOpen = openMenuId === doc.id;
+
+    return (
+      <div
+        data-card-menu-root="true"
+        className="relative z-10 shrink-0"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          data-testid={`home-card-menu-${doc.id}`}
+          aria-label={`${doc.name} の操作メニュー`}
+          aria-haspopup="menu"
+          aria-expanded={isOpen}
+          onClick={() => setOpenMenuId((prev) => (prev === doc.id ? null : doc.id))}
+          className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
+            isOpen
+              ? 'bg-[var(--surface-active)] text-[var(--text-primary)]'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+          }`}
+        >
+          <MoreHorizontal className="w-4 h-4" />
+        </button>
+
+        {isOpen && (
+          <div
+            role="menu"
+            data-testid={`home-card-menu-list-${doc.id}`}
+            className="absolute right-0 top-8 z-40 w-44 rounded-lg surface-floating border border-[var(--border-strong)] py-1"
+          >
+            {!isSample && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpenMenuId(null);
+                  onSetMainCircuit(isMain ? null : doc.id);
+                }}
+                className="w-full px-3 py-2 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <Star
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    isMain
+                      ? 'text-[var(--signal-high-text)] fill-current'
+                      : 'text-[var(--text-muted)]'
+                  }`}
+                />
+                <span>{isMain ? 'メイン設定を解除' : 'メイン回路に設定'}</span>
+              </button>
+            )}
+
+            {!isSample && (
+              <button
+                type="button"
+                role="menuitem"
+                data-testid={`home-rename-${doc.id}`}
+                onClick={() => startRename(doc)}
+                className="w-full px-3 py-2 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5 shrink-0 text-[var(--text-muted)]" />
+                <span>名前を変更</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              role="menuitem"
+              data-testid={`home-duplicate-${doc.id}`}
+              onClick={() => {
+                setOpenMenuId(null);
+                onDuplicateCircuit(doc.id);
+                if (isSample) {
+                  selectTab('my');
+                }
+              }}
+              className="w-full px-3 py-2 text-left text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <CopyPlus className="w-3.5 h-3.5 shrink-0 text-[var(--text-muted)]" />
+              <span>{isSample ? '複製してマイ回路へ' : '複製'}</span>
+            </button>
+
+            {canDelete && (
+              <>
+                <div
+                  className="my-1 h-px bg-[var(--border-divider)]"
+                  aria-hidden="true"
+                />
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid={`home-delete-${doc.id}`}
+                  onClick={() => {
+                    setOpenMenuId(null);
+                    setPendingDeleteDoc(doc);
+                  }}
+                  className="w-full px-3 py-2 text-left text-xs font-medium text-[var(--danger-text)] hover:bg-[var(--danger-bg)] flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>ゴミ箱へ移動</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const renderNewCircuitCard = () => {
     const isLaunching = launchingTarget === '__new__';
+    if (viewMode === 'list') {
+      return (
+        <a
+          key="__create_new__"
+          href={NEW_CIRCUIT_PATH}
+          data-home-interactive="true"
+          data-testid="home-create-circuit-btn"
+          aria-label="新しい回路を作成"
+          onClick={(e) => {
+            if (!isPlainLeftClick(e)) return;
+            e.preventDefault();
+            triggerLaunch('__new__', onCreateNew, e.currentTarget);
+          }}
+          className={`group surface-card rounded-xl border border-dashed border-[var(--border-strong)] hover:border-[var(--brand-primary)] px-3.5 py-2.5 transition-colors cursor-pointer flex items-center justify-between gap-3 no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] ${
+            isLaunching ? 'animate-card-launch' : ''
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-[var(--brand-primary)] group-hover:bg-[var(--brand-primary-hover)] flex items-center justify-center transition-colors shrink-0">
+              <Plus strokeWidth={2.4} className="w-4 h-4 text-white" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
+                新しい回路を作成
+              </div>
+              <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                空のキャンバスから自由に設計を始める
+              </div>
+            </div>
+          </div>
+          <ArrowUpRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--brand-primary)] transition-colors shrink-0" />
+        </a>
+      );
+    }
+
     return (
       <a
         key="__create_new__"
@@ -336,7 +597,6 @@ export function HomeScreen({
           isLaunching ? 'animate-card-launch' : ''
         }`}
       >
-        {/* Clean minimal flat preview zone */}
         <div
           className="relative h-32 w-full border-b border-[var(--border-divider)] overflow-hidden flex items-center justify-center"
           style={{
@@ -350,7 +610,6 @@ export function HomeScreen({
           </div>
         </div>
 
-        {/* Matching metadata footer */}
         <div className="p-3.5 flex flex-col gap-2">
           <div className="flex items-start justify-between gap-2 min-h-[26px]">
             <h3 className="text-[13px] font-semibold text-[var(--text-primary)] truncate leading-snug pt-0.5">
@@ -374,28 +633,128 @@ export function HomeScreen({
     );
   };
 
-  const renderCircuitCard = (doc: CircuitDocument, isSample: boolean) => {
+  const renderCircuitCard = (doc: CircuitDocument, isSample: boolean, asList = false) => {
     const isMain = doc.id === mainCircuitId;
     const isEditing = editingId === doc.id;
     const isDuplicated = doc.id === recentlyDuplicatedId;
     const isDeleting = deletingIds.has(doc.id);
     const isLaunching = launchingTarget === doc.id;
-    const canDelete = !isSample && circuits.length > 1;
+    const isMenuOpen = openMenuId === doc.id;
     const circuitHref = getCircuitPath(doc.id);
+
+    if (asList) {
+      return (
+        <article
+          key={doc.id}
+          data-home-interactive="true"
+          data-testid={`home-circuit-card-${doc.id}`}
+          className={`group relative surface-card rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-strong)] px-3 py-2.5 transition-colors flex items-center gap-3 ${
+            isMenuOpen ? 'z-20' : 'z-0'
+          } ${isDuplicated ? 'animate-card-duplicate' : ''} ${
+            isDeleting ? 'animate-card-delete' : ''
+          } ${isLaunching ? 'animate-card-launch' : ''}`}
+        >
+          <div className="w-24 h-14 rounded-lg border border-[var(--border-divider)] overflow-hidden shrink-0">
+            <CircuitThumbnail circuit={doc} theme={theme} width={96} height={56} />
+          </div>
+
+          <div className="min-w-0 flex-1">
+            {isEditing ? (
+              <form
+                className="relative z-10 flex items-center gap-1"
+                onClick={(e) => e.stopPropagation()}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  commitRename();
+                }}
+              >
+                <input
+                  type="text"
+                  value={editingName}
+                  autoFocus
+                  maxLength={80}
+                  onChange={(e) => setEditingName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setEditingId(null);
+                  }}
+                  aria-label="回路名を編集"
+                  className="flex-1 min-w-0 h-7 px-2 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand-primary)]"
+                />
+                <button
+                  type="submit"
+                  aria-label="名前を確定"
+                  className="h-7 w-7 rounded-md bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingId(null)}
+                  aria-label="キャンセル"
+                  className="h-7 w-7 rounded-md text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            ) : (
+              <div className="flex items-center gap-2 min-w-0">
+                {isMain && (
+                  <Star
+                    className="w-3 h-3 text-[var(--signal-high-text)] fill-current shrink-0"
+                    aria-label="メイン回路"
+                  />
+                )}
+                <h3 className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
+                  <a
+                    href={circuitHref}
+                    data-testid={`home-circuit-link-${doc.id}`}
+                    title={`${doc.name} (${circuitHref})`}
+                    onClick={(e) => {
+                      if (isDeleting) {
+                        e.preventDefault();
+                        return;
+                      }
+                      if (!isPlainLeftClick(e)) return;
+                      e.preventDefault();
+                      triggerLaunch(
+                        doc.id,
+                        () => onOpenCircuit(doc.id),
+                        e.currentTarget.closest('article'),
+                      );
+                    }}
+                    className="text-inherit no-underline focus-visible:outline-none after:content-[''] after:absolute after:inset-0 after:z-0"
+                  >
+                    {doc.name}
+                  </a>
+                </h3>
+              </div>
+            )}
+
+            <div className="mt-1 text-[11px] font-mono-tabular text-[var(--text-muted)] truncate">
+              {doc.nodes.length}部品 · {doc.wires.length}配線
+              {!isSample &&
+                ` · ${formatDateCompact(openedAtMap[doc.id] ?? doc.updatedAt)}`}
+            </div>
+          </div>
+
+          {!isEditing && renderCardMenu(doc, isSample)}
+        </article>
+      );
+    }
 
     return (
       <article
         key={doc.id}
         data-home-interactive="true"
         data-testid={`home-circuit-card-${doc.id}`}
-        className={`group relative surface-card rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-strong)] overflow-hidden transition-colors flex flex-col ${
-          isDuplicated ? 'animate-card-duplicate' : ''
-        } ${isDeleting ? 'animate-card-delete' : ''} ${
-          isLaunching ? 'animate-card-launch' : ''
-        }`}
+        className={`group relative surface-card rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-colors flex flex-col ${
+          isMenuOpen ? 'z-20' : 'z-0'
+        } ${isDuplicated ? 'animate-card-duplicate' : ''} ${
+          isDeleting ? 'animate-card-delete' : ''
+        } ${isLaunching ? 'animate-card-launch' : ''}`}
       >
         {/* Miniature schematic preview */}
-        <div className="relative h-32 w-full border-b border-[var(--border-divider)] overflow-hidden">
+        <div className="relative h-32 w-full rounded-t-[11px] border-b border-[var(--border-divider)] overflow-hidden">
           <CircuitThumbnail circuit={doc} theme={theme} width={280} height={128} />
           {isMain && (
             <span
@@ -408,8 +767,8 @@ export function HomeScreen({
           )}
         </div>
 
-        {/* Card metadata & quiet secondary actions */}
-        <div className="p-3 flex flex-col gap-2">
+        {/* Card metadata & clean single overflow trigger */}
+        <div className="p-3 flex flex-col gap-1.5">
           <div className="flex items-start justify-between gap-2 min-h-[26px]">
             {isEditing ? (
               <form
@@ -432,7 +791,7 @@ export function HomeScreen({
                     }
                   }}
                   aria-label="回路名を編集"
-                  className="flex-1 min-w-0 h-7 px-2 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-secondary)]"
+                  className="flex-1 min-w-0 h-7 px-2 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand-primary)]"
                 />
                 <button
                   type="submit"
@@ -484,66 +843,19 @@ export function HomeScreen({
                 ` · ${formatDateCompact(openedAtMap[doc.id] ?? doc.updatedAt)}`}
             </span>
 
-            {!isEditing && (
-              <div
-                className="relative z-10 flex items-center gap-0.5 shrink-0"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {!isSample && (
-                  <button
-                    type="button"
-                    onClick={() => onSetMainCircuit(isMain ? null : doc.id)}
-                    aria-label={isMain ? 'メイン設定を解除' : 'メイン回路に設定'}
-                    title={isMain ? 'メイン設定を解除' : 'メイン回路に設定'}
-                    className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
-                      isMain
-                        ? 'text-[var(--signal-high-text)] hover:bg-[var(--surface-hover)]'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
-                    }`}
-                  >
-                    <Star className={`w-3.5 h-3.5 ${isMain ? 'fill-current' : ''}`} />
-                  </button>
-                )}
-                {!isSample && (
-                  <button
-                    type="button"
-                    data-testid={`home-rename-${doc.id}`}
-                    onClick={() => startRename(doc)}
-                    aria-label="名前を変更"
-                    title="名前を変更"
-                    className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  data-testid={`home-duplicate-${doc.id}`}
-                  onClick={() => onDuplicateCircuit(doc.id)}
-                  aria-label="複製"
-                  title="複製"
-                  className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-                >
-                  <CopyPlus className="w-3.5 h-3.5" />
-                </button>
-                {canDelete && (
-                  <button
-                    type="button"
-                    data-testid={`home-delete-${doc.id}`}
-                    onClick={() => setPendingDeleteDoc(doc)}
-                    aria-label="削除"
-                    title="ゴミ箱へ移動"
-                    className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--danger-text)] hover:bg-[var(--danger-bg)] transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            )}
+            {!isEditing && renderCardMenu(doc, isSample)}
           </div>
         </div>
       </article>
     );
+  };
+
+  const jumpToWorkspaceTab = (tab: HomeTab) => {
+    selectTab(tab);
+    workspaceSectionRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    });
   };
 
   return (
@@ -559,154 +871,11 @@ export function HomeScreen({
               : ''
         }`}
       >
-        {/* Clean Home Header */}
-        <header
-          data-home-interactive="true"
-          className="h-12 shrink-0 z-30 bg-[var(--surface-panel)] border-b border-[var(--border-subtle)] px-3 sm:px-5 flex items-center justify-between gap-2"
-        >
-          <a
-            href={HOME_PATH}
-            onClick={(e) => {
-              if (!isPlainLeftClick(e)) return;
-              e.preventDefault();
-            }}
-            className="flex items-center gap-2 no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] rounded-lg"
-          >
-            <img
-              src="/favicon.svg"
-              alt=""
-              className="w-6 h-6 rounded-[7px] shrink-0 block"
-            />
-            <span className="text-[14.5px] font-bold tracking-tight text-[var(--text-primary)]">
-              LogiGrid
-            </span>
-          </a>
-
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            {cloudUser && (
-              <button
-                type="button"
-                onClick={onOpenAccount}
-                data-testid="home-sync-status"
-                aria-label={`クラウド同期状態: ${syncLabel}`}
-                className="hidden sm:flex h-8 w-[74px] rounded-md items-center justify-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${syncDotClass}`}
-                  aria-hidden="true"
-                />
-                <span className="w-[46px] text-left truncate">{syncLabel}</span>
-              </button>
-            )}
-
-            <WarmTooltip
-              content="このサイトについて（教育・利用案内）"
-              side="bottom"
-              size="sm"
-              surfaceColor={tip.surfaceColor}
-              inkColor={tip.inkColor}
-            >
-              <button
-                type="button"
-                data-testid="home-about-button"
-                onClick={() => {
-                  aboutSectionRef.current?.scrollIntoView({
-                    behavior: 'smooth',
-                    block: 'start',
-                  });
-                }}
-                aria-label="このサイトについて"
-                className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
-              >
-                <Info className="w-4 h-4" />
-              </button>
-            </WarmTooltip>
-
-            <WarmTooltip
-              content={theme === 'dark' ? 'ライトモードに切替' : 'ダークモードに切替'}
-              side="bottom"
-              size="sm"
-              surfaceColor={tip.surfaceColor}
-              inkColor={tip.inkColor}
-            >
-              <button
-                type="button"
-                data-testid="home-theme-toggle"
-                onClick={onToggleTheme}
-                aria-label={theme === 'dark' ? 'ライトモードに切り替え' : 'ダークモードに切り替え'}
-                className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
-              >
-                {theme === 'dark' ? (
-                  <Sun className="w-4 h-4" />
-                ) : (
-                  <Moon className="w-4 h-4" />
-                )}
-              </button>
-            </WarmTooltip>
-
-            <WarmTooltip
-              content="表示・キャンバス設定"
-              side="bottom"
-              size="sm"
-              surfaceColor={tip.surfaceColor}
-              inkColor={tip.inkColor}
-            >
-              <button
-                type="button"
-                data-testid="home-settings-button"
-                onClick={onOpenSettings}
-                aria-label="設定"
-                className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
-              >
-                <Settings className="w-4 h-4" />
-              </button>
-            </WarmTooltip>
-
-            {/* Clean Standalone Circular Account Icon */}
-            <WarmTooltip
-              content={
-                cloudUser
-                  ? `${cloudUser.displayName || cloudUser.email} (${syncLabel})`
-                  : 'Googleアカウントでログインして同期'
-              }
-              side="bottom"
-              size="sm"
-              surfaceColor={tip.surfaceColor}
-              inkColor={tip.inkColor}
-            >
-              <button
-                type="button"
-                data-testid="home-account-button"
-                onClick={onOpenAccount}
-                aria-label={cloudUser ? 'アカウントと同期設定' : 'ログイン'}
-                className="w-8 h-8 rounded-full p-0 border-0 bg-transparent overflow-hidden flex items-center justify-center shrink-0 transition-opacity hover:opacity-85 cursor-pointer"
-              >
-                {cloudUser?.photoURL ? (
-                  <img
-                    src={cloudUser.photoURL}
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className="w-8 h-8 rounded-full object-cover block"
-                  />
-                ) : cloudUser ? (
-                  <span className="w-8 h-8 rounded-full bg-[var(--surface-active)] text-[var(--text-primary)] text-xs font-semibold flex items-center justify-center">
-                    {userInitial}
-                  </span>
-                ) : (
-                  <span className="w-8 h-8 rounded-full bg-[var(--surface-elevated)] text-[var(--text-secondary)] flex items-center justify-center">
-                    <User className="w-4 h-4" />
-                  </span>
-                )}
-              </button>
-            </WarmTooltip>
-          </div>
-        </header>
-
-        {/* Refined Architectural Drafting Stage Backdrop */}
+        {/* Architectural Drafting Stage Backdrop */}
         <div
           data-testid="home-grid-backdrop"
           onClick={handleBackdropClick}
-          className="relative flex-1 overflow-y-auto overflow-x-hidden home-stage-bg cursor-default"
+          className="relative flex-1 overflow-y-auto overflow-x-hidden home-stage-bg cursor-default flex flex-col"
         >
           {/* Minimal flat dot grid backdrop */}
           <div
@@ -716,24 +885,118 @@ export function HomeScreen({
             <div className="absolute inset-0 home-stage-grid" />
           </div>
 
-          <div className="relative z-[1] max-w-5xl mx-auto px-4 sm:px-6 pt-6 sm:pt-9 pb-24 space-y-7">
-            {/* Airy Creative Studio TechText Hero */}
-            <section className="flex flex-col items-center text-center pt-1 sm:pt-3 pb-3">
+          {/* Frosted Glass Home Header */}
+          <header
+            data-home-interactive="true"
+            className="sticky top-0 z-30 h-12 shrink-0 surface-header-glass px-3 sm:px-5 flex items-center justify-between gap-2"
+          >
+            <a
+              href={HOME_PATH}
+              onClick={(e) => {
+                if (!isPlainLeftClick(e)) return;
+                e.preventDefault();
+              }}
+              className="flex items-center gap-2 no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] rounded-lg"
+            >
+              <BrandLogo size={24} className="shrink-0" />
+              <span className="font-display text-[15px] font-bold tracking-tight text-[var(--text-primary)]">
+                LogiGrid
+              </span>
+            </a>
+
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              {cloudUser && (
+                <button
+                  type="button"
+                  onClick={onOpenAccount}
+                  data-testid="home-sync-status"
+                  aria-label={`クラウド同期状態: ${syncLabel}`}
+                  className="hidden sm:flex h-8 w-[74px] rounded-md items-center justify-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${syncDotClass}`}
+                    aria-hidden="true"
+                  />
+                  <span className="w-[46px] text-left truncate">{syncLabel}</span>
+                </button>
+              )}
+
+              <WarmTooltip
+                content="設定（テーマ・表示・データ）"
+                side="bottom"
+                size="sm"
+                surfaceColor={tip.surfaceColor}
+                inkColor={tip.inkColor}
+              >
+                <button
+                  type="button"
+                  data-testid="home-settings-button"
+                  onClick={onOpenSettings}
+                  aria-label="設定"
+                  className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
+              </WarmTooltip>
+
+              {/* Clean Standalone Circular Account Icon */}
+              <WarmTooltip
+                content={
+                  cloudUser
+                    ? `${cloudUser.displayName || cloudUser.email} (${syncLabel})`
+                    : 'Googleアカウントでログインして同期'
+                }
+                side="bottom"
+                size="sm"
+                surfaceColor={tip.surfaceColor}
+                inkColor={tip.inkColor}
+              >
+                <button
+                  type="button"
+                  data-testid="home-account-button"
+                  onClick={onOpenAccount}
+                  aria-label={cloudUser ? 'アカウントと同期設定' : 'ログイン'}
+                  className="w-8 h-8 rounded-full p-0 border-0 bg-transparent overflow-hidden flex items-center justify-center shrink-0 transition-opacity hover:opacity-85 cursor-pointer"
+                >
+                  {cloudUser?.photoURL ? (
+                    <img
+                      src={cloudUser.photoURL}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="w-8 h-8 rounded-full object-cover block"
+                    />
+                  ) : cloudUser ? (
+                    <span className="w-8 h-8 rounded-full bg-[var(--surface-active)] text-[var(--text-primary)] text-xs font-semibold flex items-center justify-center">
+                      {userInitial}
+                    </span>
+                  ) : (
+                    <span className="w-8 h-8 rounded-full bg-[var(--surface-elevated)] text-[var(--text-secondary)] flex items-center justify-center">
+                      <User className="w-4 h-4" />
+                    </span>
+                  )}
+                </button>
+              </WarmTooltip>
+            </div>
+          </header>
+
+          <div className="relative z-[1] w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 pb-16 space-y-6 flex-1">
+            {/* Compact Architectural TechText Hero */}
+            <section className="flex flex-col items-center text-center pt-1 pb-2">
               <h1 className="sr-only">LogiGrid — 論理回路シミュレータ</h1>
               <div
                 data-home-interactive="true"
                 data-testid="home-tech-title"
-                className="w-full max-w-[680px] h-[96px] sm:h-[136px] cursor-default"
+                className="w-full max-w-[640px] h-[88px] sm:h-[120px] cursor-default"
               >
                 <TechText
                   text="LogiGrid"
-                  fontFamily="'Plus Jakarta Sans', sans-serif"
+                  fontFamily="'Space Grotesk', 'IBM Plex Sans JP', sans-serif"
                   fontWeight={700}
-                  fontSize={isCompactViewport ? 74 : 114}
+                  fontSize={isCompactViewport ? 68 : 102}
                   letterSpacing={-0.04}
                   align="center"
-                  color={theme === 'dark' ? '#F1F5F9' : '#1E293B'}
-                  accentColor={theme === 'dark' ? '#60A5FA' : '#3B66E0'}
+                  color={theme === 'dark' ? '#F3F5FA' : '#1E293B'}
+                  accentColor={theme === 'dark' ? '#60A5FA' : '#3976D8'}
                   reveal="letter"
                   lineStyle="dashed"
                   dashLength={4}
@@ -763,209 +1026,437 @@ export function HomeScreen({
             {/* Subtle gradient architectural horizon rule */}
             <div className="h-px w-full home-stage-horizon" aria-hidden="true" />
 
-            {/* Clean Search & Import Utility Strip */}
-            <div
-              data-home-interactive="true"
-              className="flex items-center justify-between gap-2 cursor-default"
-            >
-              <div className="relative flex-1 sm:max-w-xs min-w-0">
-                <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="回路・課題名で検索..."
-                  aria-label="回路・課題名で検索"
-                  className="w-full h-9 pl-9 pr-8 rounded-lg bg-[var(--surface-panel)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--brand-primary)] transition-colors"
-                />
-                {searchQuery && (
+            {/* Workspace Tabs + Search + Sort/View Controls */}
+            <div ref={workspaceSectionRef} className="space-y-4">
+              {/* 3-Tab Navigation Strip */}
+              <div
+                data-home-interactive="true"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)]"
+              >
+                <div
+                  role="tablist"
+                  aria-label="ワークスペース表示切替"
+                  className="flex items-center gap-1 -mb-px overflow-x-auto"
+                >
+                  {(
+                    [
+                      {
+                        id: 'my' as const,
+                        label: 'マイ回路',
+                        count: orderedUserCircuits.length,
+                        testId: 'home-tab-my',
+                      },
+                      {
+                        id: 'community' as const,
+                        label: 'みんなの回路',
+                        count: communityCircuits.length,
+                        testId: 'home-tab-community',
+                      },
+                      {
+                        id: 'challenges' as const,
+                        label: 'クイズ・課題',
+                        count: matchingChallengeCount,
+                        testId: 'home-tab-challenges',
+                      },
+                      {
+                        id: 'samples' as const,
+                        label: 'サンプル回路',
+                        count: sampleCircuits.length,
+                        testId: 'home-tab-samples',
+                      },
+                    ] as const
+                  ).map((tab) => {
+                    const isActive = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        data-testid={tab.testId}
+                        onClick={() => selectTab(tab.id)}
+                        className={`relative h-10 px-3 sm:px-3.5 flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                          isActive
+                            ? 'text-[var(--text-primary)]'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <span>{tab.label}</span>
+                        <span
+                          className={`text-[11px] font-mono-tabular ${
+                            normalizedQuery && tab.count > 0 && !isActive
+                              ? 'text-[var(--brand-primary)] font-semibold'
+                              : isActive
+                                ? 'text-[var(--text-secondary)]'
+                                : 'text-[var(--text-muted)]'
+                          }`}
+                        >
+                          {tab.count}
+                        </span>
+                        {isActive && (
+                          <span
+                            className="absolute inset-x-1.5 bottom-0 h-[2px] bg-[var(--brand-primary)] rounded-t-full"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Search + Utility Controls */}
+                <div className="flex items-center gap-2 pb-2.5 sm:pb-1.5 shrink-0">
+                  <div className="relative flex-1 sm:w-52 min-w-0">
+                    <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="回路・課題名で検索..."
+                      aria-label="回路・課題名で検索"
+                      className="w-full h-8 pl-8 pr-7 rounded-lg bg-[var(--surface-panel)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--brand-primary)] transition-colors"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="検索をクリア"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 h-5 w-5 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
                   <button
                     type="button"
-                    onClick={() => setSearchQuery('')}
-                    aria-label="検索をクリア"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="h-8 px-2.5 sm:px-3 rounded-lg bg-[var(--surface-panel)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                    <span className="hidden sm:inline">JSON読込</span>
+                  </button>
+                </div>
+              </div>
+
+              {importError && (
+                <div
+                  data-home-interactive="true"
+                  className="p-3 rounded-lg bg-[var(--danger-bg)] border border-[var(--danger-border)] text-xs text-[var(--danger-text)] flex items-center justify-between gap-2 cursor-default"
+                >
+                  <span>{importError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setImportError(null)}
+                    className="p-1 rounded hover:bg-[var(--surface-hover)] cursor-pointer"
+                    aria-label="閉じる"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
-                )}
-              </div>
+                </div>
+              )}
 
-              <div className="flex items-center gap-2 shrink-0">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".json,application/json"
-                  onChange={handleFileChange}
-                  className="hidden"
+              {/* Tab Panel: Community Shared Circuits */}
+              {activeTab === 'community' && (
+                <HomeCommunitySection
+                  theme={theme}
+                  searchQuery={searchQuery}
+                  cloudUser={cloudUser}
+                  publicCircuits={communityCircuits}
+                  mySharedCircuits={mySharedCircuits}
+                  likedShareIds={likedShareIds}
+                  loading={communityLoading}
+                  error={communityError}
+                  onRefresh={onRefreshCommunity}
+                  onOpenShared={onOpenSharedCircuit}
+                  onToggleLike={onToggleLikeShared}
+                  onManageShare={onManageSharedCircuit}
                 />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="h-9 px-3.5 rounded-lg bg-[var(--surface-panel)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+              )}
+
+              {/* Tab Panel 1: My Circuits */}
+              {activeTab === 'my' && (
+                <section
+                  role="tabpanel"
+                  aria-label="マイ回路"
+                  className="space-y-3 animate-palette-enter"
                 >
-                  <Upload className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                  <span className="hidden sm:inline">JSON読み込み</span>
-                  <span className="sm:hidden">読込</span>
-                </button>
-              </div>
-            </div>
-
-            {importError && (
-              <div
-                data-home-interactive="true"
-                className="p-3 rounded-lg bg-[var(--danger-bg)] border border-[var(--danger-border)] text-xs text-[var(--danger-text)] flex items-center justify-between gap-2 cursor-default"
-              >
-                <span>{importError}</span>
-                <button
-                  type="button"
-                  onClick={() => setImportError(null)}
-                  className="p-1 rounded hover:bg-[var(--surface-hover)] cursor-pointer"
-                  aria-label="閉じる"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
-            {/* Section 1: My Circuits — New Creation card lives seamlessly alongside circuit cards */}
-            <section className="space-y-3">
-              <div
-                data-home-interactive="true"
-                className="inline-flex items-center gap-2 cursor-default"
-              >
-                <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
-                  マイ回路
-                </h2>
-                <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
-                  {orderedUserCircuits.length}
-                </span>
-              </div>
-
-              <div
-                data-testid="home-my-circuits-grid"
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
-              >
-                {renderNewCircuitCard()}
-                {orderedUserCircuits.map((doc) => renderCircuitCard(doc, false))}
-              </div>
-            </section>
-
-            {/* Section 2: Level-Based Quizzes & Challenges (Collapsible) */}
-            <HomeChallengesSection
-              progressMap={challengeProgress}
-              searchQuery={searchQuery}
-              theme={theme}
-              launchingTarget={launchingTarget}
-              onOpenChallenge={(challengeId, originEl) => {
-                triggerLaunch(
-                  challengeId,
-                  () => onOpenChallenge(challengeId),
-                  originEl,
-                );
-              }}
-            />
-
-            {/* Section 3: Sample Circuits (Collapsible) */}
-            {sampleCircuits.length > 0 && (() => {
-              const isSamplesExpanded = normalizedQuery.length > 0 || !isSamplesCollapsed;
-              return (
-                <section className="space-y-3">
-                  <button
-                    type="button"
-                    data-home-interactive="true"
-                    data-testid="home-samples-toggle"
-                    aria-expanded={isSamplesExpanded}
-                    aria-controls="home-samples-grid"
-                    onClick={toggleSamplesCollapsed}
-                    className="group/toggle inline-flex items-center gap-1.5 py-1 pr-2 -ml-1 pl-1 rounded-md hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-                  >
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 text-[var(--text-muted)] group-hover/toggle:text-[var(--text-primary)] transition-transform duration-200 ${
-                        isSamplesExpanded ? 'rotate-0' : '-rotate-90'
-                      }`}
-                    />
-                    <h2 className="text-xs font-semibold text-[var(--text-secondary)] group-hover/toggle:text-[var(--text-primary)] transition-colors">
-                      サンプル回路
-                    </h2>
-                    <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
-                      {sampleCircuits.length}
-                    </span>
-                  </button>
-
                   <div
-                    id="home-samples-grid"
-                    data-testid="home-samples-grid"
-                    className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${
-                      isSamplesExpanded
-                        ? 'grid-rows-[1fr] opacity-100'
-                        : 'grid-rows-[0fr] opacity-0 pointer-events-none'
-                    }`}
+                    data-home-interactive="true"
+                    className="flex items-center justify-between gap-2 flex-wrap"
                   >
-                    <div className="overflow-hidden">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-0.5 pb-1">
-                        {sampleCircuits.map((doc) => renderCircuitCard(doc, true))}
+                    <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                      {normalizedQuery
+                        ? `一致: ${orderedUserCircuits.length} / ${totalUserCount}件`
+                        : `${totalUserCount}件のマイ回路`}
+                    </span>
+
+                    <div className="flex items-center gap-2">
+                      <select
+                        data-testid="home-sort-select"
+                        aria-label="並び替え"
+                        value={sortMode}
+                        onChange={(e) => selectSort(e.target.value as HomeSortMode)}
+                        className="h-7 px-2 rounded-md bg-[var(--surface-panel)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand-primary)] cursor-pointer"
+                      >
+                        <option value="recent">最近使った順</option>
+                        <option value="name">名前順</option>
+                        <option value="size">規模順</option>
+                      </select>
+
+                      <div className="inline-flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-0.5">
+                        <button
+                          type="button"
+                          data-testid="home-view-grid"
+                          onClick={() => selectView('grid')}
+                          aria-label="グリッド表示"
+                          aria-pressed={viewMode === 'grid'}
+                          className={`h-6 w-6 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                            viewMode === 'grid'
+                              ? 'bg-[var(--surface-active)] text-[var(--text-primary)]'
+                              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <LayoutGrid className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="home-view-list"
+                          onClick={() => selectView('list')}
+                          aria-label="リスト表示"
+                          aria-pressed={viewMode === 'list'}
+                          className={`h-6 w-6 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                            viewMode === 'list'
+                              ? 'bg-[var(--surface-active)] text-[var(--text-primary)]'
+                              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <List className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
                   </div>
-                </section>
-              );
-            })()}
 
-            {/* Concise Site Overview */}
-            <footer
-              ref={aboutSectionRef}
-              id="about-logigrid"
-              data-home-interactive="true"
-              data-testid="home-site-about"
-              aria-labelledby="about-logigrid-heading"
-              className="mt-6 pt-8 border-t border-[var(--border-subtle)] cursor-default"
-            >
-              <div className="surface-card rounded-xl border border-[var(--border-subtle)] overflow-hidden">
-                <div className="p-5 sm:p-6 space-y-5">
-                  <div className="space-y-1.5">
+                  {viewMode === 'grid' ? (
+                    <div
+                      data-testid="home-my-circuits-grid"
+                      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+                    >
+                      {renderNewCircuitCard()}
+                      {orderedUserCircuits.map((doc) => renderCircuitCard(doc, false, false))}
+                    </div>
+                  ) : (
+                    <div
+                      data-testid="home-my-circuits-grid"
+                      className="flex flex-col gap-2"
+                    >
+                      {renderNewCircuitCard()}
+                      {orderedUserCircuits.map((doc) => renderCircuitCard(doc, false, true))}
+                    </div>
+                  )}
+
+                  {normalizedQuery && orderedUserCircuits.length === 0 && (
+                    <p className="text-xs text-[var(--text-muted)] py-4 text-center">
+                      「{searchQuery}」に一致するマイ回路はありません。
+                      {matchingChallengeCount > 0 || sampleCircuits.length > 0
+                        ? ' 他のタブに一致する項目があります。'
+                        : ''}
+                    </p>
+                  )}
+                </section>
+              )}
+
+              {/* Tab Panel 2: Quizzes & Challenges */}
+              {activeTab === 'challenges' && (
+                <div
+                  role="tabpanel"
+                  aria-label="クイズ・課題"
+                  className="animate-palette-enter"
+                >
+                  <HomeChallengesSection
+                    progressMap={challengeProgress}
+                    searchQuery={searchQuery}
+                    theme={theme}
+                    launchingTarget={launchingTarget}
+                    embeddedInTab
+                    onOpenChallenge={(challengeId, originEl) => {
+                      triggerLaunch(
+                        challengeId,
+                        () => onOpenChallenge(challengeId),
+                        originEl,
+                      );
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* Tab Panel 3: Sample Circuits */}
+              {activeTab === 'samples' && (
+                <section
+                  role="tabpanel"
+                  aria-label="サンプル回路"
+                  className="space-y-3 animate-palette-enter"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Lock className="w-3 h-3 text-[var(--brand-primary)] shrink-0" />
+                      サンプルは閲覧・スイッチ操作専用です。自由に改造したい場合は開いた画面の「複製して編集」または「…」メニューからマイ回路化できます。
+                    </span>
+                  </div>
+
+                  {sampleCircuits.length > 0 ? (
+                    <div
+                      id="home-samples-grid"
+                      data-testid="home-samples-grid"
+                      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+                    >
+                      {sampleCircuits.map((doc) => renderCircuitCard(doc, true, false))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[var(--text-muted)] py-8 text-center">
+                      「{searchQuery}」に一致するサンプル回路はありません。
+                    </p>
+                  )}
+                </section>
+              )}
+            </div>
+
+          </div>
+
+          {/* Architectural Studio Footer */}
+          <footer
+            ref={aboutSectionRef}
+            id="about-logigrid"
+            data-home-interactive="true"
+            data-testid="home-footer"
+            aria-labelledby="about-logigrid-heading"
+            className="relative z-[1] w-full border-t border-[var(--border-subtle)] bg-[var(--surface-panel)] cursor-default"
+          >
+            <div className="max-w-5xl mx-auto px-4 sm:px-6 py-7">
+              <div
+                data-testid="home-site-about"
+                className="grid grid-cols-1 md:grid-cols-12 gap-7 pb-6 border-b border-[var(--border-divider)]"
+              >
+                {/* Brand & Concise About LogiGrid */}
+                <div className="md:col-span-6 space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <BrandLogo size={20} className="shrink-0" />
                     <h2
                       id="about-logigrid-heading"
-                      className="text-sm font-semibold text-[var(--text-primary)] tracking-tight"
+                      className="font-display text-sm font-bold tracking-tight text-[var(--text-primary)]"
                     >
                       LogiGrid について
                     </h2>
-                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                      LogiGrid は、ブラウザ上で論理回路を組み立てて動作を確認できる学習用シミュレータです。高校「情報I」や大学の授業、独学でのデジタル回路の理解に活用できます。
-                    </p>
                   </div>
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed max-w-md">
+                    ブラウザ上で論理回路を組み立ててリアルタイムに動作確認できる学習・設計シミュレータ。基本ゲートからカスタムICの再利用、7セグ表示器や4bit CPU構成まで対応します。
+                  </p>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    高校「情報I」・大学授業・独学対応 · インストール不要
+                  </p>
+                </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-4 border-t border-[var(--border-divider)]">
-                    <div className="space-y-1.5">
-                      <h3 className="text-xs font-semibold text-[var(--text-primary)]">
-                        基本から発展まで
-                      </h3>
-                      <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
-                        AND・OR・NOT などの基本ゲートから、半加算器・全加算器、7セグメント表示器、Dフリップフロップや同期カウンタまで対応しています。
-                      </p>
-                    </div>
+                {/* Workspace Navigation */}
+                <div className="md:col-span-3 space-y-2">
+                  <h3 className="text-[11px] font-semibold tracking-wide text-[var(--text-muted)]">
+                    ワークスペース
+                  </h3>
+                  <ul className="space-y-1.5 text-xs">
+                    <li>
+                      <a
+                        href={NEW_CIRCUIT_PATH}
+                        onClick={(e) => {
+                          if (!isPlainLeftClick(e)) return;
+                          e.preventDefault();
+                          triggerLaunch('__new__', onCreateNew, e.currentTarget);
+                        }}
+                        className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors no-underline"
+                      >
+                        新しい回路を作成
+                      </a>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => jumpToWorkspaceTab('my')}
+                        className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                      >
+                        マイ回路 ({totalUserCount})
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => jumpToWorkspaceTab('challenges')}
+                        className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                      >
+                        クイズ・課題 ({CHALLENGES.length})
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => jumpToWorkspaceTab('samples')}
+                        className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                      >
+                        サンプル回路
+                      </button>
+                    </li>
+                  </ul>
+                </div>
 
-                    <div className="space-y-1.5">
-                      <h3 className="text-xs font-semibold text-[var(--text-primary)]">
-                        直感的に設計・検証
-                      </h3>
-                      <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
-                        部品をつなぐだけで信号の変化と真理値表をリアルタイムに確認できます。複数ゲートをまとめて独自ICとして再利用することも可能です。
-                      </p>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <h3 className="text-xs font-semibold text-[var(--text-primary)]">
-                        すぐに使える・共有できる
-                      </h3>
-                      <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
-                        インストール不要で PC・タブレット・スマートフォンから利用できます。作成した回路は端末に自動保存され、JSON形式での書き出し・読み込みにも対応しています。
-                      </p>
-                    </div>
-                  </div>
+                {/* Studio Utilities */}
+                <div className="md:col-span-3 space-y-2">
+                  <h3 className="text-[11px] font-semibold tracking-wide text-[var(--text-muted)]">
+                    ツール・設定
+                  </h3>
+                  <ul className="space-y-1.5 text-xs">
+                    <li>
+                      <button
+                        type="button"
+                        onClick={onOpenSettings}
+                        className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                      >
+                        設定を開く
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                      >
+                        JSON読み込み
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        onClick={onOpenAccount}
+                        className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                      >
+                        {cloudUser ? 'アカウント・同期設定' : 'クラウド同期ログイン'}
+                      </button>
+                    </li>
+                  </ul>
                 </div>
               </div>
-            </footer>
-          </div>
+
+              <div className="pt-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+                <span>ローカル自動保存 · JSON書き出し・クラウド同期対応</span>
+                <span className="font-mono-tabular">
+                  © {new Date().getFullYear()} LogiGrid
+                </span>
+              </div>
+            </div>
+          </footer>
         </div>
 
         <ConfirmDeleteModal

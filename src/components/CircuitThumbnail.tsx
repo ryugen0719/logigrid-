@@ -121,9 +121,10 @@ export function CircuitThumbnail({
             />
           );
         }
-        const p = worldToMinimap(node.x, node.y, layout);
-        const nw = Math.max(5.5, def.width * layout.scale);
-        const nh = Math.max(4, def.height * layout.scale);
+        const inset = 4;
+        const p = worldToMinimap(node.x + inset, node.y + inset, layout);
+        const nw = Math.max(4.5, (def.width - inset * 2) * layout.scale);
+        const nh = Math.max(3.5, (def.height - inset * 2) * layout.scale);
         const isHigh = node.type === 'INPUT' && node.value === 1;
         const catColor = palette.categoryColors[getGateVisualCategory(node.type)].minimapNode;
         const fill = isHigh ? mini.nodeHigh : catColor;
@@ -134,7 +135,7 @@ export function CircuitThumbnail({
             y={p.y}
             width={nw}
             height={nh}
-            rx={2}
+            rx={1.8}
             fill={fill}
           />
         );

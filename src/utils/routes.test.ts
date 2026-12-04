@@ -49,6 +49,22 @@ test('home, new, trailing slash, and unknown paths resolve deterministically', (
     circuitId: 'sample_half_adder',
   });
   assert.deepEqual(parseAppRoute('/unknown/nested/path'), { kind: 'home' });
+  assert.deepEqual(parseAppRoute('/share/AbC123xYz99'), {
+    kind: 'share',
+    shareId: 'AbC123xYz99',
+  });
+  assert.deepEqual(parseAppRoute('/s/AbC123xYz99/'), {
+    kind: 'share',
+    shareId: 'AbC123xYz99',
+  });
+  assert.deepEqual(parseAppRoute('/share', '#c=z1.abc123_def'), {
+    kind: 'shareUrl',
+    token: 'z1.abc123_def',
+  });
+  assert.deepEqual(parseAppRoute('/', '#c=p1.xyz'), {
+    kind: 'shareUrl',
+    token: 'p1.xyz',
+  });
 });
 
 test('isPlainLeftClick allows modifier clicks and middle-clicks to open in new tabs natively', () => {

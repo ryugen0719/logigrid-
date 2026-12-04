@@ -1,4 +1,5 @@
 import { getChallengeBySlug } from './challenges';
+import { extractShareTokenFromHash } from './shareCodec';
 import { isSampleCircuitId } from './storage';
 
 export type AppRoute =
@@ -6,7 +7,9 @@ export type AppRoute =
   | { kind: 'new' }
   | { kind: 'sample'; circuitId: string; slug: string }
   | { kind: 'project'; circuitId: string }
-  | { kind: 'challenge'; challengeId: string; slug: string };
+  | { kind: 'challenge'; challengeId: string; slug: string }
+  | { kind: 'share'; shareId: string }
+  | { kind: 'shareUrl'; token: string };
 
 /**
  * Converts a built-in sample circuit ID (e.g. "sample_half_adder") to a clean URL slug ("half-adder").
@@ -46,17 +49,49 @@ export function getChallengePath(slug: string): string {
   return `/challenge/${encodeURIComponent(slug)}`;
 }
 
+/**
+ * Returns the canonical URL pathname for a cloud-shared circuit.
+ */
+export function getSharePath(shareId: string): string {
+  return `/share/${encodeURIComponent(shareId)}`;
+}
+
 export const HOME_PATH = '/';
 export const NEW_CIRCUIT_PATH = '/new';
 
 /**
- * Parses a URL pathname into a typed AppRoute.
+ * Parses a URL pathname (and optional hash) into a typed AppRoute.
  */
-export function parseAppRoute(pathname: string): AppRoute {
+export function parseAppRoute(pathname: string, hash = ''): AppRoute {
   const normalized = pathname.replace(/\/+$/, '') || '/';
 
   if (normalized === '/' || normalized === '/home') {
+    const hashToken = extractShareTokenFromHash(hash);
+    if (hashToken) {
+      return { kind: 'shareUrl', token: hashToken };
+    }
     return { kind: 'home' };
+  }
+
+  if (normalized === '/share' || normalized === '/s') {
+    const hashToken = extractShareTokenFromHash(hash);
+    if (hashToken) {
+      return { kind: 'shareUrl', token: hashToken };
+    }
+    return { kind: 'home' };
+  }
+
+  const shareMatch = normalized.match(/^\/(?:share|s)\/([^/]+)$/);
+  if (shareMatch) {
+    try {
+      const shareId = decodeURIComponent(shareMatch[1]).trim();
+      if (shareId && /^[a-zA-Z0-9_-]{1,128}$/.test(shareId)) {
+        return { kind: 'share', shareId };
+      }
+      return { kind: 'home' };
+    } catch {
+      return { kind: 'home' };
+    }
   }
 
   if (normalized === '/new' || normalized === '/project/new') {

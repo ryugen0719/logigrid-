@@ -110,11 +110,16 @@ interface CircuitCanvasProps {
     newPort: PortRef,
   ) => void;
   onDropGateAt: (type: GateType, worldX: number, worldY: number) => void;
+  onDropCustomBlockAt?: (libraryId: string, worldX: number, worldY: number) => void;
+  onOpenCustomNode?: (nodeId: string) => void;
   onOpenContextMenu: (target: ContextMenuTarget) => void;
   onFitView: () => void;
   onDeleteWire: (wireId: string) => void;
   onPeelWire: (wireId: string) => void;
   onInsertRerouteOnWire?: (wireId: string, worldX: number, worldY: number) => void;
+  readOnly?: boolean;
+  onForkTemplate?: () => void;
+  onResetTemplateRuntime?: () => void;
   onCreateStarterAndCircuit: () => void;
   onOpenHelp: () => void;
 }
@@ -236,11 +241,16 @@ export function CircuitCanvas({
   onConnectPorts,
   onRewirePorts,
   onDropGateAt,
+  onDropCustomBlockAt,
+  onOpenCustomNode,
   onOpenContextMenu,
   onFitView,
   onDeleteWire,
   onPeelWire,
   onInsertRerouteOnWire,
+  readOnly = false,
+  onForkTemplate,
+  onResetTemplateRuntime,
   onCreateStarterAndCircuit,
   onOpenHelp,
 }: CircuitCanvasProps) {
@@ -470,6 +480,10 @@ export function CircuitCanvas({
     (e: React.PointerEvent, group: CircuitGroup) => {
       if (e.button === 2) return;
       e.stopPropagation();
+      if (readOnly) {
+        onSelectGroup(group.id);
+        return;
+      }
 
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       svgRef.current?.setPointerCapture?.(e.pointerId);
@@ -498,12 +512,12 @@ export function CircuitCanvas({
         groupId: group.id,
       });
     },
-    [nodes, screenToWorld, startLongPressTimer],
+    [nodes, onSelectGroup, readOnly, screenToWorld, startLongPressTimer],
   );
 
   const handleGroupResizePointerDown = useCallback(
     (e: React.PointerEvent, group: CircuitGroup) => {
-      if (e.button === 2) return;
+      if (e.button === 2 || readOnly) return;
       e.stopPropagation();
       clearLongPress();
 
@@ -523,12 +537,12 @@ export function CircuitCanvas({
         moved: false,
       };
     },
-    [clearLongPress, screenToWorld],
+    [clearLongPress, readOnly, screenToWorld],
   );
 
   const handlePortPointerDown = useCallback(
     (e: React.PointerEvent, port: PortRef) => {
-      if (e.button === 2) return;
+      if (e.button === 2 || readOnly) return;
       e.stopPropagation();
       clearLongPress();
 
@@ -597,6 +611,7 @@ export function CircuitCanvas({
       onPendingConnectionChange,
       onRewirePorts,
       pendingConnection,
+      readOnly,
       screenToWorld,
       wires,
     ],
@@ -610,7 +625,7 @@ export function CircuitCanvas({
       detachedFromPort: PortRef,
       handleWorldPos: { x: number; y: number },
     ) => {
-      if (e.button === 2) return;
+      if (e.button === 2 || readOnly) return;
       e.stopPropagation();
       clearLongPress();
 
@@ -630,7 +645,7 @@ export function CircuitCanvas({
       };
       setWirePreviewEnd(handleWorldPos);
     },
-    [clearLongPress],
+    [clearLongPress, readOnly],
   );
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -692,6 +707,7 @@ export function CircuitCanvas({
     }
 
     if (drag.kind === 'node') {
+      if (readOnly) return;
       const distScreen = Math.hypot(
         e.clientX - drag.startScreenX,
         e.clientY - drag.startScreenY,
@@ -1038,19 +1054,30 @@ export function CircuitCanvas({
   };
 
   const handleDragOver = (e: React.DragEvent<SVGSVGElement>) => {
-    if (draggingPaletteGate || e.dataTransfer.types.includes('application/logigrid-gate')) {
+    if (readOnly) return;
+    if (
+      draggingPaletteGate ||
+      e.dataTransfer.types.includes('application/logigrid-gate') ||
+      e.dataTransfer.types.includes('application/logigrid-custom-id')
+    ) {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
     }
   };
 
   const handleDrop = (e: React.DragEvent<SVGSVGElement>) => {
+    if (readOnly) return;
     e.preventDefault();
+    const { x: worldX, y: worldY } = screenToWorld(e.clientX, e.clientY);
+    const customId = e.dataTransfer.getData('application/logigrid-custom-id');
+    if (customId && onDropCustomBlockAt) {
+      onDropCustomBlockAt(customId, worldX, worldY);
+      return;
+    }
     const rawType =
       (e.dataTransfer.getData('application/logigrid-gate') as GateType) ||
       draggingPaletteGate;
     if (!rawType || !GATE_DEFINITIONS[rawType]) return;
-    const { x: worldX, y: worldY } = screenToWorld(e.clientX, e.clientY);
     onDropGateAt(rawType, worldX, worldY);
   };
 
@@ -1093,8 +1120,14 @@ export function CircuitCanvas({
     (n) =>
       n.type === 'CLOCK' ||
       n.type === 'DFF' ||
+      n.type === 'REG4' ||
       (n.type === 'CUSTOM' &&
-        n.custom?.nodes.some((inner) => inner.type === 'CLOCK' || inner.type === 'DFF')),
+        n.custom?.nodes.some(
+          (inner) =>
+            inner.type === 'CLOCK' ||
+            inner.type === 'DFF' ||
+            inner.type === 'REG4',
+        )),
   );
 
   const isPeelingToDelete =
@@ -1172,14 +1205,18 @@ export function CircuitCanvas({
                   rx={16}
                   fill={tokens.fill}
                   stroke={strokeColor}
-                  strokeWidth={isSelected ? 2 : 1.5}
+                  strokeWidth={
+                    isSelected
+                      ? Math.max(2, 2.8 / Math.max(0.08, viewport.zoom))
+                      : 1.5
+                  }
                   strokeDasharray={isSelected ? undefined : '7 5'}
                   pointerEvents="none"
                 />
 
                 {/* Interactive header strip (tap to edit memo, drag to move frame + enclosed blocks) */}
                 <g
-                  className="cursor-grab active:cursor-grabbing"
+                  className={readOnly ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'}
                   data-testid={`group-header-${group.id}`}
                   onPointerDown={(e) => handleGroupHeaderPointerDown(e, group)}
                   onContextMenu={(e) => {
@@ -1237,19 +1274,21 @@ export function CircuitCanvas({
                 )}
 
                 {/* Bottom-right resize handle */}
-                <g
-                  transform={`translate(${group.width}, ${group.height})`}
-                  className="cursor-nwse-resize"
-                  onPointerDown={(e) => handleGroupResizePointerDown(e, group)}
-                >
-                  <circle cx={-6} cy={-6} r={14} fill="transparent" />
-                  <path
-                    d="M -11 -4 L -4 -11 M -7 -3 L -3 -7"
-                    stroke={strokeColor}
-                    strokeWidth={1.75}
-                    strokeLinecap="round"
-                  />
-                </g>
+                {!readOnly && (
+                  <g
+                    transform={`translate(${group.width}, ${group.height})`}
+                    className="cursor-nwse-resize"
+                    onPointerDown={(e) => handleGroupResizePointerDown(e, group)}
+                  >
+                    <circle cx={-6} cy={-6} r={14} fill="transparent" />
+                    <path
+                      d="M -11 -4 L -4 -11 M -7 -3 L -3 -7"
+                      stroke={strokeColor}
+                      strokeWidth={1.75}
+                      strokeLinecap="round"
+                    />
+                  </g>
+                )}
               </g>
             );
           })}
@@ -1304,7 +1343,7 @@ export function CircuitCanvas({
                 }}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
-                  if (!onInsertRerouteOnWire) return;
+                  if (readOnly || !onInsertRerouteOnWire) return;
                   const { x: worldX, y: worldY } = screenToWorld(e.clientX, e.clientY);
                   onInsertRerouteOnWire(wire.id, worldX, worldY);
                 }}
@@ -1322,15 +1361,15 @@ export function CircuitCanvas({
                   });
                 }}
               >
-                {/* Selection underlay */}
+                {/* Selection underlay (zoom-compensated so selected wires stay visible at 15% zoom) */}
                 {isSelected && !isBeingRewired && (
                   <path
                     d={path}
                     fill="none"
                     stroke={palette.wireSelected}
-                    strokeWidth={7}
+                    strokeWidth={Math.max(7, 9.5 / Math.max(0.08, viewport.zoom))}
                     strokeLinecap="round"
-                    opacity={0.32}
+                    opacity={0.38}
                     pointerEvents="none"
                   />
                 )}
@@ -1346,7 +1385,13 @@ export function CircuitCanvas({
                         ? palette.signalHigh
                         : palette.wireLow
                   }
-                  strokeWidth={val === 1 ? 3 : 2.25}
+                  strokeWidth={
+                    isSelected
+                      ? Math.max(3, 3.2 / Math.max(0.08, viewport.zoom))
+                      : val === 1
+                        ? 3
+                        : 2.25
+                  }
                   strokeLinecap="round"
                   pointerEvents="none"
                 />
@@ -1375,7 +1420,7 @@ export function CircuitCanvas({
                 />
 
                 {/* Rewire & Delete handles when this single wire is selected */}
-                {isSelected && selectedWireIds.size === 1 && !isBeingRewired && (
+                {!readOnly && isSelected && selectedWireIds.size === 1 && !isBeingRewired && (
                   <g>
                     {/* Start-end reconnect handle */}
                     <g
@@ -1588,6 +1633,12 @@ export function CircuitCanvas({
               showPortLabels={showPortLabels}
               theme={theme}
               onNodePointerDown={handleNodePointerDown}
+              onNodeDoubleClick={(e, targetNode) => {
+                if (!readOnly && targetNode.type === 'CUSTOM' && onOpenCustomNode) {
+                  e.stopPropagation();
+                  onOpenCustomNode(targetNode.id);
+                }
+              }}
               onNodeContextMenu={(e, targetNode) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -1605,6 +1656,65 @@ export function CircuitCanvas({
               onPortPointerDown={handlePortPointerDown}
             />
           ))}
+
+          {/* Zoom-compensated selection bounding box with corner markers (unmistakable at 15% zoom & multi-select) */}
+          {selectedNodeIds.size > 0 && (viewport.zoom < 0.72 || selectedNodeIds.size > 1) && (() => {
+            const safeZoom = Math.max(0.08, viewport.zoom);
+            let minX = Infinity;
+            let minY = Infinity;
+            let maxX = -Infinity;
+            let maxY = -Infinity;
+            for (const n of nodes) {
+              if (!selectedNodeIds.has(n.id)) continue;
+              const d = getNodeDefinition(n);
+              if (n.x < minX) minX = n.x;
+              if (n.y < minY) minY = n.y;
+              if (n.x + d.width > maxX) maxX = n.x + d.width;
+              if (n.y + d.height > maxY) maxY = n.y + d.height;
+            }
+            if (!Number.isFinite(minX)) return null;
+            const pad = Math.max(10, 12 / safeZoom);
+            const bx = minX - pad;
+            const by = minY - pad;
+            const bw = maxX - minX + pad * 2;
+            const bh = maxY - minY + pad * 2;
+            const strokeW = 1.75 / safeZoom;
+            const handleSize = 7 / safeZoom;
+            const corners = [
+              { cx: bx, cy: by },
+              { cx: bx + bw, cy: by },
+              { cx: bx, cy: by + bh },
+              { cx: bx + bw, cy: by + bh },
+            ];
+            return (
+              <g pointerEvents="none" data-testid="selection-bounds-overlay">
+                <rect
+                  x={bx}
+                  y={by}
+                  width={bw}
+                  height={bh}
+                  rx={6 / safeZoom}
+                  fill={palette.selectionRingFill}
+                  fillOpacity={viewport.zoom < 0.45 ? 0.55 : 0.22}
+                  stroke={palette.selectionRingStroke}
+                  strokeWidth={strokeW}
+                />
+                {corners.map((pt, idx) => (
+                  <rect
+                    key={idx}
+                    x={pt.cx - handleSize / 2}
+                    y={pt.cy - handleSize / 2}
+                    width={handleSize}
+                    height={handleSize}
+                    rx={1.5 / safeZoom}
+                    fill={palette.cardFill}
+                    stroke={palette.selectionRingStroke}
+                    strokeWidth={1.6 / safeZoom}
+                  />
+                ))}
+              </g>
+            );
+          })()}
 
           {/* Marquee selection rectangle */}
           {marqueeRect && (
@@ -1661,7 +1771,7 @@ export function CircuitCanvas({
 
       {/* Tap-to-Wire / Tap-to-Rewire Guidance */}
       {pendingConnection && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 surface-floating border border-[var(--border-strong)] rounded-lg px-3.5 py-2 max-w-[calc(100vw-24px)]">
+        <div className="absolute top-[60px] left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 surface-floating border border-[var(--border-strong)] rounded-lg px-3.5 py-2 max-w-[calc(100vw-24px)]">
           <span className="text-xs font-medium text-[var(--text-primary)] truncate">
             {pendingConnection.replacingWireId
               ? 'つなぎ変え先の部品または端子（○）をタップ'
@@ -1684,8 +1794,8 @@ export function CircuitCanvas({
       )}
 
       {/* Cycle / Oscillation subtle notice */}
-      {simulation.hasCycle && !pendingConnection && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 surface-floating border border-[var(--signal-high-border)] rounded-lg px-3.5 py-2 text-xs text-[var(--signal-high-text)] whitespace-nowrap">
+      {simulation.hasCycle && !pendingConnection && !readOnly && (
+        <div className="absolute top-[60px] left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 surface-floating border border-[var(--signal-high-border)] rounded-lg px-3.5 py-2 text-xs text-[var(--signal-high-text)] whitespace-nowrap">
           <span>循環・発振回路を検出（安定上限で停止中）</span>
         </div>
       )}
@@ -1696,7 +1806,7 @@ export function CircuitCanvas({
         <WarmTooltipGroup delay={240} warmWindow={400} travel={200} lean={3}>
           <div
             data-testid="clock-controller"
-            className="absolute top-3 left-3 z-20 flex items-center gap-1 surface-floating border border-[var(--border-strong)] rounded-lg px-1.5 py-1"
+            className="absolute top-[60px] left-3 z-20 flex items-center gap-1 surface-floating border border-[var(--border-strong)] rounded-lg px-1.5 py-1"
           >
             <WarmTooltip
               content={clockRunning ? 'クロックを一時停止' : 'クロックを自動再生'}

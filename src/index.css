@@ -3,138 +3,152 @@
 
 :root,
 :root[data-theme="light"] {
-  --font-sans: 'Plus Jakarta Sans', 'M PLUS 2', system-ui, -apple-system, sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-display: 'Space Grotesk', 'IBM Plex Sans JP', system-ui, -apple-system, sans-serif;
+  --font-sans: 'IBM Plex Sans JP', system-ui, -apple-system, 'Hiragino Sans', sans-serif;
+  --font-mono: 'IBM Plex Mono', 'IBM Plex Sans JP', ui-monospace, SFMono-Regular, monospace;
 
-  /* Pure Minimal Flat Studio — Daylight Canvas */
-  --surface-canvas: #F6F8FB;
+  /* LogiGrid Light Studio Palette */
+  --surface-app: #F3F5FA;
+  --surface-canvas: #F8F9FC;
   --surface-panel: #FFFFFF;
-  --surface-elevated: #F8FAFC;
-  --surface-hover: #EEF2F7;
-  --surface-active: #E4EAF3;
-  --surface-recessed: #F1F4F9;
-  --surface-subtle: #F8FAFC;
+  --surface-elevated: #F3F5FA;
+  --surface-hover: #EBF0F7;
+  --surface-active: #E1E8F3;
+  --surface-recessed: #F3F5FA;
+  --surface-subtle: #F8F9FC;
 
-  --border-subtle: #DCE5F2;
-  --border-strong: #C5D3E6;
-  --border-divider: #E7EEF7;
+  --border-subtle: #DCE2EC;
+  --border-strong: #C6D0E0;
+  --border-divider: #E6ECF4;
 
-  --text-primary: #1E293B;
-  --text-secondary: #475569;
-  --text-muted: #64748B;
+  --text-primary: #253047;
+  --text-secondary: #748096;
+  --text-muted: #8B96AB;
 
-  /* Cobalt Studio Brand & Primary Actions (WCAG AA >= 5.0:1 with white text) */
-  --brand-primary: #3B66E0;
-  --brand-primary-hover: #2F57CC;
-  --brand-primary-soft: rgba(59, 102, 224, 0.10);
-  --brand-primary-border: rgba(59, 102, 224, 0.28);
-  --brand-primary-text: #2B54C7;
+  /* Brand & Primary Actions */
+  --brand-primary: #3976D8;
+  --brand-primary-hover: #2C64C2;
+  --brand-primary-soft: rgba(57, 118, 216, 0.10);
+  --brand-primary-border: rgba(57, 118, 216, 0.30);
+  --brand-primary-text: #2455A6;
 
-  --btn-primary-bg: #3B66E0;
-  --btn-primary-hover: #2F57CC;
+  --btn-primary-bg: #3976D8;
+  --btn-primary-hover: #2C64C2;
   --btn-primary-text: #FFFFFF;
 
-  /* Dedicated Live Electrical Signal HIGH (1) — decoupled from category hues */
-  --signal-high: #F59E0B;
-  --signal-high-text: #B45309;
-  --signal-high-bg: rgba(245, 158, 11, 0.12);
-  --signal-high-border: rgba(217, 119, 6, 0.34);
+  /* Dedicated Live Signal HIGH (1) — Orange, distinct from category colors */
+  --signal-high: #F97316;
+  --signal-high-text: #C2410C;
+  --signal-high-bg: rgba(249, 115, 22, 0.12);
+  --signal-high-border: rgba(234, 88, 12, 0.36);
 
   --danger-text: #DC2626;
   --danger-text-hover: #B91C1C;
   --danger-bg: rgba(220, 38, 38, 0.08);
   --danger-border: rgba(220, 38, 38, 0.28);
 
-  --success-text: #047857;
-  --success-bg: rgba(16, 185, 129, 0.10);
-  --success-border: rgba(16, 185, 129, 0.32);
+  --success-text: #1D7A4D;
+  --success-bg: rgba(53, 184, 120, 0.12);
+  --success-border: rgba(53, 184, 120, 0.36);
 
-  /* Scratch-inspired Semantic Category Accents */
-  --cat-input: #0EA5E9;
-  --cat-output: #10B981;
-  --cat-logic: #3B66E0;
-  --cat-advanced: #7C3AED;
-  --cat-custom: #E11D74;
+  /* Role-Based Semantic Category Accents */
+  --cat-input: #F2C94C;
+  --cat-output: #35B878;
+  --cat-logic: #F06445;
+  --cat-processing: #3976D8;
+  --cat-memory: #9871E8;
+  --cat-control: #536DDB;
+  --cat-custom: #E45D91;
   --cat-wiring: #64748B;
 
-  --grid-dot: rgba(30, 41, 59, 0.14);
-  --grid-major: rgba(30, 41, 59, 0.035);
+  --grid-dot: rgba(37, 48, 71, 0.14);
+  --grid-major: rgba(37, 48, 71, 0.04);
   --home-stage-glow: none;
   --home-stage-vignette: none;
-  --home-grid-line: rgba(30, 41, 59, 0.035);
-  --home-grid-dot: rgba(30, 41, 59, 0.12);
+  --home-grid-line: rgba(37, 48, 71, 0.038);
+  --home-grid-dot: rgba(37, 48, 71, 0.12);
   --home-rail: transparent;
-  --scrim: rgba(15, 23, 42, 0.42);
+  --scrim: rgba(23, 29, 43, 0.44);
   --shadow-floating: none;
   --shadow-card: none;
   --shadow-block: none;
+  --header-glass-bg: rgba(255, 255, 255, 0.72);
+  --header-glass-border: rgba(203, 213, 225, 0.72);
+  --header-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 1px 12px rgba(15, 23, 42, 0.04);
 
   color-scheme: light;
 }
 
 :root[data-theme="dark"] {
-  --font-sans: 'Plus Jakarta Sans', 'M PLUS 2', system-ui, -apple-system, sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-display: 'Space Grotesk', 'IBM Plex Sans JP', system-ui, -apple-system, sans-serif;
+  --font-sans: 'IBM Plex Sans JP', system-ui, -apple-system, 'Hiragino Sans', sans-serif;
+  --font-mono: 'IBM Plex Mono', 'IBM Plex Sans JP', ui-monospace, SFMono-Regular, monospace;
 
-  /* Universal Block Studio — Deep Night Slate */
-  --surface-canvas: #111622;
-  --surface-panel: #181F2E;
-  --surface-elevated: #20293C;
-  --surface-hover: #28334A;
-  --surface-active: #2E3B56;
-  --surface-recessed: #131926;
-  --surface-subtle: #161C2A;
+  /* LogiGrid Dark Studio Palette */
+  --surface-app: #171D2B;
+  --surface-canvas: #202A3B;
+  --surface-panel: #283448;
+  --surface-elevated: #303E55;
+  --surface-hover: #384862;
+  --surface-active: #415370;
+  --surface-recessed: #171D2B;
+  --surface-subtle: #1C2434;
 
-  --border-subtle: #283349;
-  --border-strong: #374562;
-  --border-divider: #222C40;
+  --border-subtle: #39465A;
+  --border-strong: #4A5A73;
+  --border-divider: #313E52;
 
-  --text-primary: #F1F5F9;
-  --text-secondary: #A6B4C9;
-  --text-muted: #7C8CA4;
+  --text-primary: #F3F5FA;
+  --text-secondary: #A6B2C5;
+  --text-muted: #8391A7;
 
-  --brand-primary: #5280F5;
-  --brand-primary-hover: #648FF8;
-  --brand-primary-soft: rgba(82, 128, 245, 0.16);
-  --brand-primary-border: rgba(96, 165, 250, 0.34);
-  --brand-primary-text: #8CB4FF;
+  --brand-primary: #5790EA;
+  --brand-primary-hover: #6DA0F0;
+  --brand-primary-soft: rgba(87, 144, 234, 0.18);
+  --brand-primary-border: rgba(96, 165, 250, 0.38);
+  --brand-primary-text: #93BFFF;
 
-  --btn-primary-bg: #3B66E0;
-  --btn-primary-hover: #4C76EC;
+  --btn-primary-bg: #3976D8;
+  --btn-primary-hover: #4B86E4;
   --btn-primary-text: #FFFFFF;
 
-  --signal-high: #F59E0B;
-  --signal-high-text: #FBBF24;
-  --signal-high-bg: rgba(245, 158, 11, 0.15);
-  --signal-high-border: rgba(245, 158, 11, 0.38);
+  --signal-high: #FB923C;
+  --signal-high-text: #FDBA74;
+  --signal-high-bg: rgba(251, 146, 60, 0.16);
+  --signal-high-border: rgba(251, 146, 60, 0.40);
 
   --danger-text: #F87171;
   --danger-text-hover: #FCA5A5;
-  --danger-bg: rgba(239, 68, 68, 0.14);
-  --danger-border: rgba(239, 68, 68, 0.36);
+  --danger-bg: rgba(239, 68, 68, 0.15);
+  --danger-border: rgba(239, 68, 68, 0.38);
 
-  --success-text: #34D399;
-  --success-bg: rgba(16, 185, 129, 0.14);
-  --success-border: rgba(16, 185, 129, 0.34);
+  --success-text: #6EE0A8;
+  --success-bg: rgba(53, 184, 120, 0.16);
+  --success-border: rgba(53, 184, 120, 0.38);
 
-  --cat-input: #38BDF8;
-  --cat-output: #34D399;
-  --cat-logic: #60A5FA;
-  --cat-advanced: #A78BFA;
-  --cat-custom: #F472B6;
+  --cat-input: #F2C94C;
+  --cat-output: #35B878;
+  --cat-logic: #F06445;
+  --cat-processing: #3976D8;
+  --cat-memory: #9871E8;
+  --cat-control: #536DDB;
+  --cat-custom: #E45D91;
   --cat-wiring: #94A3B8;
 
-  --grid-dot: rgba(226, 232, 240, 0.13);
-  --grid-major: rgba(148, 163, 184, 0.04);
+  --grid-dot: rgba(243, 245, 250, 0.15);
+  --grid-major: rgba(243, 245, 250, 0.045);
   --home-stage-glow: none;
   --home-stage-vignette: none;
-  --home-grid-line: rgba(148, 163, 184, 0.04);
-  --home-grid-dot: rgba(226, 232, 240, 0.12);
+  --home-grid-line: rgba(243, 245, 250, 0.045);
+  --home-grid-dot: rgba(243, 245, 250, 0.13);
   --home-rail: transparent;
-  --scrim: rgba(4, 8, 18, 0.68);
+  --scrim: rgba(10, 14, 24, 0.68);
   --shadow-floating: none;
   --shadow-card: none;
   --shadow-block: none;
+  --header-glass-bg: rgba(30, 41, 59, 0.66);
+  --header-glass-border: rgba(148, 163, 184, 0.16);
+  --header-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 14px rgba(0, 0, 0, 0.24);
 
   color-scheme: dark;
 }
@@ -155,9 +169,25 @@ body,
   background-color: var(--surface-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   overscroll-behavior: none;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.surface-header-glass {
+  background-color: var(--header-glass-bg);
+  border-bottom: 1px solid var(--header-glass-border);
+  box-shadow: var(--header-glass-highlight);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
 }
 
 input,
@@ -471,6 +501,103 @@ textarea {
   box-shadow: 0 0 0 1.5px var(--signal-high-border);
 }
 
+/* Palette category transition (compositor-only transform + opacity) */
+@keyframes palette-tab-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-palette-enter {
+  animation: palette-tab-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Quiz grading scan, star pop, celebration burst & gentle fail shake */
+@keyframes grade-scan-pulse {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.992);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.006);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes grade-star-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.45) rotate(-18deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.22) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes grade-celebrate-burst {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  30% {
+    opacity: 0.9;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.38);
+  }
+}
+
+@keyframes grade-fail-shake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-4px);
+  }
+  45% {
+    transform: translateX(4px);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+  88% {
+    transform: translateX(2px);
+  }
+}
+
+.animate-grade-scan {
+  animation: grade-scan-pulse 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-star-pop {
+  animation: grade-star-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) var(--star-delay, 0ms) both;
+}
+
+.animate-celebrate-burst {
+  animation: grade-celebrate-burst 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  pointer-events: none;
+}
+
+.animate-grade-shake {
+  animation: grade-fail-shake 280ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-modal-backdrop,
   .animate-modal-panel,
@@ -483,7 +610,12 @@ textarea {
   .animate-editor-canvas,
   .animate-editor-palette,
   .animate-circuit-switch,
-  .animate-card-launch {
+  .animate-card-launch,
+  .animate-palette-enter,
+  .animate-grade-scan,
+  .animate-star-pop,
+  .animate-celebrate-burst,
+  .animate-grade-shake {
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;
   }

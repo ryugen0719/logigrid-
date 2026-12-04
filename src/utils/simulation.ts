@@ -5,7 +5,14 @@ import type {
   SequentialStateMap,
   SimulationResult,
 } from '../types/circuit';
-import { evaluateFullAdder, evaluateGate, getNodeDefinition } from './gates';
+import {
+  evaluateAlu4,
+  evaluateDec24,
+  evaluateFullAdder,
+  evaluateGate,
+  getNodeDefinition,
+  sanitizeRomData,
+} from './gates';
 
 const MAX_CYCLE_ITERATIONS = 32;
 const MAX_CUSTOM_DEPTH = 8;
@@ -160,7 +167,7 @@ export function simulateCircuit(
   const uniqueDependencyPairs = new Set<string>();
   for (const [toNodeId, portMap] of incomingWireByPort.entries()) {
     const toNode = nodeMap.get(toNodeId);
-    if (!toNode || toNode.type === 'DFF') continue;
+    if (!toNode || toNode.type === 'DFF' || toNode.type === 'REG4') continue;
     for (const wire of portMap.values()) {
       const edgeKey = `${wire.fromNodeId}->${toNodeId}`;
       if (!uniqueDependencyPairs.has(edgeKey)) {
@@ -181,6 +188,17 @@ export function simulateCircuit(
     const key = scopedKey(dff.id);
     if (!workingSeqStates[key]) {
       workingSeqStates[key] = { q: 0, prevClk: 0 };
+    }
+  }
+
+  const reg4Nodes = nodes.filter((n) => n.type === 'REG4');
+  for (const reg of reg4Nodes) {
+    const baseKey = scopedKey(reg.id);
+    for (let bit = 0; bit < 4; bit += 1) {
+      const bitKey = `${baseKey}#${bit}`;
+      if (!workingSeqStates[bitKey]) {
+        workingSeqStates[bitKey] = { q: 0, prevClk: 0 };
+      }
     }
   }
 
@@ -210,6 +228,14 @@ export function simulateCircuit(
         const nq: 0 | 1 = q === 1 ? 0 : 1;
         nodeValues[node.id] = q;
         nodeOutputs[node.id] = { out0: q, out1: nq };
+      } else if (node.type === 'REG4') {
+        const baseKey = scopedKey(node.id);
+        const q0: 0 | 1 = workingSeqStates[`${baseKey}#0`]?.q ?? 0;
+        const q1: 0 | 1 = workingSeqStates[`${baseKey}#1`]?.q ?? 0;
+        const q2: 0 | 1 = workingSeqStates[`${baseKey}#2`]?.q ?? 0;
+        const q3: 0 | 1 = workingSeqStates[`${baseKey}#3`]?.q ?? 0;
+        nodeValues[node.id] = (q0 | q1 | q2 | q3) ? 1 : 0;
+        nodeOutputs[node.id] = { q3, q2, q1, q0 };
       } else {
         const v = nodeValues[node.id] ?? previousNodeValues[node.id] ?? 0;
         nodeValues[node.id] = v;
@@ -242,6 +268,18 @@ export function simulateCircuit(
         nodeValues[node.id] = mem.q;
         nodeOutputs[node.id] = { out0: mem.q, out1: nq };
         return mem.q;
+      }
+
+      if (node.type === 'REG4') {
+        const baseKey = scopedKey(node.id);
+        const q0: 0 | 1 = workingSeqStates[`${baseKey}#0`]?.q ?? 0;
+        const q1: 0 | 1 = workingSeqStates[`${baseKey}#1`]?.q ?? 0;
+        const q2: 0 | 1 = workingSeqStates[`${baseKey}#2`]?.q ?? 0;
+        const q3: 0 | 1 = workingSeqStates[`${baseKey}#3`]?.q ?? 0;
+        const primary: 0 | 1 = (q0 | q1 | q2 | q3) ? 1 : 0;
+        nodeValues[node.id] = primary;
+        nodeOutputs[node.id] = { q3, q2, q1, q0 };
+        return primary;
       }
 
       if (node.type === 'CLOCK') {
@@ -280,6 +318,86 @@ export function simulateCircuit(
         nodeValues[node.id] = sum;
         nodeOutputs[node.id] = { out0: sum, out1: cout };
         return sum;
+      }
+
+      if (node.type === 'ROM16') {
+        const rom = sanitizeRomData(node.romData);
+        const addr =
+          ((incomingRecord['a3'] ?? 0) << 3) |
+          ((incomingRecord['a2'] ?? 0) << 2) |
+          ((incomingRecord['a1'] ?? 0) << 1) |
+          (incomingRecord['a0'] ?? 0);
+        const byte = rom[addr & 0x0f] ?? 0;
+        const d7: 0 | 1 = (byte >> 7) & 1 ? 1 : 0;
+        const d6: 0 | 1 = (byte >> 6) & 1 ? 1 : 0;
+        const d5: 0 | 1 = (byte >> 5) & 1 ? 1 : 0;
+        const d4: 0 | 1 = (byte >> 4) & 1 ? 1 : 0;
+        const d3: 0 | 1 = (byte >> 3) & 1 ? 1 : 0;
+        const d2: 0 | 1 = (byte >> 2) & 1 ? 1 : 0;
+        const d1: 0 | 1 = (byte >> 1) & 1 ? 1 : 0;
+        const d0: 0 | 1 = byte & 1 ? 1 : 0;
+        const primary: 0 | 1 = byte !== 0 ? 1 : 0;
+        nodeValues[node.id] = primary;
+        nodeOutputs[node.id] = { d7, d6, d5, d4, d3, d2, d1, d0 };
+        return primary;
+      }
+
+      if (node.type === 'ALU4') {
+        const res = evaluateAlu4(
+          incomingRecord['a3'] ?? 0,
+          incomingRecord['a2'] ?? 0,
+          incomingRecord['a1'] ?? 0,
+          incomingRecord['a0'] ?? 0,
+          incomingRecord['b3'] ?? 0,
+          incomingRecord['b2'] ?? 0,
+          incomingRecord['b1'] ?? 0,
+          incomingRecord['b0'] ?? 0,
+          incomingRecord['op1'] ?? 0,
+          incomingRecord['op0'] ?? 0,
+        );
+        const primary: 0 | 1 = res.value !== 0 ? 1 : 0;
+        nodeValues[node.id] = primary;
+        nodeOutputs[node.id] = {
+          y3: res.y3,
+          y2: res.y2,
+          y1: res.y1,
+          y0: res.y0,
+          cout: res.cout,
+          zero: res.zero,
+        };
+        return primary;
+      }
+
+      if (node.type === 'DEC24') {
+        const res = evaluateDec24(
+          incomingRecord['in1'] ?? 0,
+          incomingRecord['in0'] ?? 0,
+        );
+        nodeValues[node.id] = 1;
+        nodeOutputs[node.id] = {
+          out0: res.out0,
+          out1: res.out1,
+          out2: res.out2,
+          out3: res.out3,
+        };
+        return 1;
+      }
+
+      if (node.type === 'LEDMATRIX') {
+        const anyRow =
+          (incomingRecord['r0'] ?? 0) |
+          (incomingRecord['r1'] ?? 0) |
+          (incomingRecord['r2'] ?? 0) |
+          (incomingRecord['r3'] ?? 0);
+        const anyCol =
+          (incomingRecord['c0'] ?? 0) |
+          (incomingRecord['c1'] ?? 0) |
+          (incomingRecord['c2'] ?? 0) |
+          (incomingRecord['c3'] ?? 0);
+        const primary: 0 | 1 = anyRow && anyCol ? 1 : 0;
+        nodeValues[node.id] = primary;
+        nodeOutputs[node.id] = {};
+        return primary;
       }
 
       const inPorts = def.ports.filter((p) => p.direction === 'in');
@@ -371,10 +489,10 @@ export function simulateCircuit(
   // Phase A: Initial combinational propagation with current DFF state
   runCombinationalPass();
 
-  // Phase B & C: Latch rising edges & async resets on DFFs (supports synchronous & ripple chains)
-  if (dffNodes.length > 0) {
+  // Phase B & C: Latch rising edges & async resets on DFFs and REG4s (supports synchronous & ripple chains)
+  if (dffNodes.length > 0 || reg4Nodes.length > 0) {
     for (let pass = 0; pass < MAX_SEQUENTIAL_RIPPLE_PASSES; pass++) {
-      let anyDffOutputChanged = false;
+      let anySeqOutputChanged = false;
       const updates: { key: string; nextState: DffMemoryState }[] = [];
 
       for (const dff of dffNodes) {
@@ -403,7 +521,7 @@ export function simulateCircuit(
         }
 
         if (nextQ !== prev.q) {
-          anyDffOutputChanged = true;
+          anySeqOutputChanged = true;
         }
         updates.push({
           key,
@@ -411,11 +529,54 @@ export function simulateCircuit(
         });
       }
 
+      for (const reg of reg4Nodes) {
+        const baseKey = scopedKey(reg.id);
+        const portMap = incomingWireByPort.get(reg.id);
+        const readIn = (pid: string, defaultVal: 0 | 1 = 0): 0 | 1 => {
+          const w = portMap?.get(pid);
+          if (!w) return defaultVal;
+          return (
+            nodeOutputs[w.fromNodeId]?.[w.fromPortId] ??
+            nodeValues[w.fromNodeId] ??
+            0
+          );
+        };
+
+        const dBits: [0 | 1, 0 | 1, 0 | 1, 0 | 1] = [
+          readIn('d0'),
+          readIn('d1'),
+          readIn('d2'),
+          readIn('d3'),
+        ];
+        // Unconnected WE defaults to 1 (always enabled) for effortless beginner use
+        const we = readIn('we', 1);
+        const clk = readIn('clk');
+        const rst = readIn('rst');
+
+        for (let bit = 0; bit < 4; bit += 1) {
+          const bitKey = `${baseKey}#${bit}`;
+          const prev = workingSeqStates[bitKey] ?? { q: 0, prevClk: 0 };
+          let nextQ: 0 | 1 = prev.q;
+          if (rst === 1) {
+            nextQ = 0;
+          } else if (prev.prevClk === 0 && clk === 1 && we === 1) {
+            nextQ = dBits[bit];
+          }
+          if (nextQ !== prev.q) {
+            anySeqOutputChanged = true;
+          }
+          updates.push({
+            key: bitKey,
+            nextState: { q: nextQ, prevClk: clk },
+          });
+        }
+      }
+
       for (const u of updates) {
         workingSeqStates[u.key] = u.nextState;
       }
 
-      if (!anyDffOutputChanged) {
+      if (!anySeqOutputChanged) {
         break;
       }
 

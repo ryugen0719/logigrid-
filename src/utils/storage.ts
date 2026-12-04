@@ -15,6 +15,7 @@ import {
   sanitizeCircuitState,
   sanitizeCustomBlockLibraryItem,
 } from './circuitOps';
+import { createLogiCpu4Circuit } from './masterpieceCpu';
 
 export const CIRCUITS_STORAGE_KEY = 'logigrid_circuits_v1';
 export const CIRCUITS_BACKUP_KEY = 'logigrid_circuits_backup_v1';
@@ -94,6 +95,7 @@ function isQuotaError(err: unknown): boolean {
 export function createStarterCircuits(): CircuitDocument[] {
   const now = Date.now();
   return [
+    createLogiCpu4Circuit(now + 100),
     {
       id: 'sample_basic_gates',
       name: '基本ゲート体験 (AND・OR・NOT)',
@@ -642,6 +644,41 @@ export function loadSavedCircuits(
   return loadCircuitsWithRecovery(storage).circuits;
 }
 
+/**
+ * Replaces any built-in sample (`sample_*`) document in a circuit list with its
+ * pristine canonical starter definition, and appends any missing built-in starters.
+ * User circuits are preserved untouched.
+ */
+export function healStarterCircuits(
+  circuits: CircuitDocument[],
+  starters: CircuitDocument[] = createStarterCircuits(),
+): CircuitDocument[] {
+  const starterById = new Map(starters.map((s) => [s.id, s]));
+  const seenStarterIds = new Set<string>();
+  const result: CircuitDocument[] = [];
+
+  for (const doc of circuits) {
+    if (doc.id.startsWith('sample_')) {
+      const canonical = starterById.get(doc.id);
+      if (canonical && !seenStarterIds.has(doc.id)) {
+        seenStarterIds.add(doc.id);
+        result.push(canonical);
+      }
+      // Drop obsolete/duplicate sample IDs that no longer exist in canonical starters
+      continue;
+    }
+    result.push(doc);
+  }
+
+  for (const starter of starters) {
+    if (!seenStarterIds.has(starter.id)) {
+      result.push(starter);
+    }
+  }
+
+  return result;
+}
+
 export function persistCircuits(
   circuits: CircuitDocument[],
   storage: StorageLike | null = getBrowserStorage(),
@@ -1129,7 +1166,14 @@ export function loadSettings(
   if (!storage) return DEFAULT_SETTINGS;
   try {
     const raw = storage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
+    if (!raw) {
+      try {
+        storage.setItem(STUDIO_THEME_MIGRATION_KEY, '1');
+      } catch {
+        // Ignore storage quota / privacy mode errors
+      }
+      return DEFAULT_SETTINGS;
+    }
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const rawStyle = parsed.wireStyle;
     const wireStyle: AppSettings['wireStyle'] =
@@ -1167,6 +1211,7 @@ export function saveSettings(
 ): void {
   if (!storage) return;
   try {
+    storage.setItem(STUDIO_THEME_MIGRATION_KEY, '1');
     storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
   } catch {
     // Ignore

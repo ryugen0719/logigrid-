@@ -7,6 +7,7 @@ import {
   ClipboardPaste,
   Copy,
   CopyPlus,
+  FolderOpen,
   FolderOutput,
   GitFork,
   Maximize2,
@@ -28,6 +29,8 @@ interface ContextMenuProps {
   targetNodeType?: GateType | null;
   hasClipboard: boolean;
   selectedNodeCount: number;
+  readOnly?: boolean;
+  onForkTemplate?: () => void;
   onClose: () => void;
   onEditNode?: (nodeId: string) => void;
   onReplaceNode?: (nodeId: string, nextType: GateType) => void;
@@ -37,6 +40,7 @@ interface ContextMenuProps {
   onDeleteNode: (nodeId: string) => void;
   onGroupFromNode: (nodeId: string) => void;
   onBundleFromNode: (nodeId: string) => void;
+  onEditCustomInternals?: (nodeId: string) => void;
   onUnpackNode: (nodeId: string) => void;
   onBundleGroup: (groupId: string) => void;
   onDeleteGroup: (groupId: string) => void;
@@ -56,6 +60,8 @@ export function ContextMenu({
   targetNodeType = null,
   hasClipboard,
   selectedNodeCount,
+  readOnly = false,
+  onForkTemplate,
   onClose,
   onEditNode,
   onReplaceNode,
@@ -65,6 +71,7 @@ export function ContextMenu({
   onDeleteNode,
   onGroupFromNode,
   onBundleFromNode,
+  onEditCustomInternals,
   onUnpackNode,
   onBundleGroup,
   onDeleteGroup,
@@ -106,7 +113,7 @@ export function ContextMenu({
   if (!target) return null;
 
   const menuWidth = 204;
-  const menuHeight = 290;
+  const menuHeight = readOnly ? 164 : 290;
   const left = Math.min(
     Math.max(12, target.screenX),
     Math.max(12, window.innerWidth - menuWidth - 12),
@@ -120,6 +127,94 @@ export function ContextMenu({
     'h-9 px-2.5 rounded-md text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-2.5 text-left transition-colors cursor-pointer';
   const dangerClass =
     'h-9 px-2.5 rounded-md text-xs font-medium text-[var(--danger-text)] hover:text-[var(--danger-text-hover)] hover:bg-[var(--danger-bg)] flex items-center gap-2.5 text-left transition-colors cursor-pointer';
+
+  if (readOnly) {
+    return (
+      <div
+        ref={menuRef}
+        role="menu"
+        style={{ left, top }}
+        className="fixed z-50 w-[212px] surface-floating border border-[var(--border-strong)] rounded-lg p-1 flex flex-col gap-0.5"
+      >
+        {target.type === 'node' && target.nodeId && (
+          <>
+            {onEditNode && (
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="context-edit-node-btn"
+                onClick={() => {
+                  onEditNode(target.nodeId!);
+                  onClose();
+                }}
+                className={itemClass}
+              >
+                <Pencil className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                <span>詳細・真理値表を見る</span>
+              </button>
+            )}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onCopyNode(target.nodeId!);
+                onClose();
+              }}
+              className={itemClass}
+            >
+              <Copy className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+              <span>コピー</span>
+            </button>
+            <div className="h-px bg-[var(--border-subtle)] my-1" />
+          </>
+        )}
+        {target.type === 'canvas' && (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onSelectAll();
+              onClose();
+            }}
+            className={itemClass}
+          >
+            <CheckSquare className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+            <span>すべて選択</span>
+          </button>
+        )}
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onFitView();
+            onClose();
+          }}
+          className={itemClass}
+        >
+          <Maximize2 className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+          <span>全体を表示</span>
+        </button>
+        {onForkTemplate && (
+          <>
+            <div className="h-px bg-[var(--border-subtle)] my-1" />
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="context-fork-template-btn"
+              onClick={() => {
+                onForkTemplate();
+                onClose();
+              }}
+              className="h-9 px-2.5 rounded-md text-xs font-semibold text-[var(--brand-primary-text)] hover:bg-[var(--brand-primary-soft)] flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+            >
+              <CopyPlus className="w-3.5 h-3.5" />
+              <span>マイ回路に複製して編集</span>
+            </button>
+          </>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -247,8 +342,23 @@ export function ContextMenu({
               }}
               className={itemClass}
             >
-              <Box className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-              <span>1ブロック化</span>
+              <Box className="w-3.5 h-3.5 text-[#E45D91]" />
+              <span>オリジナル回路を作成</span>
+            </button>
+          )}
+          {target.isCustomNode && onEditCustomInternals && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="context-edit-custom-btn"
+              onClick={() => {
+                onEditCustomInternals(target.nodeId!);
+                onClose();
+              }}
+              className={itemClass}
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-[#E45D91]" />
+              <span>内部回路を確認・編集</span>
             </button>
           )}
           {target.isCustomNode && (
