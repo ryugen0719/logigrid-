@@ -1626,20 +1626,22 @@ export function CircuitCanvas({
       {/* Empty Canvas Beginner Guide */}
       {nodes.length === 0 && groups.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 z-10">
-          <div className="pointer-events-auto max-w-sm w-full surface-floating border border-[var(--border-subtle)] rounded-xl p-5 text-center space-y-4">
+          <div className="pointer-events-auto max-w-sm w-full surface-floating border border-[var(--border-strong)] rounded-xl p-5 text-center space-y-4">
             <div className="space-y-1.5">
-              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              <h2 className="text-sm font-bold text-[var(--text-primary)]">
                 回路を組み立ててみましょう
               </h2>
               <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                下のパレットから部品をタップして配置し、端子（○）同士をつなぐとすぐに計算が始まります。
+                <span className="hidden lg:inline">左のブロック一覧</span>
+                <span className="lg:hidden">下のパレット</span>
+                から部品をタップ・ドラッグして配置し、端子（○）同士をつなぐとすぐに計算が始まります。
               </p>
             </div>
             <div className="flex flex-col sm:flex-row gap-2 justify-center">
               <button
                 type="button"
                 onClick={onCreateStarterAndCircuit}
-                className="h-9 px-4 rounded-md bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-xs font-semibold text-[var(--btn-primary-text)] flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                className="h-9 px-4 rounded-lg bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-xs font-semibold text-[var(--btn-primary-text)] flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>基本のAND回路を置く</span>
@@ -1647,7 +1649,7 @@ export function CircuitCanvas({
               <button
                 type="button"
                 onClick={onOpenHelp}
-                className="h-9 px-4 rounded-md bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                className="h-9 px-4 rounded-lg bg-[var(--surface-elevated)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <HelpCircle className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
                 <span>使い方を見る</span>
@@ -1694,7 +1696,7 @@ export function CircuitCanvas({
         <WarmTooltipGroup delay={240} warmWindow={400} travel={200} lean={3}>
           <div
             data-testid="clock-controller"
-            className="absolute top-3 left-3 z-20 flex items-center gap-1 surface-floating border border-[var(--border-subtle)] rounded-lg px-1.5 py-1"
+            className="absolute top-3 left-3 z-20 flex items-center gap-1 surface-floating border border-[var(--border-strong)] rounded-lg px-1.5 py-1"
           >
             <WarmTooltip
               content={clockRunning ? 'クロックを一時停止' : 'クロックを自動再生'}
@@ -1819,7 +1821,7 @@ export function CircuitCanvas({
       <WarmTooltipGroup delay={240} warmWindow={400} travel={200} lean={3}>
         <div
           data-testid="canvas-controls-toolbar"
-          className="absolute right-3 bottom-3 z-20 flex items-center gap-0.5 surface-floating border border-[var(--border-subtle)] rounded-lg p-1"
+          className="absolute right-3 bottom-3 z-20 flex items-center gap-0.5 surface-floating border border-[var(--border-strong)] rounded-lg p-1"
         >
           <WarmTooltip
             content="キャンバス移動・操作"

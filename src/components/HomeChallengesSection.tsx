@@ -39,6 +39,9 @@ function ChallengeMiniSchematic({
   theme: ThemeMode;
 }) {
   const palette = CANVAS_THEMES[theme];
+  const inCat = palette.categoryColors.ioInput;
+  const logicCat = palette.categoryColors.logic;
+  const outCat = palette.categoryColors.ioOutput;
   const inCount = challenge.inputs.length;
   const outCount = challenge.outputs.length;
 
@@ -58,7 +61,7 @@ function ChallengeMiniSchematic({
       className="w-full h-full block"
       aria-hidden="true"
     >
-      {/* Input wires into center black-box */}
+      {/* Input wires into center block */}
       {challenge.inputs.map((pin, idx) => {
         const y = inYs[idx] ?? 44;
         return (
@@ -67,25 +70,25 @@ function ChallengeMiniSchematic({
               d={`M 56 ${y} C 82 ${y}, 86 ${y}, 102 ${y}`}
               fill="none"
               stroke={cleared ? palette.signalHigh : palette.wireLow}
-              strokeWidth={1.6}
-              opacity={cleared ? 0.85 : 0.72}
+              strokeWidth={1.7}
+              opacity={cleared ? 0.92 : 0.72}
             />
             <rect
               x={16}
               y={y - 9}
               width={40}
               height={18}
-              rx={4}
-              fill={palette.cardFill}
-              stroke={cleared ? palette.signalHighStroke : palette.cardBorder}
-              strokeWidth={1}
+              rx={5}
+              fill={inCat.blockFill}
+              stroke={cleared ? palette.signalHigh : 'none'}
+              strokeWidth={cleared ? 1.4 : 0}
             />
             <text
               x={36}
-              y={y + 3.5}
+              y={y + 3.2}
               textAnchor="middle"
-              fill={palette.textPrimary}
-              fontSize={9.5}
+              fill={cleared ? palette.signalOnBlock : '#FFFFFF'}
+              fontSize={9}
               fontFamily="var(--font-mono)"
               fontWeight={600}
             >
@@ -95,7 +98,7 @@ function ChallengeMiniSchematic({
         );
       })}
 
-      {/* Output wires out of center black-box */}
+      {/* Output wires out of center block */}
       {challenge.outputs.map((pin, idx) => {
         const y = outYs[idx] ?? 44;
         return (
@@ -104,25 +107,25 @@ function ChallengeMiniSchematic({
               d={`M 158 ${y} C 174 ${y}, 178 ${y}, 202 ${y}`}
               fill="none"
               stroke={cleared ? palette.signalHigh : palette.wireLow}
-              strokeWidth={1.6}
-              opacity={cleared ? 0.85 : 0.72}
+              strokeWidth={1.7}
+              opacity={cleared ? 0.92 : 0.72}
             />
             <rect
               x={202}
               y={y - 9}
               width={42}
               height={18}
-              rx={4}
-              fill={cleared ? palette.cardFillIoHigh : palette.cardFill}
-              stroke={cleared ? palette.signalHighStroke : palette.cardBorder}
-              strokeWidth={1}
+              rx={5}
+              fill={outCat.blockFill}
+              stroke={cleared ? palette.signalHigh : 'none'}
+              strokeWidth={cleared ? 1.4 : 0}
             />
             <text
               x={223}
-              y={y + 3.5}
+              y={y + 3.2}
               textAnchor="middle"
-              fill={cleared ? palette.signalHighText : palette.textPrimary}
-              fontSize={9.5}
+              fill={cleared ? palette.signalOnBlock : '#FFFFFF'}
+              fontSize={9}
               fontFamily="var(--font-mono)"
               fontWeight={600}
             >
@@ -138,18 +141,17 @@ function ChallengeMiniSchematic({
         y={16}
         width={56}
         height={56}
-        rx={8}
-        fill={palette.cardFillIc}
-        stroke={cleared ? palette.signalHighStroke : palette.cardBorderIc}
-        strokeWidth={1.2}
-        strokeDasharray={cleared ? undefined : '3 2.5'}
+        rx={9}
+        fill={logicCat.blockFill}
+        stroke={cleared ? palette.signalHigh : 'none'}
+        strokeWidth={cleared ? 1.8 : 0}
       />
       <text
         x={130}
-        y={42}
+        y={44}
         textAnchor="middle"
-        fill={cleared ? palette.signalHighText : palette.textSecondary}
-        fontSize={cleared ? 11 : 14}
+        fill={cleared ? palette.signalOnBlock : '#FFFFFF'}
+        fontSize={cleared ? 12 : 16}
         fontFamily="var(--font-mono)"
         fontWeight={700}
       >
@@ -157,9 +159,9 @@ function ChallengeMiniSchematic({
       </text>
       <text
         x={130}
-        y={56}
+        y={58}
         textAnchor="middle"
-        fill={palette.textMuted}
+        fill="rgba(255,255,255,0.78)"
         fontSize={8.5}
         fontFamily="var(--font-mono)"
       >
@@ -318,10 +320,10 @@ export function HomeChallengesSection({
                   aria-selected={selectedLevel === 'all'}
                   data-testid="challenge-level-tab-all"
                   onClick={() => setSelectedLevel('all')}
-                  className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
                     selectedLevel === 'all'
-                      ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      ? 'bg-[var(--surface-panel)] text-[var(--brand-primary)] font-semibold border-[var(--border-subtle)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border-transparent'
                   }`}
                 >
                   すべて ({searchFiltered.length})
@@ -340,10 +342,10 @@ export function HomeChallengesSection({
                       aria-selected={active}
                       data-testid={`challenge-level-tab-${lv.level}`}
                       onClick={() => setSelectedLevel(lv.level)}
-                      className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
+                      className={`h-7 px-2.5 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer border ${
                         active
-                          ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs'
-                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                          ? 'bg-[var(--surface-panel)] text-[var(--brand-primary)] font-semibold border-[var(--border-subtle)]'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border-transparent'
                       }`}
                     >
                       <span>{lv.shortLabel}</span>
@@ -362,9 +364,9 @@ export function HomeChallengesSection({
                   data-testid="challenge-unsolved-toggle"
                   aria-pressed={unsolvedOnly}
                   onClick={() => setUnsolvedOnly((v) => !v)}
-                  className={`h-8 px-2.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`h-8 px-3 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                     unsolvedOnly
-                      ? 'bg-[var(--surface-panel)] border-[var(--border-strong)] text-[var(--text-primary)]'
+                      ? 'bg-[var(--surface-panel)] border-[var(--brand-primary-border)] text-[var(--brand-primary)] font-semibold'
                       : 'bg-[var(--surface-recessed)] border-[var(--border-divider)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -530,7 +532,7 @@ export function HomeChallengesSection({
                           className="text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-colors shrink-0"
                           aria-hidden="true"
                         >
-                          <ArrowUpRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                          <ArrowUpRight className="w-3.5 h-3.5" />
                         </span>
                       </div>
                     </div>

@@ -115,7 +115,7 @@ export function SettingsModal({
                 aria-pressed={settings.theme === 'dark'}
                 className={`h-8 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                   settings.theme === 'dark'
-                    ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs border border-[var(--border-strong)]'
+                    ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] border border-[var(--border-strong)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
                 }`}
               >
@@ -129,7 +129,7 @@ export function SettingsModal({
                 aria-pressed={settings.theme === 'light'}
                 className={`h-8 rounded-md text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                   settings.theme === 'light'
-                    ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs border border-[var(--border-strong)]'
+                    ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] border border-[var(--border-strong)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
                 }`}
               >
@@ -150,7 +150,7 @@ export function SettingsModal({
                 aria-pressed={settings.wireStyle === 'bezier'}
                 className={`h-8 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                   settings.wireStyle === 'bezier'
-                    ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs border border-[var(--border-strong)]'
+                    ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] border border-[var(--border-strong)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
                 }`}
               >
@@ -163,7 +163,7 @@ export function SettingsModal({
                 aria-pressed={settings.wireStyle === 'straight'}
                 className={`h-8 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                   settings.wireStyle === 'straight'
-                    ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs border border-[var(--border-strong)]'
+                    ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] border border-[var(--border-strong)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
                 }`}
               >

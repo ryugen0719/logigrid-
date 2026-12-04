@@ -21,7 +21,7 @@ import {
   GATE_DEFINITIONS,
   getNodeDefinition,
 } from '../utils/gates';
-import { CANVAS_THEMES } from '../utils/theme';
+import { CANVAS_THEMES, getGateVisualCategory } from '../utils/theme';
 import { GateSymbol } from './GateSymbol';
 
 interface GateInspectorProps {
@@ -114,6 +114,7 @@ export function GateInspector({
   const [showAllReplace, setShowAllReplace] = useState(false);
   const def = getNodeDefinition(node);
   const palette = CANVAS_THEMES[theme];
+  const catToken = palette.categoryColors[getGateVisualCategory(node.type)];
   const isReroute = node.type === 'REROUTE';
   const replaceGroups =
     !node.custom && !isReroute ? getReplacementGateGroups(node.type) : [];
@@ -146,19 +147,24 @@ export function GateInspector({
     <aside
       data-testid="gate-inspector"
       aria-label="選択中の部品ガイド"
-      className={`fixed left-3 bottom-[152px] sm:top-14 sm:bottom-auto z-25 w-[calc(100vw-24px)] max-w-[320px] max-h-[65vh] overflow-y-auto surface-floating border border-[var(--border-subtle)] rounded-xl p-3.5 space-y-3 ${
+      className={`absolute left-3 bottom-3 sm:top-3 sm:bottom-auto z-25 w-[min(320px,calc(100%-24px))] max-h-[calc(100%-24px)] overflow-y-auto surface-floating border border-[var(--border-strong)] rounded-xl p-3.5 space-y-3 ${
         dockSide === 'left' ? 'sm:left-3 sm:right-auto' : 'sm:left-auto sm:right-3'
       }`}
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-7 rounded-md bg-[var(--surface-elevated)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
+          <div
+            className="w-9 h-7 rounded-md flex items-center justify-center shrink-0"
+            style={{
+              backgroundColor: catToken.blockFill,
+            }}
+          >
             <GateSymbol
               type={node.type}
               width={28}
               height={18}
-              strokeColor={value === 1 ? palette.signalHigh : palette.gateSymbolIdle}
+              strokeColor={value === 1 ? palette.signalOnBlock : '#FFFFFF'}
             />
           </div>
           <div className="min-w-0">

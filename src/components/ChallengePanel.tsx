@@ -102,7 +102,7 @@ export function ChallengePanel({
           type="button"
           data-testid="challenge-grade-btn"
           onClick={onGrade}
-          className="h-9 px-3 rounded-lg bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+          className="h-9 px-3.5 rounded-lg bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
         >
           <Play className="w-3.5 h-3.5 fill-current" />
           <span>採点する</span>
@@ -112,7 +112,7 @@ export function ChallengePanel({
           data-testid="challenge-panel-toggle"
           aria-expanded="false"
           onClick={() => setCollapsed(false)}
-          className="h-9 px-3 rounded-lg surface-floating border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2 transition-colors cursor-pointer"
+          className="h-9 px-3.5 rounded-lg surface-floating border border-[var(--border-strong)] hover:bg-[var(--surface-hover)] text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2 transition-colors cursor-pointer"
         >
           <span>課題パネルを開く</span>
           <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
@@ -125,8 +125,9 @@ export function ChallengePanel({
     <aside
       data-testid="challenge-panel"
       aria-label="課題ミッションと自動採点パネル"
-      className="absolute top-3 right-3 z-20 w-[min(344px,calc(100vw-24px))] max-h-[calc(100%-96px)] surface-floating rounded-xl border border-[var(--border-subtle)] flex flex-col overflow-hidden"
+      className="absolute top-3 right-3 z-20 w-[min(324px,calc(100%-24px))] xl:w-[344px] max-h-[calc(100%-24px)] surface-floating rounded-xl border border-[var(--border-strong)] flex flex-col overflow-hidden"
     >
+
       {/* Header */}
       <div className="px-3.5 py-2.5 border-b border-[var(--border-divider)] flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">

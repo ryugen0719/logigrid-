@@ -58,13 +58,15 @@ export interface ActiveDraft {
 
 export type SnapshotMap = Record<string, CircuitSnapshot[]>;
 
+export const STUDIO_THEME_MIGRATION_KEY = 'logigrid_studio_theme_v1';
+
 export const DEFAULT_SETTINGS: AppSettings = {
   snapToGrid: true,
   animateSignals: true,
   showPortLabels: true,
   wireStyle: 'bezier',
   showMinimap: false,
-  theme: 'dark',
+  theme: 'light',
 };
 
 function getBrowserStorage(): StorageLike | null {
@@ -1132,8 +1134,17 @@ export function loadSettings(
     const rawStyle = parsed.wireStyle;
     const wireStyle: AppSettings['wireStyle'] =
       rawStyle === 'straight' || rawStyle === 'orthogonal' ? 'straight' : 'bezier';
-    const theme: AppSettings['theme'] =
-      parsed.theme === 'light' ? 'light' : 'dark';
+    const migrated = storage.getItem(STUDIO_THEME_MIGRATION_KEY) === '1';
+    let theme: AppSettings['theme'] =
+      parsed.theme === 'dark' ? 'dark' : 'light';
+    if (!migrated) {
+      theme = 'light';
+      try {
+        storage.setItem(STUDIO_THEME_MIGRATION_KEY, '1');
+      } catch {
+        // Ignore storage quota / privacy mode errors
+      }
+    }
     const showMinimap =
       typeof parsed.showMinimap === 'boolean'
         ? parsed.showMinimap

@@ -16,10 +16,10 @@ interface GroupInspectorProps {
 }
 
 const COLOR_OPTIONS: { id: GroupColor; label: string; dotClass: string }[] = [
-  { id: 'sky', label: 'ブルー', dotClass: 'bg-blue-500' },
-  { id: 'emerald', label: 'セージ', dotClass: 'bg-emerald-500' },
+  { id: 'sky', label: 'コバルト', dotClass: 'bg-blue-500' },
+  { id: 'emerald', label: 'エメラルド', dotClass: 'bg-emerald-500' },
   { id: 'amber', label: 'アンバー', dotClass: 'bg-amber-500' },
-  { id: 'violet', label: 'モノクロ', dotClass: 'bg-zinc-400' },
+  { id: 'violet', label: 'バイオレット', dotClass: 'bg-violet-500' },
 ];
 
 export function GroupInspector({
@@ -36,13 +36,13 @@ export function GroupInspector({
     <aside
       data-testid="group-inspector"
       aria-label="グループ枠とメモの編集"
-      className={`fixed left-3 bottom-[152px] sm:top-14 sm:bottom-auto z-25 w-[calc(100vw-24px)] max-w-[320px] surface-floating border border-[var(--border-subtle)] rounded-xl p-3.5 space-y-3 ${
+      className={`absolute left-3 bottom-3 sm:top-3 sm:bottom-auto z-25 w-[min(320px,calc(100%-24px))] surface-floating border border-[var(--border-strong)] rounded-xl p-3.5 space-y-3 ${
         dockSide === 'left' ? 'sm:left-3 sm:right-auto' : 'sm:left-auto sm:right-3'
       }`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-8 h-7 rounded-md bg-[var(--surface-elevated)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
+          <div className="w-8 h-7 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-subtle)] flex items-center justify-center shrink-0">
             <StickyNote className="w-4 h-4 text-[var(--text-secondary)]" />
           </div>
           <div className="min-w-0">

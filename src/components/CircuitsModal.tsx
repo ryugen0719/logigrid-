@@ -347,10 +347,10 @@ export function CircuitsModal({
                   <button
                     type="button"
                     onClick={() => setFilter('user')}
-                    className={`h-7 px-3 rounded text-xs font-medium transition-colors cursor-pointer ${
+                    className={`h-7 px-3 rounded text-xs font-medium transition-colors cursor-pointer border ${
                       filter === 'user'
-                        ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] border-[var(--border-subtle)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border-transparent'
                     }`}
                   >
                     マイ回路 ({userCount})
@@ -358,10 +358,10 @@ export function CircuitsModal({
                   <button
                     type="button"
                     onClick={() => setFilter('samples')}
-                    className={`h-7 px-3 rounded text-xs font-medium transition-colors cursor-pointer ${
+                    className={`h-7 px-3 rounded text-xs font-medium transition-colors cursor-pointer border ${
                       filter === 'samples'
-                        ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        ? 'bg-[var(--surface-panel)] text-[var(--text-primary)] border-[var(--border-subtle)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border-transparent'
                     }`}
                   >
                     サンプル ({sampleCount})

@@ -54,7 +54,7 @@ export function ConfirmDeleteModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[380px] rounded-xl surface-floating border border-[var(--border-strong)] p-5 shadow-2xl animate-modal-panel"
+        className="w-full max-w-[380px] rounded-xl surface-floating border border-[var(--border-strong)] p-5 animate-modal-panel"
       >
         <div className="flex items-start gap-3">
           <div className="w-9 h-9 rounded-lg bg-[var(--danger-bg)] border border-[var(--danger-border)] text-[var(--danger-text)] flex items-center justify-center shrink-0 mt-0.5">

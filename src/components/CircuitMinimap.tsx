@@ -17,7 +17,7 @@ import {
   worldToMinimap,
   type MinimapLayout,
 } from '../utils/minimap';
-import { CANVAS_THEMES } from '../utils/theme';
+import { CANVAS_THEMES, getGateVisualCategory } from '../utils/theme';
 
 interface CircuitMinimapProps {
   nodes: CircuitNode[];
@@ -312,19 +312,14 @@ export function CircuitMinimap({
             const def = getNodeDefinition(node);
             const isSelected = selectedNodeIds.has(node.id);
             const isHigh = (nodeValues[node.id] ?? 0) === 1;
-            const isIo =
-              node.type === 'INPUT' ||
-              node.type === 'OUTPUT' ||
-              node.type === 'CLOCK' ||
-              node.type === 'HEX7SEG';
+            const catFill =
+              CANVAS_THEMES[theme].categoryColors[getGateVisualCategory(node.type)].minimapNode;
 
             const fill = isSelected
               ? tokens.nodeSelected
               : isHigh
                 ? tokens.nodeHigh
-                : isIo
-                  ? tokens.nodeIo
-                  : tokens.nodeIdle;
+                : catFill;
 
             if (node.type === 'REROUTE') {
               const center = worldToMinimap(
@@ -412,7 +407,7 @@ export function CircuitMinimap({
                 e.stopPropagation();
                 onFitView();
               }}
-              className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] text-[11px] font-semibold shadow-md transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-[var(--btn-primary-bg)] hover:bg-[var(--btn-primary-hover)] text-[var(--btn-primary-text)] text-[11px] font-semibold transition-colors cursor-pointer"
             >
               <Crosshair className="w-3.5 h-3.5" />
               <span>回路へ戻る</span>

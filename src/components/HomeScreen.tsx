@@ -332,29 +332,26 @@ export function HomeScreen({
           e.preventDefault();
           triggerLaunch('__new__', onCreateNew, e.currentTarget);
         }}
-        className={`group surface-card rounded-xl border border-[var(--signal-high-border)] hover:border-[var(--signal-high)] overflow-hidden transition-all duration-200 cursor-pointer flex flex-col no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--signal-high)] ${
+        className={`group surface-card rounded-xl border border-dashed border-[var(--border-strong)] hover:border-[var(--brand-primary)] overflow-hidden transition-colors cursor-pointer flex flex-col no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] ${
           isLaunching ? 'animate-card-launch' : ''
         }`}
       >
-        {/* Clean minimal preview zone with subtle focal (+) emblem */}
+        {/* Clean minimal flat preview zone */}
         <div
           className="relative h-32 w-full border-b border-[var(--border-divider)] overflow-hidden flex items-center justify-center"
           style={{
             backgroundColor: palette.canvasBg,
-            backgroundImage: `radial-gradient(ellipse 68% 76% at 50% 50%, var(--signal-high-bg) 0%, transparent 74%), radial-gradient(circle, ${palette.gridDot} 0.9px, transparent 0.9px)`,
-            backgroundSize: '100% 100%, 18px 18px',
+            backgroundImage: `radial-gradient(circle, ${palette.gridDot} 0.95px, transparent 0.95px)`,
+            backgroundSize: '18px 18px',
           }}
         >
-          <div className="w-11 h-11 rounded-xl bg-[var(--surface-panel)] border border-[var(--signal-high-border)] group-hover:border-[var(--signal-high)] group-hover:-translate-y-0.5 flex items-center justify-center transition-all duration-200 shadow-xs">
-            <Plus
-              strokeWidth={2}
-              className="w-5 h-5 text-[var(--signal-high-text)] transition-transform duration-200 group-hover:scale-105"
-            />
+          <div className="w-11 h-11 rounded-lg bg-[var(--brand-primary)] group-hover:bg-[var(--brand-primary-hover)] flex items-center justify-center transition-colors">
+            <Plus strokeWidth={2.4} className="w-5 h-5 text-white" />
           </div>
         </div>
 
         {/* Matching metadata footer */}
-        <div className="p-3 flex flex-col gap-2">
+        <div className="p-3.5 flex flex-col gap-2">
           <div className="flex items-start justify-between gap-2 min-h-[26px]">
             <h3 className="text-[13px] font-semibold text-[var(--text-primary)] truncate leading-snug pt-0.5">
               新しい回路を作成
@@ -366,10 +363,10 @@ export function HomeScreen({
               空のキャンバスから始める
             </span>
             <span
-              className="h-7 w-7 rounded-md bg-[var(--signal-high-bg)] border border-[var(--signal-high-border)] group-hover:border-[var(--signal-high)] flex items-center justify-center text-[var(--signal-high-text)] transition-colors shrink-0"
+              className="text-[var(--text-muted)] group-hover:text-[var(--brand-primary)] transition-colors shrink-0"
               aria-hidden="true"
             >
-              <ArrowUpRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              <ArrowUpRight className="w-3.5 h-3.5" />
             </span>
           </div>
         </div>
@@ -573,14 +570,14 @@ export function HomeScreen({
               if (!isPlainLeftClick(e)) return;
               e.preventDefault();
             }}
-            className="flex items-center gap-2 no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-secondary)] rounded-md"
+            className="flex items-center gap-2 no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] rounded-lg"
           >
             <img
               src="/favicon.svg"
               alt=""
-              className="w-[22px] h-[22px] rounded-[5px] shrink-0 block"
+              className="w-6 h-6 rounded-[7px] shrink-0 block"
             />
-            <span className="text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">
+            <span className="text-[14.5px] font-bold tracking-tight text-[var(--text-primary)]">
               LogiGrid
             </span>
           </a>
@@ -619,7 +616,7 @@ export function HomeScreen({
                   });
                 }}
                 aria-label="このサイトについて"
-                className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
+                className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
               >
                 <Info className="w-4 h-4" />
               </button>
@@ -637,7 +634,7 @@ export function HomeScreen({
                 data-testid="home-theme-toggle"
                 onClick={onToggleTheme}
                 aria-label={theme === 'dark' ? 'ライトモードに切り替え' : 'ダークモードに切り替え'}
-                className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
+                className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
               >
                 {theme === 'dark' ? (
                   <Sun className="w-4 h-4" />
@@ -659,7 +656,7 @@ export function HomeScreen({
                 data-testid="home-settings-button"
                 onClick={onOpenSettings}
                 aria-label="設定"
-                className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
+                className="h-8 w-8 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
               >
                 <Settings className="w-4 h-4" />
               </button>
@@ -711,44 +708,16 @@ export function HomeScreen({
           onClick={handleBackdropClick}
           className="relative flex-1 overflow-y-auto overflow-x-hidden home-stage-bg cursor-default"
         >
-          {/* Atmospheric skylight glow, radially masked precision grid, and optical framing rails */}
+          {/* Minimal flat dot grid backdrop */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-[560px] overflow-hidden"
           >
-            <div className="absolute inset-0 home-stage-glow" />
             <div className="absolute inset-0 home-stage-grid" />
-            <div className="hidden lg:block max-w-5xl mx-auto h-full relative">
-              <div className="absolute left-0 top-0 bottom-0 w-px home-stage-rail-v" />
-              <div className="absolute right-0 top-0 bottom-0 w-px home-stage-rail-v" />
-              {/* Minimal optical drafting ticks flanking the hero */}
-              <svg
-                viewBox="0 0 12 12"
-                className="w-3 h-3 absolute -left-[5.5px] top-[92px] text-[var(--text-muted)] opacity-45"
-              >
-                <path
-                  d="M6 1V11M1 6H11"
-                  stroke="currentColor"
-                  strokeWidth="1"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <svg
-                viewBox="0 0 12 12"
-                className="w-3 h-3 absolute -right-[5.5px] top-[92px] text-[var(--text-muted)] opacity-45"
-              >
-                <path
-                  d="M6 1V11M1 6H11"
-                  stroke="currentColor"
-                  strokeWidth="1"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </div>
           </div>
 
           <div className="relative z-[1] max-w-5xl mx-auto px-4 sm:px-6 pt-6 sm:pt-9 pb-24 space-y-7">
-            {/* Refined Architectural TechText Hero */}
+            {/* Airy Creative Studio TechText Hero */}
             <section className="flex flex-col items-center text-center pt-1 sm:pt-3 pb-3">
               <h1 className="sr-only">LogiGrid — 論理回路シミュレータ</h1>
               <div
@@ -763,8 +732,8 @@ export function HomeScreen({
                   fontSize={isCompactViewport ? 74 : 114}
                   letterSpacing={-0.04}
                   align="center"
-                  color={theme === 'dark' ? '#F4F4F5' : '#18181B'}
-                  accentColor={theme === 'dark' ? '#F59E0B' : '#D97706'}
+                  color={theme === 'dark' ? '#F1F5F9' : '#1E293B'}
+                  accentColor={theme === 'dark' ? '#60A5FA' : '#3B66E0'}
                   reveal="letter"
                   lineStyle="dashed"
                   dashLength={4}
@@ -807,14 +776,14 @@ export function HomeScreen({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="回路・課題名で検索..."
                   aria-label="回路・課題名で検索"
-                  className="w-full h-9 pl-9 pr-8 rounded-lg bg-[var(--surface-panel)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--border-strong)]"
+                  className="w-full h-9 pl-9 pr-8 rounded-lg bg-[var(--surface-panel)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--brand-primary)] transition-colors"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="検索をクリア"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -832,7 +801,7 @@ export function HomeScreen({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="h-9 px-3 rounded-lg bg-[var(--surface-panel)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                  className="h-9 px-3.5 rounded-lg bg-[var(--surface-panel)] hover:bg-[var(--surface-hover)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
                   <span className="hidden sm:inline">JSON読み込み</span>
@@ -951,45 +920,47 @@ export function HomeScreen({
               aria-labelledby="about-logigrid-heading"
               className="mt-6 pt-8 border-t border-[var(--border-subtle)] cursor-default"
             >
-              <div className="surface-card rounded-xl border border-[var(--border-subtle)] p-5 sm:p-6 space-y-5">
-                <div className="space-y-1.5">
-                  <h2
-                    id="about-logigrid-heading"
-                    className="text-sm font-semibold text-[var(--text-primary)] tracking-tight"
-                  >
-                    LogiGrid について
-                  </h2>
-                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                    LogiGrid は、ブラウザ上で論理回路を組み立てて動作を確認できる学習用シミュレータです。高校「情報I」や大学の授業、独学でのデジタル回路の理解に活用できます。
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-4 border-t border-[var(--border-divider)]">
+              <div className="surface-card rounded-xl border border-[var(--border-subtle)] overflow-hidden">
+                <div className="p-5 sm:p-6 space-y-5">
                   <div className="space-y-1.5">
-                    <h3 className="text-xs font-semibold text-[var(--text-primary)]">
-                      基本から発展まで
-                    </h3>
-                    <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
-                      AND・OR・NOT などの基本ゲートから、半加算器・全加算器、7セグメント表示器、Dフリップフロップや同期カウンタまで対応しています。
+                    <h2
+                      id="about-logigrid-heading"
+                      className="text-sm font-semibold text-[var(--text-primary)] tracking-tight"
+                    >
+                      LogiGrid について
+                    </h2>
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                      LogiGrid は、ブラウザ上で論理回路を組み立てて動作を確認できる学習用シミュレータです。高校「情報I」や大学の授業、独学でのデジタル回路の理解に活用できます。
                     </p>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <h3 className="text-xs font-semibold text-[var(--text-primary)]">
-                      直感的に設計・検証
-                    </h3>
-                    <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
-                      部品をつなぐだけで信号の変化と真理値表をリアルタイムに確認できます。複数ゲートをまとめて独自ICとして再利用することも可能です。
-                    </p>
-                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-4 border-t border-[var(--border-divider)]">
+                    <div className="space-y-1.5">
+                      <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                        基本から発展まで
+                      </h3>
+                      <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
+                        AND・OR・NOT などの基本ゲートから、半加算器・全加算器、7セグメント表示器、Dフリップフロップや同期カウンタまで対応しています。
+                      </p>
+                    </div>
 
-                  <div className="space-y-1.5">
-                    <h3 className="text-xs font-semibold text-[var(--text-primary)]">
-                      すぐに使える・共有できる
-                    </h3>
-                    <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
-                      インストール不要で PC・タブレット・スマートフォンから利用できます。作成した回路は端末に自動保存され、JSON形式での書き出し・読み込みにも対応しています。
-                    </p>
+                    <div className="space-y-1.5">
+                      <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                        直感的に設計・検証
+                      </h3>
+                      <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
+                        部品をつなぐだけで信号の変化と真理値表をリアルタイムに確認できます。複数ゲートをまとめて独自ICとして再利用することも可能です。
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+                        すぐに使える・共有できる
+                      </h3>
+                      <p className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed">
+                        インストール不要で PC・タブレット・スマートフォンから利用できます。作成した回路は端末に自動保存され、JSON形式での書き出し・読み込みにも対応しています。
+                      </p>
+                    </div>
                   </div>
                 </div>
               </div>

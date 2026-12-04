@@ -3,7 +3,7 @@ import type { CircuitDocument, ThemeMode } from '../types/circuit';
 import { getPortWorldPosition } from '../utils/circuitOps';
 import { getNodeDefinition } from '../utils/gates';
 import { computeMinimapLayout, worldToMinimap } from '../utils/minimap';
-import { CANVAS_THEMES } from '../utils/theme';
+import { CANVAS_THEMES, getGateVisualCategory } from '../utils/theme';
 
 interface CircuitThumbnailProps {
   circuit: CircuitDocument;
@@ -124,17 +124,9 @@ export function CircuitThumbnail({
         const p = worldToMinimap(node.x, node.y, layout);
         const nw = Math.max(5.5, def.width * layout.scale);
         const nh = Math.max(4, def.height * layout.scale);
-        const isIo =
-          node.type === 'INPUT' ||
-          node.type === 'OUTPUT' ||
-          node.type === 'CLOCK' ||
-          node.type === 'HEX7SEG';
         const isHigh = node.type === 'INPUT' && node.value === 1;
-        const fill = isHigh
-          ? mini.nodeHigh
-          : isIo
-            ? mini.nodeIo
-            : mini.nodeIdle;
+        const catColor = palette.categoryColors[getGateVisualCategory(node.type)].minimapNode;
+        const fill = isHigh ? mini.nodeHigh : catColor;
         return (
           <rect
             key={node.id}
@@ -142,7 +134,7 @@ export function CircuitThumbnail({
             y={p.y}
             width={nw}
             height={nh}
-            rx={1.8}
+            rx={2}
             fill={fill}
           />
         );

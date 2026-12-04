@@ -1574,6 +1574,14 @@ export default function App() {
     saveSettings(settings);
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.theme = settings.theme;
+      document.documentElement.classList.toggle('dark', settings.theme === 'dark');
+      const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeColorMeta) {
+        themeColorMeta.setAttribute(
+          'content',
+          settings.theme === 'dark' ? '#111622' : '#F4F7FC',
+        );
+      }
     }
   }, [settings]);
 
@@ -3837,15 +3845,41 @@ export default function App() {
               onOpenSearch={() => setIsSearchOpen(true)}
               onOpenAccount={() => setIsAccountOpen(true)}
               onOpenSettings={() => setIsSettingsOpen(true)}
+              onToggleTheme={() =>
+                setSettings((prev) => ({
+                  ...prev,
+                  theme: prev.theme === 'dark' ? 'light' : 'dark',
+                }))
+              }
             />
           </div>
 
-          <main
-            key={`editor-stage-${editorOpenSeq}-${circuitSwitchSeq}`}
-            className={`relative flex-1 flex flex-col overflow-hidden ${
-              circuitSwitchSeq > 0 ? 'animate-circuit-switch' : 'animate-editor-canvas'
-            }`}
-          >
+          <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+            <div
+              key={`editor-palette-${editorOpenSeq}`}
+              className="animate-editor-palette order-2 lg:order-1 shrink-0 lg:h-full"
+            >
+              <ComponentPalette
+                customLibrary={customLibrary}
+                theme={settings.theme}
+                activeChallenge={activeChallenge}
+                onAddGate={(type) => {
+                  handleAddGateAtViewportCenter(type);
+                  setInspectorDismissed(shouldAutoDismissInspector(type));
+                }}
+                onAddCustomBlock={handleAddCustomBlockFromLibrary}
+                onDeleteCustomBlock={handleDeleteCustomBlock}
+                onDragStartGate={setDraggingPaletteGate}
+                onPointerDropGate={handlePointerDropGate}
+              />
+            </div>
+
+            <main
+              key={`editor-stage-${editorOpenSeq}-${circuitSwitchSeq}`}
+              className={`order-1 lg:order-2 relative flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden ${
+                circuitSwitchSeq > 0 ? 'animate-circuit-switch' : 'animate-editor-canvas'
+              }`}
+            >
             <SelectionToolbar
               selectedNodeCount={selectedNodeIds.size}
               selectedWireCount={selectedWireIds.size}
@@ -4046,25 +4080,7 @@ export default function App() {
                 onDismiss={() => setInspectorDismissed(true)}
               />
             )}
-          </main>
-
-          <div
-            key={`editor-palette-${editorOpenSeq}`}
-            className="animate-editor-palette shrink-0"
-          >
-            <ComponentPalette
-              customLibrary={customLibrary}
-              theme={settings.theme}
-              activeChallenge={activeChallenge}
-              onAddGate={(type) => {
-                handleAddGateAtViewportCenter(type);
-                setInspectorDismissed(shouldAutoDismissInspector(type));
-              }}
-              onAddCustomBlock={handleAddCustomBlockFromLibrary}
-              onDeleteCustomBlock={handleDeleteCustomBlock}
-              onDragStartGate={setDraggingPaletteGate}
-              onPointerDropGate={handlePointerDropGate}
-            />
+            </main>
           </div>
 
           <ContextMenu
@@ -4175,19 +4191,19 @@ export default function App() {
               const closedId = toastState.id;
               setToastState((prev) => (prev?.id === closedId ? null : prev));
             }}
-            background={settings.theme === 'dark' ? '#1E1E22' : '#FFFFFF'}
-            color={settings.theme === 'dark' ? '#F4F4F5' : '#18181B'}
+            background={settings.theme === 'dark' ? '#181F2E' : '#FFFFFF'}
+            color={settings.theme === 'dark' ? '#F1F5F9' : '#1E293B'}
             fuseColor={
               toastState.tone === 'success'
                 ? settings.theme === 'dark'
                   ? '#10B981'
                   : '#059669'
                 : settings.theme === 'dark'
-                  ? '#F59E0B'
-                  : '#D97706'
+                  ? '#60A5FA'
+                  : '#3B66E0'
             }
             width={364}
-            radius={12}
+            radius={14}
             duration={toastState.duration}
             fuse="bottom"
             pauseOnHover
@@ -4196,8 +4212,8 @@ export default function App() {
             className={
               activeView === 'editor'
                 ? activeChallenge
-                  ? 'data-[inline=false]:!left-3 data-[inline=false]:!right-auto data-[inline=false]:!bottom-[calc(146px+env(safe-area-inset-bottom,0px))] max-[600px]:data-[inline=false]:!left-3 max-[600px]:data-[inline=false]:!right-auto max-[600px]:data-[inline=false]:!bottom-[calc(172px+env(safe-area-inset-bottom,0px))] [&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
-                  : 'data-[inline=false]:!right-3 data-[inline=false]:!bottom-[calc(178px+env(safe-area-inset-bottom,0px))] max-[600px]:data-[inline=false]:!right-3 max-[600px]:data-[inline=false]:!bottom-[calc(172px+env(safe-area-inset-bottom,0px))] [&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
+                  ? 'data-[inline=false]:!left-3 data-[inline=false]:!right-auto data-[inline=false]:!bottom-[calc(146px+env(safe-area-inset-bottom,0px))] lg:data-[inline=false]:!left-[254px] lg:data-[inline=false]:!bottom-16 max-[600px]:data-[inline=false]:!left-3 max-[600px]:data-[inline=false]:!right-auto max-[600px]:data-[inline=false]:!bottom-[calc(172px+env(safe-area-inset-bottom,0px))] [&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
+                  : 'data-[inline=false]:!right-3 data-[inline=false]:!bottom-[calc(178px+env(safe-area-inset-bottom,0px))] lg:data-[inline=false]:!bottom-16 max-[600px]:data-[inline=false]:!right-3 max-[600px]:data-[inline=false]:!bottom-[calc(172px+env(safe-area-inset-bottom,0px))] [&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
                 : '[&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
             }
           />

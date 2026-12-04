@@ -3,9 +3,11 @@ import {
   Check,
   ChevronDown,
   Home,
+  Moon,
   Redo2,
   Search,
   Settings,
+  Sun,
   Undo2,
   User,
 } from 'lucide-react';
@@ -40,6 +42,7 @@ interface TopBarProps {
   onOpenSearch: () => void;
   onOpenAccount: () => void;
   onOpenSettings: () => void;
+  onToggleTheme: () => void;
 }
 
 export function TopBar({
@@ -60,6 +63,7 @@ export function TopBar({
   onOpenSearch,
   onOpenAccount,
   onOpenSettings,
+  onToggleTheme,
 }: TopBarProps) {
   const isError = saveStatus === 'error';
   const tip = CANVAS_THEMES[theme].tooltip;
@@ -117,10 +121,10 @@ export function TopBar({
               }}
               data-testid="go-home-button"
               aria-label="ホームに戻る"
-              className="h-8 px-2 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer no-underline"
+              className="h-8 px-2 rounded-md text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-2 transition-colors shrink-0 cursor-pointer no-underline"
             >
-              <Home className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline text-[13px] font-semibold tracking-tight whitespace-nowrap">
+              <Home className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
+              <span className="hidden sm:inline text-[13.5px] font-bold tracking-tight whitespace-nowrap">
                 LogiGrid
               </span>
             </a>
@@ -310,6 +314,28 @@ export function TopBar({
               <span className="w-[46px] text-left truncate">{syncLabel}</span>
             </button>
           )}
+
+          <WarmTooltip
+            content={theme === 'dark' ? 'ライトモードに切替' : 'ダークモードに切替'}
+            side="bottom"
+            size="sm"
+            surfaceColor={tip.surfaceColor}
+            inkColor={tip.inkColor}
+          >
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              data-testid="editor-theme-toggle"
+              aria-label={theme === 'dark' ? 'ライトモードに切り替え' : 'ダークモードに切り替え'}
+              className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
+            >
+              {theme === 'dark' ? (
+                <Sun className="w-4 h-4" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
+            </button>
+          </WarmTooltip>
 
           <WarmTooltip
             content="表示・キャンバス設定"
