@@ -44,17 +44,29 @@ import {
 } from '../utils/routes';
 import { isSampleCircuitId, sortCircuitsByRecency } from '../utils/storage';
 import { CANVAS_THEMES } from '../utils/theme';
+import { motion } from 'motion/react';
 import { BrandLogo } from './BrandLogo';
 import { CircuitThumbnail } from './CircuitThumbnail';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { HomeChallengesSection } from './HomeChallengesSection';
 import { HomeCommunitySection } from './HomeCommunitySection';
+import { ThemedGlideSelect } from './ThemedGlideSelect';
 
 let hasPlayedHeroIntro = false;
 
 type HomeTab = 'my' | 'community' | 'challenges' | 'samples';
 type HomeSortMode = 'recent' | 'name' | 'size';
 type HomeViewMode = 'grid' | 'list';
+
+const HOME_SORT_OPTIONS: ReadonlyArray<{
+  value: HomeSortMode;
+  label: string;
+  tag: string;
+}> = [
+  { value: 'recent', label: '最近使った順', tag: '履歴' },
+  { value: 'name', label: '名前順', tag: 'A→Z' },
+  { value: 'size', label: '規模順', tag: '部品数' },
+];
 
 interface HomeScreenProps {
   circuits: CircuitDocument[];
@@ -1230,7 +1242,13 @@ export function HomeScreen({
                           {tab.count}
                         </span>
                         {isActive && (
-                          <span
+                          <motion.span
+                            layoutId="home-workspace-tab-indicator"
+                            transition={{
+                              type: 'spring',
+                              stiffness: 520,
+                              damping: 36,
+                            }}
                             className="absolute inset-x-1.5 bottom-0 h-[2px] bg-[var(--brand-primary)] rounded-t-full"
                             aria-hidden="true"
                           />
@@ -1319,10 +1337,14 @@ export function HomeScreen({
 
               {/* Tab Panel 1: My Circuits */}
               {activeTab === 'my' && (
-                <section
+                <motion.section
+                  key="home-tab-panel-my"
                   role="tabpanel"
                   aria-label="マイ回路"
-                  className="space-y-3 animate-palette-enter"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  className="space-y-3"
                 >
                   <div
                     data-home-interactive="true"
@@ -1335,17 +1357,17 @@ export function HomeScreen({
                     </span>
 
                     <div className="flex items-center gap-2">
-                      <select
-                        data-testid="home-sort-select"
-                        aria-label="並び替え"
+                      <ThemedGlideSelect<HomeSortMode>
+                        theme={theme}
+                        options={HOME_SORT_OPTIONS}
                         value={sortMode}
-                        onChange={(e) => selectSort(e.target.value as HomeSortMode)}
-                        className="h-7 px-2 rounded-md bg-[var(--surface-panel)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand-primary)] cursor-pointer"
-                      >
-                        <option value="recent">最近使った順</option>
-                        <option value="name">名前順</option>
-                        <option value="size">規模順</option>
-                      </select>
+                        onChange={(val) => selectSort(val)}
+                        ariaLabel="並び替え"
+                        testId="home-sort-select"
+                        size="sm"
+                        align="right"
+                        menuWidth={172}
+                      />
 
                       <div className="inline-flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-0.5">
                         <button
@@ -1406,15 +1428,18 @@ export function HomeScreen({
                         : ''}
                     </p>
                   )}
-                </section>
+                </motion.section>
               )}
 
               {/* Tab Panel 2: Quizzes & Challenges */}
               {activeTab === 'challenges' && (
-                <div
+                <motion.div
+                  key="home-tab-panel-challenges"
                   role="tabpanel"
                   aria-label="クイズ・課題"
-                  className="animate-palette-enter"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                 >
                   <HomeChallengesSection
                     progressMap={challengeProgress}
@@ -1430,15 +1455,19 @@ export function HomeScreen({
                       );
                     }}
                   />
-                </div>
+                </motion.div>
               )}
 
               {/* Tab Panel 3: Sample Circuits */}
               {activeTab === 'samples' && (
-                <section
+                <motion.section
+                  key="home-tab-panel-samples"
                   role="tabpanel"
                   aria-label="サンプル回路"
-                  className="space-y-4 animate-palette-enter"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  className="space-y-4"
                 >
                   <p className="text-[12px] text-[var(--text-muted)]">
                     閲覧・スイッチ操作専用 · 改造したい場合は開いた画面の「複製して編集」または「…」からマイ回路化できます
@@ -1457,7 +1486,7 @@ export function HomeScreen({
                       「{searchQuery}」に一致するサンプル回路はありません。
                     </p>
                   )}
-                </section>
+                </motion.section>
               )}
             </div>
 

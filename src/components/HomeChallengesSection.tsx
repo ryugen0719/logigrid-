@@ -1,5 +1,6 @@
 import type React from 'react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -392,7 +393,7 @@ export function HomeChallengesSection({
 
   const isExpanded = embeddedInTab || isSearching || !isCollapsed;
 
-  const renderChallengeCard = (ch: ChallengeDefinition) => {
+  const renderChallengeCard = (ch: ChallengeDefinition, index: number) => {
     const record = progressMap[ch.id];
     const isCleared = record?.status === 'cleared';
     const isInProgress = record?.status === 'in_progress';
@@ -406,11 +407,18 @@ export function HomeChallengesSection({
     const WorldIcon = worldTheme.icon;
 
     return (
-      <article
+      <motion.article
         key={ch.id}
         data-home-interactive="true"
         data-testid={`home-challenge-card-${ch.id}`}
         data-next-stage={isNextTarget ? 'true' : undefined}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{
+          duration: 0.2,
+          delay: Math.min(index, 5) * 0.024,
+          ease: [0.16, 1, 0.3, 1],
+        }}
         className={`group relative flex flex-col ${
           isLaunching ? 'animate-card-launch' : ''
         }`}
@@ -564,7 +572,7 @@ export function HomeChallengesSection({
             {ch.summary}
           </p>
         </div>
-      </article>
+      </motion.article>
     );
   };
 
@@ -720,13 +728,21 @@ export function HomeChallengesSection({
                 aria-selected={isActive}
                 data-testid={`challenge-level-tab-${lv.level}`}
                 onClick={() => handleSelectLevel(lv.level)}
-                className={`group/nav w-full px-3 py-2.5 rounded-xl text-left transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] ${
+                className={`group/nav relative w-full px-3 py-2.5 rounded-xl text-left transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] ${
                   isActive
-                    ? 'bg-[#ECF0F6] dark:bg-[#283448] text-[var(--text-primary)] ring-1 ring-inset ring-slate-900/[0.09] dark:ring-white/[0.14]'
-                    : 'text-[var(--text-secondary)] hover:bg-slate-900/[0.045] dark:hover:bg-white/[0.05] hover:text-[var(--text-primary)] ring-1 ring-inset ring-transparent'
+                    ? 'text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:bg-slate-900/[0.045] dark:hover:bg-white/[0.05] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                {isActive && (
+                  <motion.span
+                    layoutId="challenge-desktop-course-active"
+                    transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                    className="absolute inset-0 rounded-xl bg-[#ECF0F6] dark:bg-[#283448] ring-1 ring-inset ring-slate-900/[0.09] dark:ring-white/[0.14]"
+                    aria-hidden="true"
+                  />
+                )}
+                <div className="relative z-[1] flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <WorldIcon
                       className={`w-4 h-4 shrink-0 transition-opacity ${
@@ -765,7 +781,7 @@ export function HomeChallengesSection({
                   </div>
                 </div>
 
-                <div className="mt-2 flex items-center gap-2">
+                <div className="relative z-[1] mt-2 flex items-center gap-2">
                   <div className="h-1 flex-1 rounded-full bg-slate-900/[0.08] dark:bg-white/[0.09] overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-[width] duration-300 ${
@@ -915,10 +931,11 @@ export function HomeChallengesSection({
           </div>
         ) : (
           <div
+            key={isSearching ? `search-${normalizedQuery}` : `world-${selectedLevel}`}
             data-testid="home-challenges-grid"
             className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-8"
           >
-            {visibleChallenges.map(renderChallengeCard)}
+            {visibleChallenges.map((ch, idx) => renderChallengeCard(ch, idx))}
           </div>
         )}
       </div>

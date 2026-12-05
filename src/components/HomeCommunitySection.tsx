@@ -13,10 +13,22 @@ import type { SharedCircuitRecord } from '../types/share';
 import { formatExactTimestamp, formatRelativeEditedAt } from '../utils/relativeTime';
 import { getSharePath, isPlainLeftClick } from '../utils/routes';
 import { buildCloudShareUrl } from '../utils/shareCodec';
+import { motion } from 'motion/react';
 import { CircuitThumbnail } from './CircuitThumbnail';
+import { ThemedGlideSelect } from './ThemedGlideSelect';
 
 type CommunitySort = 'recent' | 'likes' | 'forks';
 type CommunityScope = 'all' | 'mine';
+
+const COMMUNITY_SORT_OPTIONS: ReadonlyArray<{
+  value: CommunitySort;
+  label: string;
+  tag: string;
+}> = [
+  { value: 'recent', label: '新着順', tag: '最新' },
+  { value: 'likes', label: '人気順', tag: 'いいね' },
+  { value: 'forks', label: 'コピー順', tag: '複製数' },
+];
 
 interface HomeCommunitySectionProps {
   theme: ThemeMode;
@@ -91,11 +103,14 @@ export function HomeCommunitySection({
   };
 
   return (
-    <section
+    <motion.section
       role="tabpanel"
       aria-label="みんなの回路"
       data-testid="home-community-section"
-      className="space-y-4 animate-palette-enter"
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+      className="space-y-4"
     >
       {/* Controls Bar */}
       <div
@@ -154,35 +169,18 @@ export function HomeCommunitySection({
           </button>
         </div>
 
-        {/* Sort Segmented Control */}
-        <div
-          role="group"
-          aria-label="並び替え"
-          className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-0.5"
-        >
-          {(
-            [
-              { id: 'recent' as const, label: '新着順' },
-              { id: 'likes' as const, label: '人気順' },
-              { id: 'forks' as const, label: 'コピー順' },
-            ] as const
-          ).map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              data-testid={`community-sort-${opt.id}`}
-              onClick={() => setSortMode(opt.id)}
-              aria-pressed={sortMode === opt.id}
-              className={`h-7 px-2.5 rounded-md text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                sortMode === opt.id
-                  ? 'bg-[var(--surface-active)] text-[var(--text-primary)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+        {/* Sort GlideSelect Dropdown */}
+        <ThemedGlideSelect<CommunitySort>
+          theme={theme}
+          options={COMMUNITY_SORT_OPTIONS}
+          value={sortMode}
+          onChange={(val) => setSortMode(val)}
+          ariaLabel="みんなの回路の並び替え"
+          testId="community-sort-select"
+          size="sm"
+          align="right"
+          menuWidth={160}
+        />
       </div>
 
       {/* Error State */}
@@ -401,6 +399,6 @@ export function HomeCommunitySection({
           })}
         </div>
       )}
-    </section>
+    </motion.section>
   );
 }
