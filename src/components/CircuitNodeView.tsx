@@ -13,6 +13,10 @@ import {
   getGateVisualCategory,
   type CanvasThemePalette,
 } from '../utils/theme';
+import {
+  getPortHitRadiusWorld,
+  getZoomInteractionPolicy,
+} from '../utils/canvasInteraction';
 import { computePortHighlight } from '../utils/wiringProximity';
 import { GateSymbol } from './GateSymbol';
 
@@ -77,6 +81,8 @@ interface CircuitNodeViewProps {
   wireTipWorld: { x: number; y: number } | null;
   showPortLabels: boolean;
   theme: ThemeMode;
+  readOnly?: boolean;
+  isPanOverride?: boolean;
   onNodePointerDown: (e: React.PointerEvent, node: CircuitNode) => void;
   onNodeDoubleClick?: (e: React.MouseEvent, node: CircuitNode) => void;
   onNodeContextMenu: (e: React.MouseEvent, node: CircuitNode) => void;
@@ -95,6 +101,8 @@ export function CircuitNodeView({
   wireTipWorld,
   showPortLabels,
   theme,
+  readOnly = false,
+  isPanOverride = false,
   onNodePointerDown,
   onNodeDoubleClick,
   onNodeContextMenu,
@@ -104,10 +112,11 @@ export function CircuitNodeView({
   const def = getNodeDefinition(node);
   const palette = CANVAS_THEMES[theme];
   const isHigh = value === 1;
-  const portHitRadius =
-    def.ports.length >= 4
-      ? Math.max(10.5, Math.min(13, 11.5 / zoom))
-      : Math.max(18, Math.min(30, 22 / zoom));
+  const zoomPolicy = getZoomInteractionPolicy(zoom, {
+    readOnly,
+    hasPendingConnection: pendingPort !== null,
+  });
+  const portHitRadius = getPortHitRadiusWorld(zoom, def.ports.length);
 
   const isCompatibleTargetNode =
     pendingPort !== null &&
@@ -263,7 +272,7 @@ export function CircuitNodeView({
           />
         </g>
 
-        {pendingPort === null && (
+        {pendingPort === null && zoomPolicy.showRerouteBranchHandle && !readOnly && !isPanOverride && (
           <g
             transform="translate(39, 20)"
             role="button"
@@ -334,11 +343,13 @@ export function CircuitNodeView({
       data-node-role={roleCategory}
       data-node-value={value}
       className={
-        isCompatibleTargetNode
-          ? 'cursor-crosshair'
-          : node.type === 'INPUT' || node.type === 'CLOCK'
-            ? 'cursor-pointer'
-            : 'cursor-grab active:cursor-grabbing'
+        isPanOverride
+          ? 'cursor-grab active:cursor-grabbing'
+          : isCompatibleTargetNode
+            ? 'cursor-crosshair'
+            : (node.type === 'INPUT' || node.type === 'CLOCK') && zoomPolicy.allowNodeToggleOnTap
+              ? 'cursor-pointer'
+              : 'cursor-grab active:cursor-grabbing'
       }
       onPointerDown={(e) => onNodePointerDown(e, node)}
       onDoubleClick={(e) => {
@@ -1534,21 +1545,30 @@ export function CircuitNodeView({
               ? 5.8
               : 5.2;
 
+        const isPortInteractive =
+          !readOnly && !isPanOverride && zoomPolicy.allowPortHit;
+
         return (
           <g
             key={port.id}
             transform={`translate(${port.dx}, ${port.dy})`}
             data-testid={`port-${node.id}-${port.id}`}
             data-port-highlight={highlight.level}
-            className="cursor-crosshair"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onPortPointerDown(e, {
-                nodeId: node.id,
-                portId: port.id,
-                direction: port.direction,
-              });
-            }}
+            data-port-interactive={isPortInteractive ? 'true' : 'false'}
+            pointerEvents={isPortInteractive ? 'auto' : 'none'}
+            className={isPortInteractive ? 'cursor-crosshair' : undefined}
+            onPointerDown={
+              isPortInteractive
+                ? (e) => {
+                    e.stopPropagation();
+                    onPortPointerDown(e, {
+                      nodeId: node.id,
+                      portId: port.id,
+                      direction: port.direction,
+                    });
+                  }
+                : undefined
+            }
           >
             {/* Short pin lead bridging grid intersection to the inset block edge */}
             <line
@@ -1619,7 +1639,7 @@ export function CircuitNodeView({
                 </text>
               )}
 
-            <circle r={portHitRadius} fill="transparent" />
+            {isPortInteractive && <circle r={portHitRadius} fill="transparent" />}
           </g>
         );
       })}

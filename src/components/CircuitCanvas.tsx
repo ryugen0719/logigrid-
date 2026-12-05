@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronUp,
   Hand,
   HelpCircle,
   Maximize2,
@@ -8,6 +9,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  ScanSearch,
   SquareDashedMousePointer,
   StepForward,
   X,
@@ -33,6 +35,11 @@ import {
   getPortWorldPosition,
   snapValue,
 } from '../utils/circuitOps';
+import {
+  clampZoom,
+  computeWheelViewportUpdate,
+  getZoomInteractionPolicy,
+} from '../utils/canvasInteraction';
 import { CANVAS_THEMES } from '../utils/theme';
 import { CircuitMinimap } from './CircuitMinimap';
 import { CircuitNodeView } from './CircuitNodeView';
@@ -114,6 +121,10 @@ interface CircuitCanvasProps {
   onOpenCustomNode?: (nodeId: string) => void;
   onOpenContextMenu: (target: ContextMenuTarget) => void;
   onFitView: () => void;
+  onFocusSelection?: () => void;
+  onFocusNode?: (nodeId: string) => void;
+  onFocusGroup?: (groupId: string) => void;
+  onSetZoom?: (targetZoom: number) => void;
   onDeleteWire: (wireId: string) => void;
   onPeelWire: (wireId: string) => void;
   onInsertRerouteOnWire?: (wireId: string, worldX: number, worldY: number) => void;
@@ -133,6 +144,17 @@ type DragSession =
   | { kind: 'none' }
   | {
       kind: 'pan';
+      startScreenX: number;
+      startScreenY: number;
+      startVpX: number;
+      startVpY: number;
+      moved: boolean;
+      preserveSelectionOnTap?: boolean;
+    }
+  | {
+      kind: 'wire-or-pan';
+      wireId: string;
+      shiftKey: boolean;
       startScreenX: number;
       startScreenY: number;
       startVpX: number;
@@ -245,6 +267,10 @@ export function CircuitCanvas({
   onOpenCustomNode,
   onOpenContextMenu,
   onFitView,
+  onFocusSelection,
+  onFocusNode,
+  onFocusGroup,
+  onSetZoom,
   onDeleteWire,
   onPeelWire,
   onInsertRerouteOnWire,
@@ -258,16 +284,148 @@ export function CircuitCanvas({
   const pointersRef = useRef<Map<number, ActivePointer>>(new Map());
   const dragRef = useRef<DragSession>({ kind: 'none' });
   const longPressTimerRef = useRef<number | null>(null);
+  const viewportRef = useRef<ViewportState>(viewport);
+  viewportRef.current = viewport;
+  const onViewportChangeRef = useRef(onViewportChange);
+  onViewportChangeRef.current = onViewportChange;
+  const zoomMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [canvasSize, setCanvasSize] = useState({ width: 1200, height: 700 });
   const [wirePreviewEnd, setWirePreviewEnd] = useState<{ x: number; y: number } | null>(null);
   const [hoveredPort, setHoveredPort] = useState<PortRef | null>(null);
+  const [isSpacePanning, setIsSpacePanning] = useState(false);
+  const [isZoomMenuOpen, setIsZoomMenuOpen] = useState(false);
   const [marqueeRect, setMarqueeRect] = useState<{
     x: number;
     y: number;
     width: number;
     height: number;
   } | null>(null);
+
+  const zoomPolicy = useMemo(
+    () =>
+      getZoomInteractionPolicy(viewport.zoom, {
+        readOnly,
+        hasPendingConnection: pendingConnection !== null,
+      }),
+    [viewport.zoom, readOnly, pendingConnection],
+  );
+
+  // Spacebar temporary hand/pan mode across desktop environments + Escape mid-drag cancel
+  useEffect(() => {
+    const isTypingTarget = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      if (!el) return false;
+      const tag = el.tagName;
+      return (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        el.isContentEditable
+      );
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (isTypingTarget(e.target)) return;
+        e.preventDefault();
+        setIsSpacePanning(true);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        setIsZoomMenuOpen(false);
+        const activeDrag = dragRef.current;
+        if (activeDrag.kind === 'node' && activeDrag.moved) {
+          onMoveNodesPreview(activeDrag.initialPositions);
+          dragRef.current = { kind: 'none' };
+          e.preventDefault();
+          e.stopPropagation();
+        } else if (activeDrag.kind === 'group-move' && activeDrag.moved) {
+          onMoveGroupPreview(
+            activeDrag.groupId,
+            activeDrag.initialGroupPos,
+            activeDrag.initialNodePositions,
+          );
+          dragRef.current = { kind: 'none' };
+          e.preventDefault();
+          e.stopPropagation();
+        } else if (activeDrag.kind === 'group-resize' && activeDrag.moved) {
+          onResizeGroupPreview(activeDrag.groupId, {
+            width: activeDrag.initialWidth,
+            height: activeDrag.initialHeight,
+          });
+          dragRef.current = { kind: 'none' };
+          e.preventDefault();
+          e.stopPropagation();
+        } else if (activeDrag.kind === 'marquee') {
+          setMarqueeRect(null);
+          dragRef.current = { kind: 'none' };
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        setIsSpacePanning(false);
+      }
+    };
+
+    const handleBlur = () => {
+      setIsSpacePanning(false);
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, [onMoveGroupPreview, onMoveNodesPreview, onResizeGroupPreview]);
+
+  // Close zoom presets popover when clicking outside
+  useEffect(() => {
+    if (!isZoomMenuOpen) return;
+    const handleOutside = (e: PointerEvent) => {
+      if (zoomMenuRef.current && !zoomMenuRef.current.contains(e.target as Node)) {
+        setIsZoomMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', handleOutside);
+    return () => window.removeEventListener('pointerdown', handleOutside);
+  }, [isZoomMenuOpen]);
+
+  // Non-passive wheel listener so trackpad pinch (ctrlKey) & 2D scroll work cleanly without browser page zoom
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const nextVp = computeWheelViewportUpdate(
+        viewportRef.current,
+        {
+          deltaX: e.deltaX,
+          deltaY: e.deltaY,
+          deltaMode: e.deltaMode,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+        },
+        {
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top,
+        },
+      );
+      onViewportChangeRef.current(nextVp);
+    };
+    svg.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', onNativeWheel);
+  }, []);
 
   useEffect(() => {
     const svg = svgRef.current;
@@ -365,8 +523,32 @@ export function CircuitCanvas({
     [clearLongPress, onOpenContextMenu, screenToWorld],
   );
 
+  const startForcedPan = useCallback(
+    (e: React.PointerEvent, preserveSelectionOnTap = true) => {
+      e.stopPropagation();
+      if (e.button === 1) e.preventDefault();
+      clearLongPress();
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      svgRef.current?.setPointerCapture?.(e.pointerId);
+      dragRef.current = {
+        kind: 'pan',
+        startScreenX: e.clientX,
+        startScreenY: e.clientY,
+        startVpX: viewport.x,
+        startVpY: viewport.y,
+        moved: false,
+        preserveSelectionOnTap,
+      };
+    },
+    [clearLongPress, viewport.x, viewport.y],
+  );
+
   const handleBackgroundPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button === 2) return;
+    if (e.button === 1 || isSpacePanning) {
+      startForcedPan(e, true);
+      return;
+    }
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
 
@@ -417,6 +599,10 @@ export function CircuitCanvas({
   const handleNodePointerDown = useCallback(
     (e: React.PointerEvent, node: CircuitNode) => {
       if (e.button === 2) return;
+      if (e.button === 1 || isSpacePanning) {
+        startForcedPan(e, true);
+        return;
+      }
       e.stopPropagation();
 
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -468,10 +654,70 @@ export function CircuitCanvas({
     },
     [
       clearLongPress,
+      isSpacePanning,
       nodes,
       screenToWorld,
       selectedNodeIds,
+      startForcedPan,
       startLongPressTimer,
+      viewport,
+    ],
+  );
+
+  const handleSelectionBoundsPointerDown = useCallback(
+    (e: React.PointerEvent) => {
+      if (e.button === 2) return;
+      if (e.button === 1 || isSpacePanning) {
+        startForcedPan(e, true);
+        return;
+      }
+      e.stopPropagation();
+
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      svgRef.current?.setPointerCapture?.(e.pointerId);
+
+      if (pointersRef.current.size === 2) {
+        clearLongPress();
+        const pts = Array.from(pointersRef.current.values());
+        dragRef.current = {
+          kind: 'pinch',
+          startDist: Math.max(Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y), 1),
+          startMidX: (pts[0].x + pts[1].x) / 2,
+          startMidY: (pts[0].y + pts[1].y) / 2,
+          startVp: { ...viewport },
+        };
+        return;
+      }
+
+      const dragTargets = nodes.filter((n) => selectedNodeIds.has(n.id));
+      if (dragTargets.length === 0) return;
+
+      const initialPositions = new Map<string, { x: number; y: number }>();
+      for (const n of dragTargets) {
+        initialPositions.set(n.id, { x: n.x, y: n.y });
+      }
+      const { x: startWorldX, y: startWorldY } = screenToWorld(e.clientX, e.clientY);
+
+      dragRef.current = {
+        kind: 'node',
+        anchorNodeId: dragTargets[0].id,
+        startScreenX: e.clientX,
+        startScreenY: e.clientY,
+        startWorldX,
+        startWorldY,
+        initialPositions,
+        moved: false,
+        wasAlreadySelected: true,
+        shiftKey: e.shiftKey,
+      };
+    },
+    [
+      clearLongPress,
+      isSpacePanning,
+      nodes,
+      screenToWorld,
+      selectedNodeIds,
+      startForcedPan,
       viewport,
     ],
   );
@@ -479,6 +725,10 @@ export function CircuitCanvas({
   const handleGroupHeaderPointerDown = useCallback(
     (e: React.PointerEvent, group: CircuitGroup) => {
       if (e.button === 2) return;
+      if (e.button === 1 || isSpacePanning) {
+        startForcedPan(e, true);
+        return;
+      }
       e.stopPropagation();
       if (readOnly) {
         onSelectGroup(group.id);
@@ -487,6 +737,19 @@ export function CircuitCanvas({
 
       pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
       svgRef.current?.setPointerCapture?.(e.pointerId);
+
+      if (pointersRef.current.size === 2) {
+        clearLongPress();
+        const pts = Array.from(pointersRef.current.values());
+        dragRef.current = {
+          kind: 'pinch',
+          startDist: Math.max(Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y), 1),
+          startMidX: (pts[0].x + pts[1].x) / 2,
+          startMidY: (pts[0].y + pts[1].y) / 2,
+          startVp: { ...viewport },
+        };
+        return;
+      }
 
       const insideNodes = getNodesInsideGroup(group, nodes);
       const initialNodePositions = new Map<string, { x: number; y: number }>();
@@ -512,7 +775,17 @@ export function CircuitCanvas({
         groupId: group.id,
       });
     },
-    [nodes, onSelectGroup, readOnly, screenToWorld, startLongPressTimer],
+    [
+      clearLongPress,
+      isSpacePanning,
+      nodes,
+      onSelectGroup,
+      readOnly,
+      screenToWorld,
+      startForcedPan,
+      startLongPressTimer,
+      viewport,
+    ],
   );
 
   const handleGroupResizePointerDown = useCallback(
@@ -676,10 +949,12 @@ export function CircuitCanvas({
       return;
     }
 
-    if (drag.kind === 'pan') {
+    if (drag.kind === 'pan' || drag.kind === 'wire-or-pan') {
       const dx = e.clientX - drag.startScreenX;
       const dy = e.clientY - drag.startScreenY;
-      if (!drag.moved && Math.hypot(dx, dy) > 6) {
+      const panThreshold =
+        drag.kind === 'wire-or-pan' ? zoomPolicy.wirePanDeadzonePx : 6;
+      if (!drag.moved && Math.hypot(dx, dy) > panThreshold) {
         drag.moved = true;
         clearLongPress();
       }
@@ -712,7 +987,7 @@ export function CircuitCanvas({
         e.clientX - drag.startScreenX,
         e.clientY - drag.startScreenY,
       );
-      if (!drag.moved && distScreen > 6) {
+      if (!drag.moved && distScreen > zoomPolicy.nodeDragDeadzonePx) {
         drag.moved = true;
         clearLongPress();
         if (!drag.wasAlreadySelected && !drag.shiftKey) {
@@ -740,7 +1015,7 @@ export function CircuitCanvas({
         e.clientX - drag.startScreenX,
         e.clientY - drag.startScreenY,
       );
-      if (!drag.moved && distScreen > 6) {
+      if (!drag.moved && distScreen > zoomPolicy.nodeDragDeadzonePx) {
         drag.moved = true;
         clearLongPress();
         onSelectGroup(drag.groupId);
@@ -848,13 +1123,27 @@ export function CircuitCanvas({
     }
 
     if (drag.kind === 'pan') {
-      if (!drag.moved) {
+      if (!drag.moved && !drag.preserveSelectionOnTap) {
         if (pendingConnection) {
           onPendingConnectionChange(null);
           setWirePreviewEnd(null);
           setHoveredPort(null);
         } else {
           onSelectNodes(new Set(), new Set());
+        }
+      }
+      return;
+    }
+
+    if (drag.kind === 'wire-or-pan') {
+      if (!drag.moved) {
+        const nextWires = new Set(selectedWireIds);
+        if (drag.shiftKey) {
+          if (nextWires.has(drag.wireId)) nextWires.delete(drag.wireId);
+          else nextWires.add(drag.wireId);
+          onSelectNodes(selectedNodeIds, nextWires);
+        } else {
+          onSelectNodes(new Set(), new Set([drag.wireId]));
         }
       }
       return;
@@ -984,10 +1273,10 @@ export function CircuitCanvas({
             if (next.has(tappedNode.id)) next.delete(tappedNode.id);
             else next.add(tappedNode.id);
             onSelectNodes(next);
-          } else if (tappedNode.type === 'INPUT') {
+          } else if (tappedNode.type === 'INPUT' && zoomPolicy.allowNodeToggleOnTap) {
             onToggleInput(tappedNode.id);
             onSelectNodes(new Set([tappedNode.id]));
-          } else if (tappedNode.type === 'CLOCK') {
+          } else if (tappedNode.type === 'CLOCK' && zoomPolicy.allowNodeToggleOnTap) {
             onStepClock();
             onSelectNodes(new Set([tappedNode.id]));
           } else {
@@ -1036,22 +1325,7 @@ export function CircuitCanvas({
     }
   };
 
-  const handleWheel = (e: React.WheelEvent<SVGSVGElement>) => {
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const factor = e.deltaY < 0 ? 1.09 : 0.92;
-    const nextZoom = Math.min(2.4, Math.max(0.15, viewport.zoom * factor));
-    const localX = e.clientX - rect.left;
-    const localY = e.clientY - rect.top;
-    const worldX = (localX - viewport.x) / viewport.zoom;
-    const worldY = (localY - viewport.y) / viewport.zoom;
-
-    onViewportChange({
-      zoom: nextZoom,
-      x: localX - worldX * nextZoom,
-      y: localY - worldY * nextZoom,
-    });
-  };
+  // Native non-passive wheel listener attached in useEffect above handles zoom & trackpad 2D pan
 
   const handleDragOver = (e: React.DragEvent<SVGSVGElement>) => {
     if (readOnly) return;
@@ -1108,7 +1382,27 @@ export function CircuitCanvas({
     const cy = rect.height / 2;
     const worldX = (cx - viewport.x) / viewport.zoom;
     const worldY = (cy - viewport.y) / viewport.zoom;
-    const nextZoom = Math.min(2.4, Math.max(0.15, viewport.zoom * multiplier));
+    const nextZoom = clampZoom(viewport.zoom * multiplier);
+    onViewportChange({
+      zoom: nextZoom,
+      x: cx - worldX * nextZoom,
+      y: cy - worldY * nextZoom,
+    });
+  };
+
+  const applyZoomPreset = (targetZoom: number) => {
+    setIsZoomMenuOpen(false);
+    if (onSetZoom) {
+      onSetZoom(targetZoom);
+      return;
+    }
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const cx = rect.width / 2;
+    const cy = rect.height / 2;
+    const worldX = (cx - viewport.x) / viewport.zoom;
+    const worldY = (cy - viewport.y) / viewport.zoom;
+    const nextZoom = clampZoom(targetZoom);
     onViewportChange({
       zoom: nextZoom,
       x: cx - worldX * nextZoom,
@@ -1159,12 +1453,20 @@ export function CircuitCanvas({
       <svg
         ref={svgRef}
         data-testid="circuit-canvas"
-        className="relative w-full h-full block touch-none"
+        className={`relative w-full h-full block touch-none ${
+          isSpacePanning
+            ? 'cursor-grab active:cursor-grabbing'
+            : mode === 'select'
+              ? 'cursor-crosshair'
+              : 'cursor-default'
+        }`}
         onPointerDown={handleBackgroundPointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUpOrCancel}
         onPointerCancel={handlePointerUpOrCancel}
-        onWheel={handleWheel}
+        onAuxClick={(e) => {
+          if (e.button === 1) e.preventDefault();
+        }}
         onDragOver={handleDragOver}
         onDrop={handleDrop}
         onContextMenu={(e) => {
@@ -1216,9 +1518,21 @@ export function CircuitCanvas({
 
                 {/* Interactive header strip (tap to edit memo, drag to move frame + enclosed blocks) */}
                 <g
-                  className={readOnly ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'}
+                  className={
+                    isSpacePanning
+                      ? 'cursor-grab active:cursor-grabbing'
+                      : readOnly
+                        ? 'cursor-pointer'
+                        : 'cursor-grab active:cursor-grabbing'
+                  }
                   data-testid={`group-header-${group.id}`}
                   onPointerDown={(e) => handleGroupHeaderPointerDown(e, group)}
+                  onDoubleClick={(e) => {
+                    if (zoomPolicy.isOverviewGuard && onFocusGroup) {
+                      e.stopPropagation();
+                      onFocusGroup(group.id);
+                    }
+                  }}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -1273,8 +1587,8 @@ export function CircuitCanvas({
                   </text>
                 )}
 
-                {/* Bottom-right resize handle */}
-                {!readOnly && (
+                {/* Bottom-right resize handle (hidden in low-zoom overview guard to prevent misclicks) */}
+                {!readOnly && zoomPolicy.showWireHandles && !isSpacePanning && (
                   <g
                     transform={`translate(${group.width}, ${group.height})`}
                     className="cursor-nwse-resize"
@@ -1317,33 +1631,54 @@ export function CircuitCanvas({
                 data-testid={`wire-${wire.id}`}
                 data-wire-value={val}
                 opacity={isBeingRewired ? 0.25 : 1}
-                className="cursor-pointer"
+                className={isSpacePanning ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}
                 onPointerDown={(e) => {
+                  if (e.button === 2) return;
+                  if (e.button === 1 || isSpacePanning) {
+                    startForcedPan(e, true);
+                    return;
+                  }
+                  if (mode === 'select' && e.shiftKey) {
+                    // Let background marquee selection run seamlessly over dense wires
+                    return;
+                  }
                   e.stopPropagation();
                   clearLongPress();
-                  if (e.button === 2) return;
+                  pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                  svgRef.current?.setPointerCapture?.(e.pointerId);
+
+                  if (pointersRef.current.size === 2) {
+                    const pts = Array.from(pointersRef.current.values());
+                    dragRef.current = {
+                      kind: 'pinch',
+                      startDist: Math.max(Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y), 1),
+                      startMidX: (pts[0].x + pts[1].x) / 2,
+                      startMidY: (pts[0].y + pts[1].y) / 2,
+                      startVp: { ...viewport },
+                    };
+                    return;
+                  }
+
+                  dragRef.current = {
+                    kind: 'wire-or-pan',
+                    wireId: wire.id,
+                    shiftKey: e.shiftKey,
+                    startScreenX: e.clientX,
+                    startScreenY: e.clientY,
+                    startVpX: viewport.x,
+                    startVpY: viewport.y,
+                    moved: false,
+                  };
                   startLongPressTimer(e.clientX, e.clientY, {
                     type: 'wire',
                     wireId: wire.id,
                   });
                 }}
-                onPointerUp={(e) => {
-                  if (dragRef.current.kind === 'port') return;
-                  e.stopPropagation();
-                  clearLongPress();
-                  if (e.button === 2) return;
-                  const nextWires = new Set(selectedWireIds);
-                  if (e.shiftKey) {
-                    if (nextWires.has(wire.id)) nextWires.delete(wire.id);
-                    else nextWires.add(wire.id);
-                    onSelectNodes(selectedNodeIds, nextWires);
-                  } else {
-                    onSelectNodes(new Set(), new Set([wire.id]));
-                  }
-                }}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
-                  if (readOnly || !onInsertRerouteOnWire) return;
+                  if (readOnly || !onInsertRerouteOnWire || !zoomPolicy.allowWireDoubleClickReroute) {
+                    return;
+                  }
                   const { x: worldX, y: worldY } = screenToWorld(e.clientX, e.clientY);
                   onInsertRerouteOnWire(wire.id, worldX, worldY);
                 }}
@@ -1419,8 +1754,13 @@ export function CircuitCanvas({
                   strokeLinecap="round"
                 />
 
-                {/* Rewire & Delete handles when this single wire is selected */}
-                {!readOnly && isSelected && selectedWireIds.size === 1 && !isBeingRewired && (
+                {/* Rewire & Delete handles when this single wire is selected (hidden below 35% to avoid micro-handle misclicks) */}
+                {!readOnly &&
+                  zoomPolicy.showWireHandles &&
+                  !isSpacePanning &&
+                  isSelected &&
+                  selectedWireIds.size === 1 &&
+                  !isBeingRewired && (
                   <g>
                     {/* Start-end reconnect handle */}
                     <g
@@ -1617,6 +1957,55 @@ export function CircuitCanvas({
             </g>
           )}
 
+          {/* Interactive selection bounds interior (under nodes so gaps inside selection drag the cluster safely without deselecting) */}
+          {selectedNodeIds.size > 0 &&
+            (viewport.zoom < 0.72 || selectedNodeIds.size > 1) &&
+            !pendingConnection &&
+            (() => {
+              const safeZoom = Math.max(0.08, viewport.zoom);
+              let minX = Infinity;
+              let minY = Infinity;
+              let maxX = -Infinity;
+              let maxY = -Infinity;
+              for (const n of nodes) {
+                if (!selectedNodeIds.has(n.id)) continue;
+                const d = getNodeDefinition(n);
+                if (n.x < minX) minX = n.x;
+                if (n.y < minY) minY = n.y;
+                if (n.x + d.width > maxX) maxX = n.x + d.width;
+                if (n.y + d.height > maxY) maxY = n.y + d.height;
+              }
+              if (!Number.isFinite(minX)) return null;
+              const pad = Math.max(10, 12 / safeZoom);
+              const bx = minX - pad;
+              const by = minY - pad;
+              const bw = maxX - minX + pad * 2;
+              const bh = maxY - minY + pad * 2;
+              return (
+                <rect
+                  x={bx}
+                  y={by}
+                  width={bw}
+                  height={bh}
+                  rx={6 / safeZoom}
+                  fill="transparent"
+                  data-testid="selection-bounds-drag-area"
+                  className={
+                    isSpacePanning
+                      ? 'cursor-grab active:cursor-grabbing'
+                      : readOnly
+                        ? 'cursor-pointer'
+                        : 'cursor-move'
+                  }
+                  onPointerDown={handleSelectionBoundsPointerDown}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    onFocusSelection?.();
+                  }}
+                />
+              );
+            })()}
+
           {/* Nodes layer (selected nodes render on top so dragged/active cards overlap cleanly) */}
           {orderedNodes.map((node) => (
             <CircuitNodeView
@@ -1632,9 +2021,21 @@ export function CircuitCanvas({
               wireTipWorld={wirePreviewEnd ?? pendingStartPos}
               showPortLabels={showPortLabels}
               theme={theme}
+              readOnly={readOnly}
+              isPanOverride={isSpacePanning}
               onNodePointerDown={handleNodePointerDown}
               onNodeDoubleClick={(e, targetNode) => {
-                if (!readOnly && targetNode.type === 'CUSTOM' && onOpenCustomNode) {
+                if (zoomPolicy.isOverviewGuard && onFocusNode) {
+                  e.stopPropagation();
+                  onFocusNode(targetNode.id);
+                  return;
+                }
+                if (
+                  !readOnly &&
+                  zoomPolicy.allowCustomNodeDoubleClickOpen &&
+                  targetNode.type === 'CUSTOM' &&
+                  onOpenCustomNode
+                ) {
                   e.stopPropagation();
                   onOpenCustomNode(targetNode.id);
                 }
@@ -1927,136 +2328,247 @@ export function CircuitCanvas({
         />
       )}
 
-      {/* Floating Canvas Controls (Mode + Zoom + Help) */}
+      {/* Floating Canvas Controls (Quiet Overview Guard + Mode + Zoom Presets + Help) */}
       <WarmTooltipGroup delay={240} warmWindow={400} travel={200} lean={3}>
-        <div
-          data-testid="canvas-controls-toolbar"
-          className="absolute right-3 bottom-3 z-20 flex items-center gap-0.5 surface-floating border border-[var(--border-strong)] rounded-lg p-1"
-        >
-          <WarmTooltip
-            content="キャンバス移動・操作"
-            side="top"
-            size="sm"
-            surfaceColor={tip.surfaceColor}
-            inkColor={tip.inkColor}
-          >
-            <button
-              type="button"
-              onClick={() => onModeChange('pan')}
-              aria-label="移動モード"
-              aria-pressed={mode === 'pan'}
-              className={`h-8 px-2.5 rounded-md flex items-center justify-center gap-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                mode === 'pan'
-                  ? 'bg-[var(--surface-active)] text-[var(--text-primary)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
-              }`}
+        <div className="absolute right-3 bottom-3 z-20 flex flex-col sm:flex-row items-end sm:items-center gap-2 pointer-events-none">
+          {zoomPolicy.isOverviewGuard && (
+            <div
+              data-testid="overview-guard-indicator"
+              className="pointer-events-auto h-10 surface-floating border border-[var(--border-strong)] rounded-lg px-2.5 flex items-center gap-2 text-xs text-[var(--text-secondary)] whitespace-nowrap"
             >
-              <Hand className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">操作</span>
-            </button>
-          </WarmTooltip>
-
-          <WarmTooltip
-            content="囲み選択・複数選択"
-            side="top"
-            size="sm"
-            surfaceColor={tip.surfaceColor}
-            inkColor={tip.inkColor}
-          >
-            <button
-              type="button"
-              onClick={() => onModeChange('select')}
-              aria-label="範囲選択モード"
-              aria-pressed={mode === 'select'}
-              className={`h-8 px-2.5 rounded-md flex items-center justify-center gap-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                mode === 'select'
-                  ? 'bg-[var(--surface-active)] text-[var(--text-primary)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
-              }`}
-            >
-              <SquareDashedMousePointer className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">複数選択</span>
-            </button>
-          </WarmTooltip>
+              <span>俯瞰中 · 誤配線防止</span>
+              <button
+                type="button"
+                data-testid="overview-guard-zoomin-btn"
+                onClick={() => {
+                  const hasSelection =
+                    selectedNodeIds.size > 0 ||
+                    selectedWireIds.size > 0 ||
+                    selectedGroupId !== null;
+                  if (hasSelection && onFocusSelection) {
+                    onFocusSelection();
+                  } else {
+                    applyZoomPreset(0.85);
+                  }
+                }}
+                className="h-7 px-2 rounded-md text-xs font-semibold text-[var(--brand-primary)] hover:bg-[var(--surface-hover)] transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {selectedNodeIds.size > 0 || selectedWireIds.size > 0 || selectedGroupId !== null
+                  ? '選択へ拡大'
+                  : '拡大して編集'}
+              </button>
+            </div>
+          )}
 
           <div
-            className="w-px h-4 bg-[var(--border-subtle)] mx-1"
-            aria-hidden="true"
-          />
-
-          <WarmTooltip
-            content="縮小"
-            side="top"
-            size="sm"
-            surfaceColor={tip.surfaceColor}
-            inkColor={tip.inkColor}
+            ref={zoomMenuRef}
+            data-testid="canvas-controls-toolbar"
+            className="pointer-events-auto relative flex items-center gap-0.5 surface-floating border border-[var(--border-strong)] rounded-lg p-1"
           >
-            <button
-              type="button"
-              onClick={() => zoomStep(0.85)}
-              aria-label="縮小"
-              className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-            >
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-          </WarmTooltip>
+            {isZoomMenuOpen && (
+              <div
+                data-testid="zoom-presets-menu"
+                role="menu"
+                aria-label="ズーム切替"
+                className="absolute right-10 bottom-full mb-2 w-48 surface-floating border border-[var(--border-strong)] rounded-lg p-1.5 shadow-lg flex flex-col gap-0.5 z-30"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="zoom-preset-fit"
+                  onClick={() => {
+                    setIsZoomMenuOpen(false);
+                    onFitView();
+                  }}
+                  className="h-8 px-2.5 rounded-md text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center justify-between transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Maximize2 className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                    全体を表示
+                  </span>
+                  <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">0</span>
+                </button>
+                {onFocusSelection && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="zoom-preset-focus"
+                    disabled={
+                      selectedNodeIds.size === 0 &&
+                      selectedWireIds.size === 0 &&
+                      selectedGroupId === null
+                    }
+                    onClick={() => {
+                      setIsZoomMenuOpen(false);
+                      onFocusSelection();
+                    }}
+                    className="h-8 px-2.5 rounded-md text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-between transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <ScanSearch className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                      選択箇所へ拡大
+                    </span>
+                    <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">F</span>
+                  </button>
+                )}
+                <div className="my-1 h-px bg-[var(--border-subtle)]" />
+                {[
+                  { label: '50%', value: 0.5, shortcut: '' },
+                  { label: '100%（標準）', value: 1, shortcut: '1' },
+                  { label: '150%', value: 1.5, shortcut: '' },
+                ].map((preset) => (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    role="menuitem"
+                    data-testid={`zoom-preset-${Math.round(preset.value * 100)}`}
+                    onClick={() => applyZoomPreset(preset.value)}
+                    className="h-8 px-2.5 rounded-md text-xs text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center justify-between transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <span className="font-mono-tabular">{preset.label}</span>
+                    {preset.shortcut && (
+                      <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+                        {preset.shortcut}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
 
-          <WarmTooltip
-            content="回路全体を画面に収める"
-            side="top"
-            size="sm"
-            surfaceColor={tip.surfaceColor}
-            inkColor={tip.inkColor}
-          >
-            <button
-              type="button"
-              onClick={onFitView}
-              aria-label="全体を表示"
-              className="h-8 px-2 rounded-md flex items-center justify-center gap-1 text-xs font-mono-tabular text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors whitespace-nowrap cursor-pointer"
+            <WarmTooltip
+              content="キャンバス移動・操作 (Space押下でも移動)"
+              side="top"
+              size="sm"
+              surfaceColor={tip.surfaceColor}
+              inkColor={tip.inkColor}
             >
-              <span>{Math.round(viewport.zoom * 100)}%</span>
-              <Maximize2 className="w-3 h-3 text-[var(--text-muted)] hidden sm:inline" />
-            </button>
-          </WarmTooltip>
+              <button
+                type="button"
+                onClick={() => onModeChange('pan')}
+                aria-label="移動モード"
+                aria-pressed={mode === 'pan'}
+                className={`h-8 px-2.5 rounded-md flex items-center justify-center gap-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  mode === 'pan' || isSpacePanning
+                    ? 'bg-[var(--surface-active)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+                }`}
+              >
+                <Hand className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">操作</span>
+              </button>
+            </WarmTooltip>
 
-          <WarmTooltip
-            content="拡大"
-            side="top"
-            size="sm"
-            surfaceColor={tip.surfaceColor}
-            inkColor={tip.inkColor}
-          >
-            <button
-              type="button"
-              onClick={() => zoomStep(1.18)}
-              aria-label="拡大"
-              className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+            <WarmTooltip
+              content="囲み選択・複数選択"
+              side="top"
+              size="sm"
+              surfaceColor={tip.surfaceColor}
+              inkColor={tip.inkColor}
             >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          </WarmTooltip>
+              <button
+                type="button"
+                onClick={() => onModeChange('select')}
+                aria-label="範囲選択モード"
+                aria-pressed={mode === 'select'}
+                className={`h-8 px-2.5 rounded-md flex items-center justify-center gap-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  mode === 'select' && !isSpacePanning
+                    ? 'bg-[var(--surface-active)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+                }`}
+              >
+                <SquareDashedMousePointer className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">複数選択</span>
+              </button>
+            </WarmTooltip>
 
-          <div
-            className="w-px h-4 bg-[var(--border-subtle)] mx-1"
-            aria-hidden="true"
-          />
+            <div
+              className="w-px h-4 bg-[var(--border-subtle)] mx-1"
+              aria-hidden="true"
+            />
 
-          <WarmTooltip
-            content="使い方ガイド"
-            side="top"
-            size="sm"
-            surfaceColor={tip.surfaceColor}
-            inkColor={tip.inkColor}
-          >
-            <button
-              type="button"
-              onClick={onOpenHelp}
-              aria-label="使い方ガイド"
-              className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+            <WarmTooltip
+              content="縮小"
+              shortcut="-"
+              side="top"
+              size="sm"
+              surfaceColor={tip.surfaceColor}
+              inkColor={tip.inkColor}
             >
-              <HelpCircle className="w-3.5 h-3.5" />
-            </button>
-          </WarmTooltip>
+              <button
+                type="button"
+                onClick={() => zoomStep(0.85)}
+                aria-label="縮小"
+                className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+            </WarmTooltip>
+
+            <WarmTooltip
+              content="ズーム倍率・全体表示メニュー"
+              side="top"
+              size="sm"
+              surfaceColor={tip.surfaceColor}
+              inkColor={tip.inkColor}
+            >
+              <button
+                type="button"
+                data-testid="zoom-presets-trigger"
+                onClick={() => setIsZoomMenuOpen((prev) => !prev)}
+                aria-label="ズーム倍率メニュー"
+                aria-expanded={isZoomMenuOpen}
+                className={`h-8 px-2 rounded-md flex items-center justify-center gap-1 text-xs font-mono-tabular transition-colors whitespace-nowrap cursor-pointer ${
+                  isZoomMenuOpen
+                    ? 'bg-[var(--surface-active)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+                }`}
+              >
+                <span>{Math.round(viewport.zoom * 100)}%</span>
+                <ChevronUp className="w-3 h-3 text-[var(--text-muted)] hidden sm:inline" />
+              </button>
+            </WarmTooltip>
+
+            <WarmTooltip
+              content="拡大"
+              shortcut="+"
+              side="top"
+              size="sm"
+              surfaceColor={tip.surfaceColor}
+              inkColor={tip.inkColor}
+            >
+              <button
+                type="button"
+                onClick={() => zoomStep(1.18)}
+                aria-label="拡大"
+                className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </WarmTooltip>
+
+            <div
+              className="w-px h-4 bg-[var(--border-subtle)] mx-1"
+              aria-hidden="true"
+            />
+
+            <WarmTooltip
+              content="使い方ガイド"
+              side="top"
+              size="sm"
+              surfaceColor={tip.surfaceColor}
+              inkColor={tip.inkColor}
+            >
+              <button
+                type="button"
+                onClick={onOpenHelp}
+                aria-label="使い方ガイド"
+                className="h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+              </button>
+            </WarmTooltip>
+          </div>
         </div>
       </WarmTooltipGroup>
     </div>
