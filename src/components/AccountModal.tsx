@@ -50,7 +50,7 @@ export function AccountModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[var(--scrim)] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-[var(--scrim)] flex items-end sm:items-center justify-center pt-[var(--safe-top)] px-0 pb-0 sm:pt-[calc(1rem+var(--safe-top))] sm:pb-[calc(1rem+var(--safe-bottom))] sm:pl-[calc(1rem+var(--safe-left))] sm:pr-[calc(1rem+var(--safe-right))]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="account-modal-title"
@@ -58,7 +58,7 @@ export function AccountModal({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-md max-h-[88vh] surface-floating border border-[var(--border-subtle)] rounded-t-2xl sm:rounded-xl flex flex-col overflow-hidden"
+        className="w-full sm:max-w-md max-h-[min(88dvh,calc(100dvh-var(--safe-top)-0.75rem))] sm:max-h-[calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom))] pl-[var(--safe-left)] pr-[var(--safe-right)] sm:pl-0 sm:pr-0 surface-floating border border-[var(--border-subtle)] rounded-t-2xl sm:rounded-xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3 shrink-0">
@@ -78,7 +78,7 @@ export function AccountModal({
           </button>
         </div>
 
-        <div className="p-5 overflow-y-auto space-y-5">
+        <div className="px-5 pt-5 pb-[calc(1.25rem+var(--safe-bottom))] sm:pb-5 overflow-y-auto space-y-5">
           {!user ? (
             <>
               <div className="space-y-2">

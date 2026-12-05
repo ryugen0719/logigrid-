@@ -85,7 +85,7 @@ export function CircuitSearchModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--scrim)] px-4 pt-16 sm:pt-24"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--scrim)] pt-[calc(3.5rem+var(--safe-top))] sm:pt-[calc(6rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))]"
       onClick={onClose}
       data-testid="circuit-search-modal"
     >

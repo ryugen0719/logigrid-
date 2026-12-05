@@ -158,7 +158,7 @@ export function CustomCircuitModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[var(--scrim)] animate-modal-backdrop"
+      className="fixed inset-0 z-50 flex items-center justify-center pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))] bg-[var(--scrim)] animate-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="custom-circuit-modal-title"
@@ -169,7 +169,7 @@ export function CustomCircuitModal({
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-lg surface-floating border border-[var(--border-strong)] rounded-xl overflow-hidden flex flex-col max-h-[90vh] animate-modal-panel"
+        className="w-full max-w-lg surface-floating border border-[var(--border-strong)] rounded-xl overflow-hidden flex flex-col max-h-[calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom))] animate-modal-panel"
       >
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">

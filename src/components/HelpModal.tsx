@@ -31,14 +31,14 @@ export function HelpModal({ isOpen, theme, onClose }: HelpModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[var(--scrim)] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-[var(--scrim)] flex items-end sm:items-center justify-center pt-[var(--safe-top)] px-0 pb-0 sm:pt-[calc(1rem+var(--safe-top))] sm:pb-[calc(1rem+var(--safe-bottom))] sm:pl-[calc(1rem+var(--safe-left))] sm:pr-[calc(1rem+var(--safe-right))]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="help-modal-title"
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-lg max-h-[88vh] surface-floating border border-[var(--border-subtle)] rounded-t-2xl sm:rounded-xl flex flex-col overflow-hidden"
+        className="w-full sm:max-w-lg max-h-[min(88dvh,calc(100dvh-var(--safe-top)-0.75rem))] sm:max-h-[calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom))] pl-[var(--safe-left)] pr-[var(--safe-right)] sm:pl-0 sm:pr-0 surface-floating border border-[var(--border-subtle)] rounded-t-2xl sm:rounded-xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-4 shrink-0">
@@ -58,7 +58,7 @@ export function HelpModal({ isOpen, theme, onClose }: HelpModalProps) {
           </button>
         </div>
 
-        <div className="px-5 py-4 overflow-y-auto space-y-6">
+        <div className="px-5 pt-4 pb-[calc(1rem+var(--safe-bottom))] sm:pb-4 overflow-y-auto space-y-6">
           <div className="p-3.5 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border-subtle)] space-y-1">
             <h3 className="text-xs font-semibold text-[var(--text-primary)]">
               LogiGrid について

@@ -195,7 +195,7 @@ export function ChallengePanel({
     return (
       <div
         data-testid="challenge-clear-next-banner"
-        className="animate-palette-enter absolute bottom-16 lg:bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 surface-floating border border-[#1D9A61] dark:border-[#2CC47F] rounded-xl pl-3.5 pr-2 py-2 max-w-[calc(100%-24px)] shadow-md"
+        className="animate-palette-enter absolute bottom-16 lg:bottom-[calc(1.25rem+var(--safe-bottom))] left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 surface-floating border border-[#1D9A61] dark:border-[#2CC47F] rounded-xl pl-3.5 pr-2 py-2 max-w-[calc(100%-1.5rem-var(--safe-left)-var(--safe-right))] shadow-md"
       >
         <div className="flex items-center gap-2 min-w-0">
           <CheckCircle2
@@ -272,7 +272,7 @@ export function ChallengePanel({
       <>
         <div
           data-testid="challenge-panel-collapsed"
-          className="absolute top-[60px] right-3 z-20 flex items-center gap-1.5"
+          className="absolute top-[var(--editor-overlay-top)] right-[calc(0.75rem+var(--safe-right))] z-20 flex items-center gap-1.5"
         >
           <button
             type="button"
@@ -307,7 +307,7 @@ export function ChallengePanel({
       <aside
         data-testid="challenge-panel"
         aria-label="課題ミッションと自動採点パネル"
-        className="absolute top-[60px] right-3 z-20 w-[min(324px,calc(100%-24px))] xl:w-[344px] max-h-[calc(100%-72px)] surface-floating rounded-xl border border-[var(--border-strong)] flex flex-col overflow-hidden"
+        className="absolute top-[var(--editor-overlay-top)] right-[calc(0.75rem+var(--safe-right))] z-20 w-[min(324px,calc(100%-1.5rem-var(--safe-left)-var(--safe-right)))] xl:w-[344px] max-h-[calc(100%-var(--editor-overlay-top)-0.75rem)] lg:max-h-[calc(100%-var(--editor-overlay-top)-0.75rem-var(--safe-bottom))] surface-floating rounded-xl border border-[var(--border-strong)] flex flex-col overflow-hidden"
       >
       {/* Header with World Icon, Stage Code, Quick Prev/Next Switcher & Stars */}
       <div className="px-3.5 py-2.5 border-b border-[var(--border-divider)] flex items-center justify-between gap-2 shrink-0">

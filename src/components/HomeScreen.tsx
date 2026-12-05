@@ -1036,8 +1036,10 @@ export function HomeScreen({
           {/* Frosted Glass Home Header */}
           <header
             data-home-interactive="true"
-            className="sticky top-0 z-30 h-12 shrink-0 surface-header-glass px-3 sm:px-5 flex items-center justify-between gap-2"
+            data-testid="home-header"
+            className="sticky top-0 z-30 min-h-[var(--topbar-height)] shrink-0 surface-header-glass pt-[var(--safe-top)] pl-[calc(0.75rem+var(--safe-left))] pr-[calc(0.75rem+var(--safe-right))] sm:pl-[calc(1.25rem+var(--safe-left))] sm:pr-[calc(1.25rem+var(--safe-right))]"
           >
+            <div className="h-12 w-full flex items-center justify-between gap-2">
             <a
               href={HOME_PATH}
               onClick={(e) => {
@@ -1125,9 +1127,10 @@ export function HomeScreen({
                 </button>
               </WarmTooltip>
             </div>
+            </div>
           </header>
 
-          <div className="relative z-[1] w-full max-w-6xl mx-auto px-4 sm:px-8 pt-5 sm:pt-8 pb-20 space-y-6 flex-1">
+          <div className="relative z-[1] w-full max-w-6xl mx-auto pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))] sm:pl-[calc(2rem+var(--safe-left))] sm:pr-[calc(2rem+var(--safe-right))] pt-5 sm:pt-8 pb-20 space-y-6 flex-1">
             {/* Compact Architectural TechText Hero */}
             <section className="flex flex-col items-center text-center pt-1 pb-2">
               <h1 className="sr-only">LogiGrid — 論理回路シミュレータ</h1>
@@ -1501,7 +1504,7 @@ export function HomeScreen({
             aria-labelledby="about-logigrid-heading"
             className="relative z-[1] w-full border-t border-[var(--border-subtle)] bg-[var(--surface-panel)] cursor-default"
           >
-            <div className="max-w-6xl mx-auto px-4 sm:px-8 py-7">
+            <div className="max-w-6xl mx-auto pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))] sm:pl-[calc(2rem+var(--safe-left))] sm:pr-[calc(2rem+var(--safe-right))] pt-7 pb-[calc(1.75rem+var(--safe-bottom))]">
               <div
                 data-testid="home-site-about"
                 className="grid grid-cols-1 md:grid-cols-12 gap-7 pb-6 border-b border-[var(--border-divider)]"

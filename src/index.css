@@ -7,6 +7,14 @@
   --font-sans: 'IBM Plex Sans JP', system-ui, -apple-system, 'Hiragino Sans', sans-serif;
   --font-mono: 'IBM Plex Mono', 'IBM Plex Sans JP', ui-monospace, SFMono-Regular, monospace;
 
+  /* iOS Safe Area insets (0px on non-notched / desktop viewports) */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --topbar-height: calc(3rem + var(--safe-top));
+  --editor-overlay-top: calc(var(--topbar-height) + 0.75rem);
+
   /* LogiGrid Light Studio Palette */
   --surface-app: #F3F5FA;
   --surface-canvas: #F8F9FC;

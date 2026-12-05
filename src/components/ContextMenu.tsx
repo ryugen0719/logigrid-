@@ -112,16 +112,23 @@ export function ContextMenu({
 
   if (!target) return null;
 
+  const rootStyle =
+    typeof window !== 'undefined'
+      ? window.getComputedStyle(document.documentElement)
+      : null;
+  const safeTop = parseFloat(rootStyle?.getPropertyValue('--safe-top') || '0') || 0;
+  const safeRight = parseFloat(rootStyle?.getPropertyValue('--safe-right') || '0') || 0;
+  const safeBottom = parseFloat(rootStyle?.getPropertyValue('--safe-bottom') || '0') || 0;
+  const safeLeft = parseFloat(rootStyle?.getPropertyValue('--safe-left') || '0') || 0;
+
   const menuWidth = 204;
   const menuHeight = readOnly ? 164 : 290;
-  const left = Math.min(
-    Math.max(12, target.screenX),
-    Math.max(12, window.innerWidth - menuWidth - 12),
-  );
-  const top = Math.min(
-    Math.max(56, target.screenY),
-    Math.max(56, window.innerHeight - menuHeight - 12),
-  );
+  const minLeft = 12 + safeLeft;
+  const maxLeft = Math.max(minLeft, window.innerWidth - menuWidth - 12 - safeRight);
+  const left = Math.min(Math.max(minLeft, target.screenX), maxLeft);
+  const minTop = 56 + safeTop;
+  const maxTop = Math.max(minTop, window.innerHeight - menuHeight - 12 - safeBottom);
+  const top = Math.min(Math.max(minTop, target.screenY), maxTop);
 
   const itemClass =
     'h-9 px-2.5 rounded-md text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center gap-2.5 text-left transition-colors cursor-pointer';

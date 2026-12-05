@@ -107,7 +107,7 @@ export function SelectionToolbar({
     <WarmTooltipGroup delay={240} warmWindow={400} travel={200} lean={3}>
       <div
         data-testid="selection-toolbar"
-        className="absolute top-[60px] left-1/2 -translate-x-1/2 z-25 max-w-[calc(100%-24px)] surface-floating border border-[var(--border-strong)] rounded-xl px-1.5 py-1 flex items-center gap-0.5 overflow-x-auto no-scrollbar"
+        className="absolute top-[var(--editor-overlay-top)] left-1/2 -translate-x-1/2 z-25 max-w-[calc(100%-1.5rem-var(--safe-left)-var(--safe-right))] surface-floating border border-[var(--border-strong)] rounded-xl px-1.5 py-1 flex items-center gap-0.5 overflow-x-auto no-scrollbar"
       >
         {selectedGroupId && totalSelected === 0 && (
           <>

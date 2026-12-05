@@ -175,7 +175,11 @@ export function TopBar({
 
   return (
     <WarmTooltipGroup delay={240} warmWindow={400} travel={220} lean={3}>
-      <header className="h-12 shrink-0 z-30 surface-header-glass px-2 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-2">
+      <header
+        data-testid="editor-topbar"
+        className="min-h-[var(--topbar-height)] shrink-0 z-30 surface-header-glass pt-[var(--safe-top)] pl-[calc(0.5rem+var(--safe-left))] pr-[calc(0.5rem+var(--safe-right))] sm:pl-[calc(1rem+var(--safe-left))] sm:pr-[calc(1rem+var(--safe-right))]"
+      >
+        <div className="h-12 w-full flex items-center justify-between gap-1.5 sm:gap-2">
         {/* Left: App Brand + Breadcrumb (Project / Sub-Circuit or Challenge) */}
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
           {subCircuitContext ? (
@@ -762,6 +766,7 @@ export function TopBar({
               </WarmTooltip>
             </>
           )}
+        </div>
         </div>
       </header>
     </WarmTooltipGroup>

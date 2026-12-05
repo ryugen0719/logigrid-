@@ -36,8 +36,10 @@ export function GroupInspector({
     <aside
       data-testid="group-inspector"
       aria-label="グループ枠とメモの編集"
-      className={`absolute left-3 bottom-3 sm:top-[60px] sm:bottom-auto z-25 w-[min(320px,calc(100%-24px))] surface-floating border border-[var(--border-strong)] rounded-xl p-3.5 space-y-3 ${
-        dockSide === 'left' ? 'sm:left-3 sm:right-auto' : 'sm:left-auto sm:right-3'
+      className={`absolute left-[calc(0.75rem+var(--safe-left))] bottom-3 lg:bottom-[calc(0.75rem+var(--safe-bottom))] sm:top-[var(--editor-overlay-top)] sm:bottom-auto z-25 w-[min(320px,calc(100%-1.5rem-var(--safe-left)-var(--safe-right)))] max-h-[calc(100%-var(--editor-overlay-top)-0.75rem)] overflow-y-auto surface-floating border border-[var(--border-strong)] rounded-xl p-3.5 space-y-3 ${
+        dockSide === 'left'
+          ? 'sm:left-[calc(0.75rem+var(--safe-left))] sm:right-auto'
+          : 'sm:left-auto sm:right-[calc(0.75rem+var(--safe-right))]'
       }`}
     >
       <div className="flex items-start justify-between gap-2">

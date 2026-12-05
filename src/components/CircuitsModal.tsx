@@ -259,7 +259,7 @@ export function CircuitsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[var(--scrim)] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-[var(--scrim)] flex items-end sm:items-center justify-center pt-[var(--safe-top)] px-0 pb-0 sm:pt-[calc(1rem+var(--safe-top))] sm:pb-[calc(1rem+var(--safe-bottom))] sm:pl-[calc(1rem+var(--safe-left))] sm:pr-[calc(1rem+var(--safe-right))]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="circuits-modal-title"
@@ -267,7 +267,7 @@ export function CircuitsModal({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-xl max-h-[86vh] surface-floating border border-[var(--border-subtle)] rounded-t-2xl sm:rounded-xl flex flex-col overflow-hidden"
+        className="w-full sm:max-w-xl max-h-[min(86dvh,calc(100dvh-var(--safe-top)-0.75rem))] sm:max-h-[calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom))] pb-[var(--safe-bottom)] sm:pb-0 pl-[var(--safe-left)] pr-[var(--safe-right)] sm:pl-0 sm:pr-0 surface-floating border border-[var(--border-subtle)] rounded-t-2xl sm:rounded-xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Focused Header with Primary Action */}

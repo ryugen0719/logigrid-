@@ -2172,7 +2172,7 @@ export function CircuitCanvas({
 
       {/* Tap-to-Wire / Tap-to-Rewire Guidance */}
       {pendingConnection && (
-        <div className="absolute top-[60px] left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 surface-floating border border-[var(--border-strong)] rounded-lg px-3.5 py-2 max-w-[calc(100vw-24px)]">
+        <div className="absolute top-[var(--editor-overlay-top)] left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 surface-floating border border-[var(--border-strong)] rounded-lg px-3.5 py-2 max-w-[calc(100%-1.5rem-var(--safe-left)-var(--safe-right))]">
           <span className="text-xs font-medium text-[var(--text-primary)] truncate">
             {pendingConnection.replacingWireId
               ? 'つなぎ変え先の部品または端子（○）をタップ'
@@ -2196,7 +2196,7 @@ export function CircuitCanvas({
 
       {/* Cycle / Oscillation subtle notice */}
       {simulation.hasCycle && !pendingConnection && !readOnly && (
-        <div className="absolute top-[60px] left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 surface-floating border border-[var(--signal-high-border)] rounded-lg px-3.5 py-2 text-xs text-[var(--signal-high-text)] whitespace-nowrap">
+        <div className="absolute top-[var(--editor-overlay-top)] left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 surface-floating border border-[var(--signal-high-border)] rounded-lg px-3.5 py-2 max-w-[calc(100%-1.5rem-var(--safe-left)-var(--safe-right))] text-xs text-[var(--signal-high-text)] whitespace-nowrap">
           <span>循環・発振回路を検出（安定上限で停止中）</span>
         </div>
       )}
@@ -2207,7 +2207,7 @@ export function CircuitCanvas({
         <WarmTooltipGroup delay={240} warmWindow={400} travel={200} lean={3}>
           <div
             data-testid="clock-controller"
-            className="absolute top-[60px] left-3 z-20 flex items-center gap-1 surface-floating border border-[var(--border-strong)] rounded-lg px-1.5 py-1"
+            className="absolute top-[var(--editor-overlay-top)] left-[calc(0.75rem+var(--safe-left))] z-20 flex items-center gap-1 surface-floating border border-[var(--border-strong)] rounded-lg px-1.5 py-1"
           >
             <WarmTooltip
               content={clockRunning ? 'クロックを一時停止' : 'クロックを自動再生'}
@@ -2330,7 +2330,7 @@ export function CircuitCanvas({
 
       {/* Floating Canvas Controls (Quiet Overview Guard + Mode + Zoom Presets + Help) */}
       <WarmTooltipGroup delay={240} warmWindow={400} travel={200} lean={3}>
-        <div className="absolute right-3 bottom-3 z-20 flex flex-col sm:flex-row items-end sm:items-center gap-2 pointer-events-none">
+        <div className="absolute right-[calc(0.75rem+var(--safe-right))] bottom-3 lg:bottom-[calc(0.75rem+var(--safe-bottom))] z-20 flex flex-col sm:flex-row items-end sm:items-center gap-2 pointer-events-none">
           {zoomPolicy.isOverviewGuard && (
             <div
               data-testid="overview-guard-indicator"

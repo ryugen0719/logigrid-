@@ -4928,7 +4928,7 @@ export default function App() {
   }, [activeChallenge, present.nodes]);
 
   return (
-    <div className="h-[100dvh] w-screen flex flex-col overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+    <div className="h-[100dvh] w-full flex flex-col overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
       {activeView === 'home' ? (
         <HomeScreen
           circuits={circuits}
@@ -5084,7 +5084,7 @@ export default function App() {
 
           <div
             key={`editor-palette-${editorOpenSeq}`}
-            className="animate-editor-palette order-2 lg:order-1 shrink-0 lg:h-full lg:pt-12"
+            className="animate-editor-palette order-2 lg:order-1 shrink-0 lg:h-full lg:pt-[var(--topbar-height)]"
           >
               <ComponentPalette
                 customLibrary={customLibrary}
@@ -5556,9 +5556,9 @@ export default function App() {
             className={
               activeView === 'editor'
                 ? activeChallenge
-                  ? 'data-[inline=false]:!left-3 data-[inline=false]:!right-auto data-[inline=false]:!bottom-[calc(146px+env(safe-area-inset-bottom,0px))] lg:data-[inline=false]:!left-[254px] lg:data-[inline=false]:!bottom-16 max-[600px]:data-[inline=false]:!left-3 max-[600px]:data-[inline=false]:!right-auto max-[600px]:data-[inline=false]:!bottom-[calc(172px+env(safe-area-inset-bottom,0px))] [&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
-                  : 'data-[inline=false]:!right-3 data-[inline=false]:!bottom-[calc(178px+env(safe-area-inset-bottom,0px))] lg:data-[inline=false]:!bottom-16 max-[600px]:data-[inline=false]:!right-3 max-[600px]:data-[inline=false]:!bottom-[calc(172px+env(safe-area-inset-bottom,0px))] [&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
-                : '[&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
+                  ? 'data-[inline=false]:!left-[calc(0.75rem+var(--safe-left))] data-[inline=false]:!right-auto data-[inline=false]:!bottom-[calc(146px+var(--safe-bottom))] lg:data-[inline=false]:!left-[calc(254px+var(--safe-left))] lg:data-[inline=false]:!bottom-[calc(4rem+var(--safe-bottom))] max-[600px]:data-[inline=false]:!left-[calc(0.75rem+var(--safe-left))] max-[600px]:data-[inline=false]:!right-auto max-[600px]:data-[inline=false]:!bottom-[calc(172px+var(--safe-bottom))] [&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
+                  : 'data-[inline=false]:!right-[calc(0.75rem+var(--safe-right))] data-[inline=false]:!bottom-[calc(178px+var(--safe-bottom))] lg:data-[inline=false]:!bottom-[calc(4rem+var(--safe-bottom))] max-[600px]:data-[inline=false]:!right-[calc(0.75rem+var(--safe-right))] max-[600px]:data-[inline=false]:!bottom-[calc(172px+var(--safe-bottom))] [&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
+                : 'data-[inline=false]:!right-[calc(1rem+var(--safe-right))] data-[inline=false]:!bottom-[calc(1rem+var(--safe-bottom))] max-[600px]:data-[inline=false]:!left-[calc(0.75rem+var(--safe-left))] max-[600px]:data-[inline=false]:!right-[calc(0.75rem+var(--safe-right))] [&_[role=status]]:border [&_[role=status]]:border-[var(--border-strong)] [&_[role=status]]:shadow-[var(--shadow-floating)]'
             }
           />
         </div>

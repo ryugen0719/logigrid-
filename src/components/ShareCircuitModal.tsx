@@ -298,7 +298,7 @@ export function ShareCircuitModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))] bg-black/45 backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -308,7 +308,7 @@ export function ShareCircuitModal({
         aria-modal="true"
         aria-labelledby="share-modal-title"
         data-testid="share-circuit-modal"
-        className="w-full max-w-lg surface-floating border border-[var(--border-strong)] rounded-xl overflow-hidden flex flex-col max-h-[90vh]"
+        className="w-full max-w-lg surface-floating border border-[var(--border-strong)] rounded-xl overflow-hidden flex flex-col max-h-[calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom))]"
       >
         {/* Modal Header */}
         <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">

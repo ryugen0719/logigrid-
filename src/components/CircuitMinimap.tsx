@@ -233,7 +233,7 @@ export function CircuitMinimap({
   return (
     <div
       data-testid="circuit-minimap"
-      className="hidden sm:block absolute bottom-3 left-3 z-20 select-none"
+      className="hidden sm:block absolute bottom-3 lg:bottom-[calc(0.75rem+var(--safe-bottom))] left-[calc(0.75rem+var(--safe-left))] z-20 select-none"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div

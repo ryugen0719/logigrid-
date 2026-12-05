@@ -50,7 +50,7 @@ export function ConfirmDeleteModal({
         e.stopPropagation();
         onCancel();
       }}
-      className="fixed inset-0 z-50 bg-[var(--scrim)] flex items-center justify-center p-4 animate-modal-backdrop"
+      className="fixed inset-0 z-50 bg-[var(--scrim)] flex items-center justify-center pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))] animate-modal-backdrop"
     >
       <div
         onClick={(e) => e.stopPropagation()}

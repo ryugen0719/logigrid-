@@ -40,7 +40,7 @@ export function SharedCircuitInfoCard({
     <aside
       data-testid="shared-circuit-info-card"
       aria-label="共有回路の情報"
-      className="absolute right-3 top-[60px] z-20 w-[min(328px,calc(100%-24px))] max-h-[calc(100%-76px)] overflow-y-auto surface-floating border border-[var(--border-strong)] rounded-xl p-4 space-y-3"
+      className="absolute right-[calc(0.75rem+var(--safe-right))] top-[var(--editor-overlay-top)] z-20 w-[min(328px,calc(100%-1.5rem-var(--safe-left)-var(--safe-right)))] max-h-[calc(100%-var(--editor-overlay-top)-1rem)] overflow-y-auto surface-floating border border-[var(--border-strong)] rounded-xl p-4 space-y-3"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 space-y-0.5">

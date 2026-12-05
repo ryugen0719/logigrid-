@@ -419,7 +419,7 @@ export function SettingsModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16, ease: 'easeOut' }}
-          className="fixed inset-0 z-50 bg-[var(--scrim)] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-[var(--scrim)] flex items-end sm:items-center justify-center pt-[var(--safe-top)] px-0 pb-0 sm:p-4 sm:pt-[calc(1rem+var(--safe-top))] sm:pb-[calc(1rem+var(--safe-bottom))] sm:pl-[calc(1rem+var(--safe-left))] sm:pr-[calc(1rem+var(--safe-right))]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="settings-modal-title"
@@ -432,12 +432,12 @@ export function SettingsModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.98, y: 8 }}
             transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.85 }}
-            className="w-full sm:max-w-[708px] h-[88vh] sm:h-[676px] max-h-[88vh] sm:max-h-[90vh] bg-[var(--surface-panel)] border border-[var(--border-subtle)] rounded-t-2xl sm:rounded-2xl shadow-[0_24px_64px_rgba(15,23,42,0.18)] dark:shadow-[0_28px_72px_rgba(0,0,0,0.52)] flex flex-col sm:flex-row overflow-hidden"
+            className="w-full sm:max-w-[708px] h-[min(88dvh,calc(100dvh-var(--safe-top)-0.75rem))] sm:h-[676px] max-h-[calc(100dvh-var(--safe-top)-0.75rem)] sm:max-h-[calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom))] bg-[var(--surface-panel)] border border-[var(--border-subtle)] rounded-t-2xl sm:rounded-2xl shadow-[0_24px_64px_rgba(15,23,42,0.18)] dark:shadow-[0_28px_72px_rgba(0,0,0,0.52)] flex flex-col sm:flex-row overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Mobile Top Header + Horizontal Category Tabs (< sm) */}
             <div className="sm:hidden shrink-0 border-b border-[var(--border-divider)] bg-[var(--surface-canvas)]">
-              <div className="px-4 py-3 flex items-center justify-between">
+              <div className="pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))] py-3 flex items-center justify-between">
                 <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
                   設定
                 </h2>
@@ -453,7 +453,7 @@ export function SettingsModal({
               <div
                 role="tablist"
                 aria-label="設定カテゴリ"
-                className="px-3 pb-2.5 flex items-center gap-1 overflow-x-auto no-scrollbar"
+                className="pl-[calc(0.75rem+var(--safe-left))] pr-[calc(0.75rem+var(--safe-right))] pb-2.5 flex items-center gap-1 overflow-x-auto no-scrollbar"
               >
                 {categories.map((cat) => {
                   const Icon = cat.icon;
@@ -578,7 +578,7 @@ export function SettingsModal({
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-4">
+              <div className="flex-1 overflow-y-auto pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))] pt-4 pb-[calc(1rem+var(--safe-bottom))] sm:px-6 sm:py-4">
                 <AnimatePresence mode="wait" initial={false}>
                   {resolvedTab === 'appearance' && (
                     <motion.div

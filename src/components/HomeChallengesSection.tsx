@@ -693,7 +693,7 @@ export function HomeChallengesSection({
         aria-label="コースナビゲーション"
         data-home-interactive="true"
         data-testid="challenge-desktop-course-sidebar"
-        className="hidden lg:flex lg:flex-col lg:w-[248px] shrink-0 sticky top-16 self-start"
+        className="hidden lg:flex lg:flex-col lg:w-[248px] shrink-0 sticky top-[calc(var(--topbar-height)+1rem)] self-start"
       >
         <div className="flex items-center justify-between px-2.5 pb-2">
           <span className="text-[11px] font-semibold tracking-[0.03em] text-[var(--text-muted)]">

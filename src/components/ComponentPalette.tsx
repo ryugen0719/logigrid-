@@ -687,7 +687,7 @@ export function ComponentPalette({
       <aside
         aria-label="論理ゲートパレット"
         data-testid="palette-desktop-sidebar"
-        className="hidden lg:flex shrink-0 h-full z-30 bg-[var(--surface-panel)] border-r border-[var(--border-subtle)] select-none"
+        className="hidden lg:flex shrink-0 h-full z-30 bg-[var(--surface-panel)] border-r border-[var(--border-subtle)] pl-[var(--safe-left)] pb-[var(--safe-bottom)] select-none"
       >
         {/* Role Category Rail (64px) with smooth sliding active indicator */}
         <nav
@@ -975,7 +975,8 @@ export function ComponentPalette({
       {/* MOBILE & TABLET (< 1024px): Bottom Horizontal Studio Palette */}
       <section
         aria-label="論理ゲートパレット"
-        className="lg:hidden shrink-0 z-30 bg-[var(--surface-panel)] border-t border-[var(--border-subtle)] px-2 sm:px-4 pt-1.5 pb-2"
+        data-testid="palette-mobile-dock"
+        className="lg:hidden shrink-0 z-30 bg-[var(--surface-panel)] border-t border-[var(--border-subtle)] pt-1.5 pb-[calc(0.5rem+var(--safe-bottom))] pl-[calc(0.5rem+var(--safe-left))] pr-[calc(0.5rem+var(--safe-right))] sm:pl-[calc(1rem+var(--safe-left))] sm:pr-[calc(1rem+var(--safe-right))]"
       >
         <div className="flex items-center justify-between gap-2 mb-2 border-b border-[var(--border-divider)]">
           <div
