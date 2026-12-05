@@ -136,7 +136,7 @@ export function HomeCommunitySection({
               </button>
             </div>
           ) : (
-            <span className="text-[11px] font-mono-tabular text-[var(--text-muted)]">
+            <span className="text-[12px] font-mono-tabular text-[var(--text-muted)]">
               公開中の回路 {visibleItems.length}件
             </span>
           )}
@@ -147,7 +147,7 @@ export function HomeCommunitySection({
             disabled={loading}
             aria-label="一覧を再読み込み"
             title="最新の公開回路を取得"
-            className="h-7 w-7 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-panel)] hover:bg-[var(--surface-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
+            className="h-7 w-7 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -186,7 +186,7 @@ export function HomeCommunitySection({
 
       {/* Error State */}
       {error && (
-        <div className="p-4 rounded-xl surface-card border border-[var(--danger-border)] bg-[var(--danger-bg)] flex items-center justify-between gap-3">
+        <div className="p-4 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs text-[var(--danger-text)]">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
@@ -201,22 +201,18 @@ export function HomeCommunitySection({
         </div>
       )}
 
-      {/* Loading Skeleton */}
+      {/* Loading Skeleton (exact 16:10 borderless gallery geometry) */}
       {loading && visibleItems.length === 0 ? (
         <div
           data-testid="community-loading-grid"
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-9 pt-1"
         >
           {Array.from({ length: 6 }).map((_, i) => (
-            <div
-              key={i}
-              className="surface-card rounded-xl border border-[var(--border-subtle)] overflow-hidden animate-pulse"
-            >
-              <div className="h-32 bg-[var(--surface-recessed)] border-b border-[var(--border-divider)]" />
-              <div className="p-3 space-y-2">
-                <div className="h-4 w-2/3 rounded bg-[var(--surface-recessed)]" />
-                <div className="h-3 w-full rounded bg-[var(--surface-recessed)]" />
-                <div className="h-3 w-1/2 rounded bg-[var(--surface-recessed)]" />
+            <div key={i} className="flex flex-col animate-pulse">
+              <div className="aspect-[16/10] w-full rounded-xl bg-[var(--surface-panel)] ring-1 ring-inset ring-black/[0.05] dark:ring-white/[0.06]" />
+              <div className="pt-2.5 px-0.5 space-y-2">
+                <div className="h-4 w-2/3 rounded bg-[var(--surface-hover)]" />
+                <div className="h-3 w-1/2 rounded bg-[var(--surface-hover)]" />
               </div>
             </div>
           ))}
@@ -224,17 +220,17 @@ export function HomeCommunitySection({
       ) : visibleItems.length === 0 ? (
         <div
           data-testid="community-empty-state"
-          className="surface-card rounded-xl border border-[var(--border-subtle)] px-6 py-12 text-center space-y-2"
+          className="rounded-xl border border-dashed border-[var(--border-subtle)] px-6 py-16 text-center space-y-2"
         >
-          <Globe className="w-6 h-6 mx-auto text-[var(--text-muted)]" />
-          <p className="text-sm font-semibold text-[var(--text-primary)]">
+          <Globe className="w-5 h-5 mx-auto text-[var(--text-muted)]" />
+          <p className="text-[14px] font-medium text-[var(--text-primary)]">
             {searchQuery.trim()
               ? `「${searchQuery}」に一致する共有回路が見つかりませんでした`
               : effectiveScope === 'mine'
                 ? '公開中の回路はまだありません'
                 : 'まだ公開されている回路がありません'}
           </p>
-          <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto leading-relaxed">
+          <p className="text-xs text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">
             {effectiveScope === 'mine'
               ? 'マイ回路を開いて右上の「共有」ボタンからリンクを発行すると、ここに一覧表示され更新や公開停止を管理できます。'
               : '作成した回路の右上「共有」ボタンから「みんなに公開」を選ぶと、このギャラリーに掲載されます。'}
@@ -243,7 +239,7 @@ export function HomeCommunitySection({
       ) : (
         <div
           data-testid="community-circuits-grid"
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-9 pt-1"
         >
           {visibleItems.map((record) => {
             const shareHref = getSharePath(record.id);
@@ -255,73 +251,46 @@ export function HomeCommunitySection({
                 key={record.id}
                 data-home-interactive="true"
                 data-testid={`community-card-${record.id}`}
-                className="group relative surface-card rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-colors flex flex-col"
+                className="group relative flex flex-col"
               >
-                {/* Live schematic preview */}
-                <div className="relative h-32 w-full rounded-t-[11px] border-b border-[var(--border-divider)] overflow-hidden">
-                  <CircuitThumbnail
-                    circuit={{
-                      id: record.id,
-                      name: record.title,
-                      nodes: record.nodes,
-                      wires: record.wires,
-                      groups: record.groups,
-                      updatedAt: record.updatedAt,
-                    }}
-                    theme={theme}
-                    width={280}
-                    height={128}
-                  />
+                {/* Borderless 16:10 schematic gallery stage */}
+                <div className="relative aspect-[16/10] w-full rounded-xl overflow-hidden bg-[var(--surface-panel)] dark:bg-[#192232] shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:shadow-none after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:ring-1 after:ring-inset after:ring-slate-900/[0.08] dark:after:ring-white/[0.09] group-hover:after:ring-slate-900/[0.17] dark:group-hover:after:ring-white/[0.18] transition-all duration-150">
+                  <div className="w-full h-full transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.018] will-change-transform">
+                    <CircuitThumbnail
+                      circuit={{
+                        id: record.id,
+                        name: record.title,
+                        nodes: record.nodes,
+                        wires: record.wires,
+                        groups: record.groups,
+                        updatedAt: record.updatedAt,
+                      }}
+                      theme={theme}
+                      width={360}
+                      height={225}
+                    />
+                  </div>
                 </div>
 
-                {/* Card content */}
-                <div className="p-3 flex flex-col gap-1.5 flex-1">
-                  <h3 className="text-[13px] font-semibold text-[var(--text-primary)] truncate leading-snug">
-                    <a
-                      href={shareHref}
-                      data-testid={`community-card-link-${record.id}`}
-                      onClick={(e) => {
-                        if (!isPlainLeftClick(e)) return;
-                        e.preventDefault();
-                        onOpenShared(record.id);
-                      }}
-                      className="text-inherit no-underline focus-visible:outline-none after:content-[''] after:absolute after:inset-0 after:z-0"
-                    >
-                      {record.title}
-                    </a>
-                  </h3>
+                {/* Borderless caption & quiet actions */}
+                <div className="pt-2.5 px-0.5 flex flex-col gap-0.5">
+                  <div className="flex items-center justify-between gap-2 min-h-[28px]">
+                    <h3 className="text-[14px] font-medium tracking-[-0.01em] text-[var(--text-primary)] group-hover:text-[var(--brand-primary)] transition-colors truncate leading-snug min-w-0 flex-1">
+                      <a
+                        href={shareHref}
+                        data-testid={`community-card-link-${record.id}`}
+                        onClick={(e) => {
+                          if (!isPlainLeftClick(e)) return;
+                          e.preventDefault();
+                          onOpenShared(record.id);
+                        }}
+                        className="text-inherit no-underline focus-visible:outline-none after:content-[''] after:absolute after:inset-0 after:z-0"
+                      >
+                        {record.title}
+                      </a>
+                    </h3>
 
-                  {record.description ? (
-                    <p className="text-[11px] text-[var(--text-secondary)] truncate">
-                      {record.description}
-                    </p>
-                  ) : (
-                    <p className="text-[11px] text-[var(--text-muted)] truncate">
-                      クリックしてスイッチ操作・動作検証
-                    </p>
-                  )}
-
-                  {/* Footer metadata & interactive actions */}
-                  <div className="mt-auto pt-1.5 flex items-center justify-between gap-2">
-                    <div className="min-w-0 text-[11px] text-[var(--text-muted)] font-mono-tabular truncate">
-                      <span className="font-sans text-[var(--text-secondary)]">
-                        {record.authorName}
-                      </span>
-                      <span aria-hidden="true"> · </span>
-                      <span>{record.gateCount}部品</span>
-                      <span aria-hidden="true"> · </span>
-                      <span>複製 {record.forkCount}</span>
-                      {effectiveScope === 'mine' && record.visibility === 'unlisted' && (
-                        <>
-                          <span aria-hidden="true"> · </span>
-                          <span className="font-sans text-[var(--text-secondary)]">
-                            リンク限定
-                          </span>
-                        </>
-                      )}
-                    </div>
-
-                    <div className="relative z-10 flex items-center gap-1 shrink-0">
+                    <div className="relative z-10 flex items-center gap-0.5 shrink-0">
                       {isOwn && (
                         <>
                           <button
@@ -332,7 +301,7 @@ export function HomeCommunitySection({
                             }}
                             title="共有URLをコピー"
                             aria-label="共有URLをコピー"
-                            className="h-7 w-7 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center justify-center transition-colors cursor-pointer"
+                            className="h-7 w-7 rounded-md opacity-55 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center justify-center transition-all cursor-pointer"
                           >
                             {copiedId === record.id ? (
                               <Check className="w-3.5 h-3.5 text-[var(--success-text)]" />
@@ -349,7 +318,7 @@ export function HomeCommunitySection({
                               }}
                               title="共有設定を管理"
                               aria-label="共有設定を管理"
-                              className="h-7 w-7 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center justify-center transition-colors cursor-pointer"
+                              className="h-7 w-7 rounded-md opacity-55 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] flex items-center justify-center transition-all cursor-pointer"
                             >
                               <Settings2 className="w-3.5 h-3.5" />
                             </button>
@@ -366,17 +335,41 @@ export function HomeCommunitySection({
                         }}
                         aria-pressed={isLiked}
                         aria-label={`いいね (${record.likesCount})`}
-                        className={`h-7 px-2 rounded-md border text-[11px] font-semibold font-mono-tabular flex items-center gap-1 transition-colors cursor-pointer ${
+                        className={`h-7 px-1.5 rounded-md text-[12px] font-medium font-mono-tabular flex items-center gap-1 transition-colors cursor-pointer ${
                           isLiked
-                            ? 'border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                            : 'border-[var(--border-subtle)] bg-[var(--surface-recessed)] hover:bg-[var(--surface-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-500/10'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
                         }`}
                       >
-                        <Heart className={`w-3 h-3 ${isLiked ? 'fill-current' : ''}`} />
+                        <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-current' : ''}`} />
                         <span>{record.likesCount}</span>
                       </button>
                     </div>
                   </div>
+
+                  <div className="text-[12px] text-[var(--text-muted)] font-mono-tabular truncate">
+                    <span className="font-sans text-[var(--text-secondary)]">
+                      {record.authorName}
+                    </span>
+                    <span aria-hidden="true"> · </span>
+                    <span>{record.gateCount}部品</span>
+                    <span aria-hidden="true"> · </span>
+                    <span>複製 {record.forkCount}</span>
+                    {effectiveScope === 'mine' && record.visibility === 'unlisted' && (
+                      <>
+                        <span aria-hidden="true"> · </span>
+                        <span className="font-sans text-[var(--text-secondary)]">
+                          リンク限定
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {record.description && (
+                    <p className="text-[12px] text-[var(--text-secondary)] truncate pt-0.5">
+                      {record.description}
+                    </p>
+                  )}
                 </div>
               </article>
             );

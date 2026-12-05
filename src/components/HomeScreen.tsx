@@ -1,12 +1,10 @@
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowUpRight,
   Check,
   CopyPlus,
   LayoutGrid,
   List,
-  Lock,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -451,10 +449,10 @@ export function HomeScreen({
           aria-haspopup="menu"
           aria-expanded={isOpen}
           onClick={() => setOpenMenuId((prev) => (prev === doc.id ? null : doc.id))}
-          className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
+          className={`h-7 w-7 rounded-md flex items-center justify-center transition-all duration-150 cursor-pointer ${
             isOpen
-              ? 'bg-[var(--surface-active)] text-[var(--text-primary)]'
-              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+              ? 'opacity-100 bg-[var(--surface-active)] text-[var(--text-primary)]'
+              : 'opacity-55 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
           }`}
         >
           <MoreHorizontal className="w-4 h-4" />
@@ -559,24 +557,21 @@ export function HomeScreen({
             e.preventDefault();
             triggerLaunch('__new__', onCreateNew, e.currentTarget);
           }}
-          className={`group surface-card rounded-xl border border-dashed border-[var(--border-strong)] hover:border-[var(--brand-primary)] px-3.5 py-2.5 transition-colors cursor-pointer flex items-center justify-between gap-3 no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] ${
+          className={`group px-2.5 py-2.5 rounded-lg hover:bg-[var(--surface-hover)]/65 transition-colors cursor-pointer flex items-center gap-3.5 no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] ${
             isLaunching ? 'animate-card-launch' : ''
           }`}
         >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-[var(--brand-primary)] group-hover:bg-[var(--brand-primary-hover)] flex items-center justify-center transition-colors shrink-0">
-              <Plus strokeWidth={2.4} className="w-4 h-4 text-white" />
+          <div className="w-16 aspect-[16/10] rounded-md border border-dashed border-[var(--border-strong)] group-hover:border-[var(--brand-primary)]/70 flex items-center justify-center text-[var(--text-secondary)] group-hover:text-[var(--brand-primary)] transition-colors shrink-0">
+            <Plus strokeWidth={2.2} className="w-4 h-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[13.5px] font-medium tracking-[-0.01em] text-[var(--text-primary)] group-hover:text-[var(--brand-primary)] transition-colors truncate">
+              新しい回路を作成
             </div>
-            <div className="min-w-0">
-              <div className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
-                新しい回路を作成
-              </div>
-              <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                空のキャンバスから自由に設計を始める
-              </div>
+            <div className="text-[12px] text-[var(--text-muted)] truncate">
+              空のキャンバスから自由に設計を始める
             </div>
           </div>
-          <ArrowUpRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--brand-primary)] transition-colors shrink-0" />
         </a>
       );
     }
@@ -593,41 +588,31 @@ export function HomeScreen({
           e.preventDefault();
           triggerLaunch('__new__', onCreateNew, e.currentTarget);
         }}
-        className={`group surface-card rounded-xl border border-dashed border-[var(--border-strong)] hover:border-[var(--brand-primary)] overflow-hidden transition-colors cursor-pointer flex flex-col no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] ${
+        className={`group flex flex-col no-underline cursor-pointer focus-visible:outline-none ${
           isLaunching ? 'animate-card-launch' : ''
         }`}
       >
         <div
-          className="relative h-32 w-full border-b border-[var(--border-divider)] overflow-hidden flex items-center justify-center"
+          className="relative aspect-[16/10] w-full rounded-xl border border-dashed border-[var(--border-strong)]/85 group-hover:border-[var(--brand-primary)]/70 bg-transparent group-hover:bg-[var(--surface-panel)]/70 group-focus-visible:ring-2 group-focus-visible:ring-[var(--brand-primary)] overflow-hidden transition-colors duration-150 flex items-center justify-center"
           style={{
-            backgroundColor: palette.canvasBg,
-            backgroundImage: `radial-gradient(circle, ${palette.gridDot} 0.95px, transparent 0.95px)`,
-            backgroundSize: '18px 18px',
+            backgroundImage: `radial-gradient(circle, ${palette.gridDot} 0.85px, transparent 0.85px)`,
+            backgroundSize: '20px 20px',
           }}
         >
-          <div className="w-11 h-11 rounded-lg bg-[var(--brand-primary)] group-hover:bg-[var(--brand-primary-hover)] flex items-center justify-center transition-colors">
-            <Plus strokeWidth={2.4} className="w-5 h-5 text-white" />
+          <div className="w-10 h-10 rounded-full bg-[var(--surface-panel)] ring-1 ring-inset ring-[var(--border-subtle)] group-hover:ring-[var(--brand-primary)]/45 text-[var(--text-secondary)] group-hover:text-[var(--brand-primary)] group-hover:scale-105 flex items-center justify-center transition-all duration-150">
+            <Plus strokeWidth={2.1} className="w-4.5 h-4.5" />
           </div>
         </div>
 
-        <div className="p-3.5 flex flex-col gap-2">
-          <div className="flex items-start justify-between gap-2 min-h-[26px]">
-            <h3 className="text-[13px] font-semibold text-[var(--text-primary)] truncate leading-snug pt-0.5">
+        <div className="pt-2.5 px-0.5 flex flex-col gap-0.5">
+          <div className="flex items-center min-h-[28px]">
+            <h3 className="text-[14px] font-medium tracking-[-0.01em] text-[var(--text-primary)] group-hover:text-[var(--brand-primary)] transition-colors truncate leading-snug">
               新しい回路を作成
             </h3>
           </div>
-
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-mono-tabular text-[var(--text-secondary)] truncate">
-              空のキャンバスから始める
-            </span>
-            <span
-              className="text-[var(--text-muted)] group-hover:text-[var(--brand-primary)] transition-colors shrink-0"
-              aria-hidden="true"
-            >
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </span>
-          </div>
+          <span className="text-[12px] text-[var(--text-muted)] truncate">
+            空のキャンバスから始める
+          </span>
         </div>
       </a>
     );
@@ -648,92 +633,105 @@ export function HomeScreen({
           key={doc.id}
           data-home-interactive="true"
           data-testid={`home-circuit-card-${doc.id}`}
-          className={`group relative surface-card rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-strong)] px-3 py-2.5 transition-colors flex items-center gap-3 ${
-            isMenuOpen ? 'z-20' : 'z-0'
+          className={`group relative px-2.5 py-2.5 rounded-lg hover:bg-[var(--surface-hover)]/65 transition-colors flex items-center gap-3.5 ${
+            isMenuOpen ? 'z-20 bg-[var(--surface-hover)]/50' : 'z-0'
           } ${isDuplicated ? 'animate-card-duplicate' : ''} ${
             isDeleting ? 'animate-card-delete' : ''
           } ${isLaunching ? 'animate-card-launch' : ''}`}
         >
-          <div className="w-24 h-14 rounded-lg border border-[var(--border-divider)] overflow-hidden shrink-0">
-            <CircuitThumbnail circuit={doc} theme={theme} width={96} height={56} />
+          <div className="relative w-16 aspect-[16/10] rounded-md bg-[var(--surface-panel)] dark:bg-[#192232] overflow-hidden shrink-0 after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:ring-1 after:ring-inset after:ring-slate-900/[0.08] dark:after:ring-white/[0.09]">
+            <CircuitThumbnail circuit={doc} theme={theme} width={128} height={80} compact />
           </div>
 
-          <div className="min-w-0 flex-1">
-            {isEditing ? (
-              <form
-                className="relative z-10 flex items-center gap-1"
-                onClick={(e) => e.stopPropagation()}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  commitRename();
-                }}
-              >
-                <input
-                  type="text"
-                  value={editingName}
-                  autoFocus
-                  maxLength={80}
-                  onChange={(e) => setEditingName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') setEditingId(null);
+          <div className="min-w-0 flex-1 flex items-center justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              {isEditing ? (
+                <form
+                  className="relative z-10 flex items-center gap-1"
+                  onClick={(e) => e.stopPropagation()}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    commitRename();
                   }}
-                  aria-label="回路名を編集"
-                  className="flex-1 min-w-0 h-7 px-2 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand-primary)]"
-                />
-                <button
-                  type="submit"
-                  aria-label="名前を確定"
-                  className="h-7 w-7 rounded-md bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] flex items-center justify-center shrink-0 cursor-pointer"
                 >
-                  <Check className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditingId(null)}
-                  aria-label="キャンセル"
-                  className="h-7 w-7 rounded-md text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] flex items-center justify-center shrink-0 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </form>
-            ) : (
-              <div className="flex items-center gap-2 min-w-0">
-                {isMain && (
-                  <Star
-                    className="w-3 h-3 text-[var(--signal-high-text)] fill-current shrink-0"
-                    aria-label="メイン回路"
-                  />
-                )}
-                <h3 className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
-                  <a
-                    href={circuitHref}
-                    data-testid={`home-circuit-link-${doc.id}`}
-                    title={`${doc.name} (${circuitHref})`}
-                    onClick={(e) => {
-                      if (isDeleting) {
-                        e.preventDefault();
-                        return;
-                      }
-                      if (!isPlainLeftClick(e)) return;
-                      e.preventDefault();
-                      triggerLaunch(
-                        doc.id,
-                        () => onOpenCircuit(doc.id),
-                        e.currentTarget.closest('article'),
-                      );
+                  <input
+                    type="text"
+                    value={editingName}
+                    autoFocus
+                    maxLength={80}
+                    onChange={(e) => setEditingName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') setEditingId(null);
                     }}
-                    className="text-inherit no-underline focus-visible:outline-none after:content-[''] after:absolute after:inset-0 after:z-0"
+                    aria-label="回路名を編集"
+                    className="flex-1 min-w-0 h-7 px-2 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand-primary)]"
+                  />
+                  <button
+                    type="submit"
+                    aria-label="名前を確定"
+                    className="h-7 w-7 rounded-md bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] flex items-center justify-center shrink-0 cursor-pointer"
                   >
-                    {doc.name}
-                  </a>
-                </h3>
-              </div>
-            )}
+                    <Check className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingId(null)}
+                    aria-label="キャンセル"
+                    className="h-7 w-7 rounded-md text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </form>
+              ) : (
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {isMain && (
+                    <Star
+                      className="w-3.5 h-3.5 text-[var(--signal-high-text)] fill-current shrink-0"
+                      aria-label="メイン回路"
+                    />
+                  )}
+                  <h3 className="text-[13.5px] font-medium tracking-[-0.01em] text-[var(--text-primary)] group-hover:text-[var(--brand-primary)] transition-colors truncate">
+                    <a
+                      href={circuitHref}
+                      data-testid={`home-circuit-link-${doc.id}`}
+                      title={`${doc.name} (${circuitHref})`}
+                      onClick={(e) => {
+                        if (isDeleting) {
+                          e.preventDefault();
+                          return;
+                        }
+                        if (!isPlainLeftClick(e)) return;
+                        e.preventDefault();
+                        triggerLaunch(
+                          doc.id,
+                          () => onOpenCircuit(doc.id),
+                          e.currentTarget.closest('article'),
+                        );
+                      }}
+                      className="text-inherit no-underline focus-visible:outline-none after:content-[''] after:absolute after:inset-0 after:z-0"
+                    >
+                      {doc.name}
+                    </a>
+                  </h3>
+                </div>
+              )}
 
-            <div className="mt-1 text-[11px] font-mono-tabular text-[var(--text-muted)] truncate">
-              {doc.nodes.length}部品 · {doc.wires.length}配線
-              {!isSample &&
-                ` · ${formatDateCompact(openedAtMap[doc.id] ?? doc.updatedAt)}`}
+              <div className="sm:hidden mt-0.5 text-[11.5px] font-mono-tabular text-[var(--text-muted)] truncate">
+                {doc.nodes.length}部品 · {doc.wires.length}配線
+                {!isSample &&
+                  ` · ${formatDateCompact(openedAtMap[doc.id] ?? doc.updatedAt)}`}
+              </div>
+            </div>
+
+            <div className="hidden sm:flex items-center gap-3 text-[12px] font-mono-tabular text-[var(--text-muted)] shrink-0">
+              <span>
+                {doc.nodes.length}部品 · {doc.wires.length}配線
+              </span>
+              {!isSample && (
+                <span className="w-20 text-right">
+                  {formatDateCompact(openedAtMap[doc.id] ?? doc.updatedAt)}
+                </span>
+              )}
             </div>
           </div>
 
@@ -747,29 +745,22 @@ export function HomeScreen({
         key={doc.id}
         data-home-interactive="true"
         data-testid={`home-circuit-card-${doc.id}`}
-        className={`group relative surface-card rounded-xl border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-colors flex flex-col ${
+        className={`group relative flex flex-col ${
           isMenuOpen ? 'z-20' : 'z-0'
         } ${isDuplicated ? 'animate-card-duplicate' : ''} ${
           isDeleting ? 'animate-card-delete' : ''
         } ${isLaunching ? 'animate-card-launch' : ''}`}
       >
-        {/* Miniature schematic preview */}
-        <div className="relative h-32 w-full rounded-t-[11px] border-b border-[var(--border-divider)] overflow-hidden">
-          <CircuitThumbnail circuit={doc} theme={theme} width={280} height={128} />
-          {isMain && (
-            <span
-              className="absolute top-2 left-2 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[var(--surface-panel)]/92 text-[var(--signal-high-text)] border border-[var(--border-subtle)] pointer-events-none"
-              aria-label="メイン回路"
-            >
-              <Star className="w-2.5 h-2.5 fill-current" />
-              メイン
-            </span>
-          )}
+        {/* Borderless 16:10 schematic gallery stage */}
+        <div className="relative aspect-[16/10] w-full rounded-xl overflow-hidden bg-[var(--surface-panel)] dark:bg-[#192232] shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:shadow-none after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:ring-1 after:ring-inset after:ring-slate-900/[0.08] dark:after:ring-white/[0.09] group-hover:after:ring-slate-900/[0.17] dark:group-hover:after:ring-white/[0.18] transition-all duration-150">
+          <div className="w-full h-full transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.018] will-change-transform">
+            <CircuitThumbnail circuit={doc} theme={theme} width={360} height={225} />
+          </div>
         </div>
 
-        {/* Card metadata & clean single overflow trigger */}
-        <div className="p-3 flex flex-col gap-1.5">
-          <div className="flex items-start justify-between gap-2 min-h-[26px]">
+        {/* Floating borderless caption */}
+        <div className="pt-2.5 px-0.5 flex flex-col gap-0.5">
+          <div className="flex items-center justify-between gap-2 min-h-[28px]">
             {isEditing ? (
               <form
                 className="relative z-10 flex items-center gap-1 flex-1 min-w-0"
@@ -791,7 +782,7 @@ export function HomeScreen({
                     }
                   }}
                   aria-label="回路名を編集"
-                  className="flex-1 min-w-0 h-7 px-2 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs font-semibold text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand-primary)]"
+                  className="flex-1 min-w-0 h-7 px-2 rounded-md bg-[var(--surface-recessed)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand-primary)]"
                 />
                 <button
                   type="submit"
@@ -810,41 +801,48 @@ export function HomeScreen({
                 </button>
               </form>
             ) : (
-              <h3 className="text-[13px] font-semibold text-[var(--text-primary)] truncate leading-snug pt-0.5 min-w-0 flex-1">
-                <a
-                  href={circuitHref}
-                  data-testid={`home-circuit-link-${doc.id}`}
-                  title={`${doc.name} (${circuitHref})`}
-                  onClick={(e) => {
-                    if (isDeleting) {
-                      e.preventDefault();
-                      return;
-                    }
-                    if (!isPlainLeftClick(e)) return;
-                    e.preventDefault();
-                    triggerLaunch(
-                      doc.id,
-                      () => onOpenCircuit(doc.id),
-                      e.currentTarget.closest('article'),
-                    );
-                  }}
-                  className="text-inherit no-underline focus-visible:outline-none after:content-[''] after:absolute after:inset-0 after:z-0"
-                >
-                  {doc.name}
-                </a>
-              </h3>
+              <>
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  {isMain && (
+                    <Star
+                      className="w-3.5 h-3.5 text-[var(--signal-high-text)] fill-current shrink-0"
+                      aria-label="メイン回路"
+                    />
+                  )}
+                  <h3 className="text-[14px] font-medium tracking-[-0.01em] text-[var(--text-primary)] group-hover:text-[var(--brand-primary)] transition-colors truncate leading-snug">
+                    <a
+                      href={circuitHref}
+                      data-testid={`home-circuit-link-${doc.id}`}
+                      title={`${doc.name} (${circuitHref})`}
+                      onClick={(e) => {
+                        if (isDeleting) {
+                          e.preventDefault();
+                          return;
+                        }
+                        if (!isPlainLeftClick(e)) return;
+                        e.preventDefault();
+                        triggerLaunch(
+                          doc.id,
+                          () => onOpenCircuit(doc.id),
+                          e.currentTarget.closest('article'),
+                        );
+                      }}
+                      className="text-inherit no-underline focus-visible:outline-none after:content-[''] after:absolute after:inset-0 after:z-0"
+                    >
+                      {doc.name}
+                    </a>
+                  </h3>
+                </div>
+                {renderCardMenu(doc, isSample)}
+              </>
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-mono-tabular text-[var(--text-muted)] truncate">
-              {doc.nodes.length}部品 · {doc.wires.length}配線
-              {!isSample &&
-                ` · ${formatDateCompact(openedAtMap[doc.id] ?? doc.updatedAt)}`}
-            </span>
-
-            {!isEditing && renderCardMenu(doc, isSample)}
-          </div>
+          <span className="text-[12px] font-mono-tabular text-[var(--text-muted)] truncate">
+            {doc.nodes.length}部品 · {doc.wires.length}配線
+            {!isSample &&
+              ` · ${formatDateCompact(openedAtMap[doc.id] ?? doc.updatedAt)}`}
+          </span>
         </div>
       </article>
     );
@@ -979,7 +977,7 @@ export function HomeScreen({
             </div>
           </header>
 
-          <div className="relative z-[1] w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 pb-16 space-y-6 flex-1">
+          <div className="relative z-[1] w-full max-w-6xl mx-auto px-4 sm:px-8 pt-5 sm:pt-8 pb-20 space-y-6 flex-1">
             {/* Compact Architectural TechText Hero */}
             <section className="flex flex-col items-center text-center pt-1 pb-2">
               <h1 className="sr-only">LogiGrid — 論理回路シミュレータ</h1>
@@ -1247,7 +1245,7 @@ export function HomeScreen({
                   {viewMode === 'grid' ? (
                     <div
                       data-testid="home-my-circuits-grid"
-                      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+                      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-9 pt-1"
                     >
                       {renderNewCircuitCard()}
                       {orderedUserCircuits.map((doc) => renderCircuitCard(doc, false, false))}
@@ -1255,7 +1253,7 @@ export function HomeScreen({
                   ) : (
                     <div
                       data-testid="home-my-circuits-grid"
-                      className="flex flex-col gap-2"
+                      className="flex flex-col divide-y divide-[var(--border-divider)]"
                     >
                       {renderNewCircuitCard()}
                       {orderedUserCircuits.map((doc) => renderCircuitCard(doc, false, true))}
@@ -1302,25 +1300,22 @@ export function HomeScreen({
                 <section
                   role="tabpanel"
                   aria-label="サンプル回路"
-                  className="space-y-3 animate-palette-enter"
+                  className="space-y-4 animate-palette-enter"
                 >
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Lock className="w-3 h-3 text-[var(--brand-primary)] shrink-0" />
-                      サンプルは閲覧・スイッチ操作専用です。自由に改造したい場合は開いた画面の「複製して編集」または「…」メニューからマイ回路化できます。
-                    </span>
-                  </div>
+                  <p className="text-[12px] text-[var(--text-muted)]">
+                    閲覧・スイッチ操作専用 · 改造したい場合は開いた画面の「複製して編集」または「…」からマイ回路化できます
+                  </p>
 
                   {sampleCircuits.length > 0 ? (
                     <div
                       id="home-samples-grid"
                       data-testid="home-samples-grid"
-                      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+                      className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-9 pt-1"
                     >
                       {sampleCircuits.map((doc) => renderCircuitCard(doc, true, false))}
                     </div>
                   ) : (
-                    <p className="text-xs text-[var(--text-muted)] py-8 text-center">
+                    <p className="text-xs text-[var(--text-muted)] py-10 text-center">
                       「{searchQuery}」に一致するサンプル回路はありません。
                     </p>
                   )}
@@ -1339,7 +1334,7 @@ export function HomeScreen({
             aria-labelledby="about-logigrid-heading"
             className="relative z-[1] w-full border-t border-[var(--border-subtle)] bg-[var(--surface-panel)] cursor-default"
           >
-            <div className="max-w-5xl mx-auto px-4 sm:px-6 py-7">
+            <div className="max-w-6xl mx-auto px-4 sm:px-8 py-7">
               <div
                 data-testid="home-site-about"
                 className="grid grid-cols-1 md:grid-cols-12 gap-7 pb-6 border-b border-[var(--border-divider)]"

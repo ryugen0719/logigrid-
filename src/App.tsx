@@ -58,6 +58,11 @@ import type {
   ViewportState,
 } from './types/circuit';
 import {
+  clampZoom,
+  computeFocusViewportForBounds,
+  computeSelectionWorldBounds,
+} from './utils/canvasInteraction';
+import {
   bundleNodesIntoCustomBlock,
   cloneNode,
   connectPorts,
@@ -1890,6 +1895,57 @@ export default function App() {
     [present.groups],
   );
 
+  const handleFocusSelection = useCallback(() => {
+    const bounds = computeSelectionWorldBounds(
+      present.nodes,
+      present.wires,
+      present.groups ?? [],
+      selectedNodeIds,
+      selectedWireIds,
+      selectedGroupId,
+    );
+    if (!bounds) {
+      handleFitView();
+      return;
+    }
+    const el = document.querySelector('[data-testid="circuit-canvas"]');
+    const rect = el?.getBoundingClientRect();
+    const width = rect?.width || window.innerWidth;
+    const height = rect?.height || window.innerHeight - 112;
+    setViewport(
+      computeFocusViewportForBounds(bounds, { width, height }, {
+        paddingPx: 100,
+        maxFocusZoom: 1.05,
+        minFocusZoom: 0.55,
+      }),
+    );
+  }, [
+    handleFitView,
+    present.groups,
+    present.nodes,
+    present.wires,
+    selectedGroupId,
+    selectedNodeIds,
+    selectedWireIds,
+  ]);
+
+  const handleSetZoom = useCallback((targetZoom: number) => {
+    const el = document.querySelector('[data-testid="circuit-canvas"]');
+    const rect = el?.getBoundingClientRect();
+    const cx = (rect?.width || window.innerWidth) / 2;
+    const cy = (rect?.height || window.innerHeight - 112) / 2;
+    const nextZoom = clampZoom(targetZoom);
+    setViewport((prev) => {
+      const worldX = (cx - prev.x) / prev.zoom;
+      const worldY = (cy - prev.y) / prev.zoom;
+      return {
+        zoom: nextZoom,
+        x: cx - worldX * nextZoom,
+        y: cy - worldY * nextZoom,
+      };
+    });
+  }, []);
+
   // Fit starter view on initial mount
   useEffect(() => {
     handleFitView();
@@ -3318,13 +3374,21 @@ export default function App() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (isSettingsOpen || isCircuitsOpen || isAccountOpen || isHelpOpen || isSearchOpen) {
+        if (
+          isSettingsOpen ||
+          isCircuitsOpen ||
+          isAccountOpen ||
+          isHelpOpen ||
+          isSearchOpen ||
+          isShareModalOpen
+        ) {
           e.preventDefault();
           setIsSettingsOpen(false);
           setIsCircuitsOpen(false);
           setIsAccountOpen(false);
           setIsHelpOpen(false);
           setIsSearchOpen(false);
+          setIsShareModalOpen(false);
           return;
         }
       }
@@ -3332,39 +3396,55 @@ export default function App() {
       if (activeView !== 'editor') return;
 
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === 'k') {
+      const lower = e.key.toLowerCase();
+      if (mod && lower === 'k') {
         e.preventDefault();
         setIsSearchOpen((prev) => !prev);
-      } else if (mod && e.key.toLowerCase() === 'z') {
+      } else if (mod && lower === 'z') {
         if (isReadOnlyTemplateRef.current) return;
         e.preventDefault();
         if (e.shiftKey) handleRedo();
         else handleUndo();
-      } else if (mod && e.key.toLowerCase() === 'y') {
+      } else if (mod && lower === 'y') {
         if (isReadOnlyTemplateRef.current) return;
         e.preventDefault();
         handleRedo();
-      } else if (mod && e.key.toLowerCase() === 's') {
+      } else if (mod && lower === 's') {
         e.preventDefault();
         handleSaveCurrent();
-      } else if (mod && e.key.toLowerCase() === 'c') {
+      } else if (mod && lower === 'c') {
         if (isReadOnlyTemplateRef.current) return;
         e.preventDefault();
         handleCopySelection();
-      } else if (mod && e.key.toLowerCase() === 'v') {
+      } else if (mod && lower === 'v') {
         if (isReadOnlyTemplateRef.current) return;
         e.preventDefault();
         handlePaste();
-      } else if (mod && e.key.toLowerCase() === 'd') {
+      } else if (mod && lower === 'd') {
         if (isReadOnlyTemplateRef.current) return;
         e.preventDefault();
         handleDuplicateSelection();
-      } else if (mod && e.key.toLowerCase() === 'a') {
+      } else if (mod && lower === 'a') {
         e.preventDefault();
         setSelectedNodeIds(new Set(present.nodes.map((n) => n.id)));
+      } else if (!mod && !e.altKey && lower === 'f') {
+        e.preventDefault();
+        handleFocusSelection();
+      } else if (!mod && !e.altKey && e.key === '0') {
+        e.preventDefault();
+        handleFitView();
+      } else if (!mod && !e.altKey && e.key === '1') {
+        e.preventDefault();
+        handleSetZoom(1);
+      } else if (!mod && !e.altKey && (e.key === '+' || e.key === '=')) {
+        e.preventDefault();
+        handleSetZoom(viewport.zoom * 1.18);
+      } else if (!mod && !e.altKey && (e.key === '-' || e.key === '_')) {
+        e.preventDefault();
+        handleSetZoom(viewport.zoom * 0.85);
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (isReadOnlyTemplateRef.current) return;
         if (
@@ -3392,17 +3472,22 @@ export default function App() {
     isHelpOpen,
     isSearchOpen,
     isSettingsOpen,
+    isShareModalOpen,
     handleCopySelection,
     handleDeleteSelection,
     handleDuplicateSelection,
+    handleFitView,
+    handleFocusSelection,
     handlePaste,
     handleRedo,
     handleSaveCurrent,
+    handleSetZoom,
     handleUndo,
     present.nodes,
     selectedGroupId,
     selectedNodeIds.size,
     selectedWireIds.size,
+    viewport.zoom,
   ]);
 
   const recordCircuitOpened = useCallback((id: string) => {
@@ -5180,6 +5265,7 @@ export default function App() {
                   handleDissolveReroute(selectedSingleNode.id);
                 }
               }}
+              onFocusSelection={handleFocusSelection}
               onClearSelection={() => {
                 setSelectedNodeIds(new Set());
                 setSelectedWireIds(new Set());
@@ -5250,6 +5336,10 @@ export default function App() {
               onOpenCustomNode={handleEnterSubCircuitEditFromNode}
               onOpenContextMenu={setContextMenuTarget}
               onFitView={handleFitView}
+              onFocusSelection={handleFocusSelection}
+              onFocusNode={handleFocusNode}
+              onFocusGroup={handleFocusGroup}
+              onSetZoom={handleSetZoom}
               onDeleteWire={(wireId) =>
                 handleDeleteSelection(new Set(), new Set([wireId]))
               }

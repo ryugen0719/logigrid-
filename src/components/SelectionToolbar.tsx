@@ -10,6 +10,7 @@ import {
   Info,
   Pencil,
   PlusCircle,
+  ScanSearch,
   StickyNote,
   Trash2,
   Unlink2,
@@ -46,6 +47,7 @@ interface SelectionToolbarProps {
   onInsertRerouteOnSelectedWire?: () => void;
   onBranchFromSelectedReroute?: () => void;
   onDissolveSelectedReroute?: () => void;
+  onFocusSelection?: () => void;
   onClearSelection: () => void;
 }
 
@@ -76,6 +78,7 @@ export function SelectionToolbar({
   onInsertRerouteOnSelectedWire,
   onBranchFromSelectedReroute,
   onDissolveSelectedReroute,
+  onFocusSelection,
   onClearSelection,
 }: SelectionToolbarProps) {
   const isSingleRerouteSelected =
@@ -509,6 +512,28 @@ export function SelectionToolbar({
               className={iconBtn}
             >
               <ClipboardPaste className="w-3.5 h-3.5" />
+            </button>
+          </WarmTooltip>
+        )}
+
+        {hasAnySelection && onFocusSelection && (
+          <WarmTooltip
+            content="選択箇所に拡大フォーカス"
+            shortcut="F"
+            side="bottom"
+            size="sm"
+            surfaceColor={tip.surfaceColor}
+            inkColor={tip.inkColor}
+            className="shrink-0"
+          >
+            <button
+              type="button"
+              data-testid="toolbar-focus-selection-btn"
+              onClick={onFocusSelection}
+              aria-label="選択箇所へ拡大"
+              className={iconBtn}
+            >
+              <ScanSearch className="w-3.5 h-3.5" />
             </button>
           </WarmTooltip>
         )}
