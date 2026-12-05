@@ -35,6 +35,18 @@ export const CHALLENGE_LEVELS: ChallengeLevelMeta[] = [
     shortLabel: 'Lv.4 上級',
     description: '全加算器・デコーダ・2bit比較・2bit加算などCPU要素に挑む',
   },
+  {
+    level: 5,
+    label: 'Lv.5 実用ギミック',
+    shortLabel: 'Lv.5 実用',
+    description: '自販機・踏切・信号機・暗証番号など身近な制御ロジックを組む',
+  },
+  {
+    level: 6,
+    label: 'Lv.6 暗号・制御・総合',
+    shortLabel: 'Lv.6 総合',
+    description: '暗号器・グレイコード・サイコロ・通信検査・1bit ALUの総仕上げ',
+  },
 ];
 
 const CHALLENGE_ALLOWED_BASE_GATES: GateType[] = [
@@ -777,6 +789,443 @@ export const CHALLENGES: ChallengeDefinition[] = [
     explanation:
       '下位の桁上げを上位へ鎖のようにつなぐ方式をリップルキャリー加算器と呼びます。半加算器と全加算器を組み合わせることで、どんな桁数の足し算も構築できます。',
   },
+
+  // ---------------------------------------------------------------------------
+  // Lv.5 実用ギミック (6問)
+  // ---------------------------------------------------------------------------
+  {
+    id: 'ch_lv5_vending',
+    slug: 'smart-vending',
+    level: 5,
+    order: 25,
+    title: '自販機の販売判定',
+    concept: '条件制御 (自動販売機)',
+    summary: '金額・在庫・メンテ状態から商品排出 Y と売切ランプ E を制御',
+    mission:
+      '金額OK (M=1)・在庫あり (S=1)・メンテナンス中でない (X=0) のすべてを満たすときだけ商品排出 Y = 1、また在庫なし (S=0) のときに売切ランプ E = 1 になる回路を設計してください。',
+    inputs: [
+      { id: 'ch_in_m', label: 'M', x: 60, y: 80 },
+      { id: 'ch_in_s', label: 'S', x: 60, y: 200 },
+      { id: 'ch_in_x', label: 'X', x: 60, y: 320 },
+    ],
+    outputs: [
+      { id: 'ch_out_y', label: 'Y', x: 680, y: 120 },
+      { id: 'ch_out_e', label: 'E', x: 680, y: 280 },
+    ],
+    expectedOutputs: ({ ch_in_m, ch_in_s, ch_in_x }) => ({
+      ch_out_y: ch_in_m === 1 && ch_in_s === 1 && ch_in_x === 0 ? 1 : 0,
+      ch_out_e: ch_in_s === 0 ? 1 : 0,
+    }),
+    forbiddenGates: ['ADDER', 'MUX2'],
+    parGates: 3,
+    goodGates: 5,
+    hints: [
+      '売切ランプ E = ¬S を先に作ると、その反転信号をド・モルガンの法則で Y 側にも再利用できます。',
+      '3 ゲート最小構成：E = NOT(S)、S∧¬X = NOR(E, X)、Y = AND(M, S∧¬X) で完成します（素直な 4 ゲート構成でもクリア可能です）。',
+    ],
+    explanation:
+      '自動販売機などの組み込み機器では「販売条件」と「売切表示」を共通の中間信号から同時に生成します。¬S を NOR と組み合わせることでゲート数を削減できます。',
+  },
+  {
+    id: 'ch_lv5_crossing',
+    slug: 'railroad-crossing',
+    level: 5,
+    order: 26,
+    title: '踏切の警報＆遮断機',
+    concept: '安全インターロック',
+    summary: '上下線センサ A・B と保守解除 M から警報音 W と遮断機 G を制御',
+    mission:
+      '上りセンサ A または下りセンサ B が反応したら常に警報音 W = 1 にし、さらに保守解除 M が 0 のときだけ遮断機 G = 1 を降ろす安全制御回路を作成してください。',
+    inputs: [
+      { id: 'ch_in_a', label: 'A', x: 60, y: 80 },
+      { id: 'ch_in_b', label: 'B', x: 60, y: 200 },
+      { id: 'ch_in_m', label: 'M', x: 60, y: 320 },
+    ],
+    outputs: [
+      { id: 'ch_out_w', label: 'W', x: 680, y: 120 },
+      { id: 'ch_out_g', label: 'G', x: 680, y: 280 },
+    ],
+    expectedOutputs: ({ ch_in_a, ch_in_b, ch_in_m }) => {
+      const train: 0 | 1 = ch_in_a === 1 || ch_in_b === 1 ? 1 : 0;
+      return {
+        ch_out_w: train,
+        ch_out_g: train === 1 && ch_in_m === 0 ? 1 : 0,
+      };
+    },
+    forbiddenGates: ['ADDER', 'MUX2'],
+    parGates: 3,
+    goodGates: 5,
+    hints: [
+      'まず「列車が近づいているか」を A OR B で 1 本の信号 W にまとめましょう。',
+      '3 ゲート構成：W = OR(A, B) を出力へ分岐しつつ、NOT(M) と W を AND に通して G を出力します。',
+    ],
+    explanation:
+      '保守作業中でも列車接近の警報音だけは止めない設計は、現実の鉄道保安でも重要な安全原則です。共通の検知信号 W を分岐させることで無駄のない配線になります。',
+  },
+  {
+    id: 'ch_lv5_traffic',
+    slug: 'traffic-light',
+    level: 5,
+    order: 27,
+    title: 'フェイルセーフ3色信号機',
+    concept: 'フェイルセーフデコード',
+    summary: '2bit制御 (S1,S0) から青・黄・赤を排他点灯（異常値 11 も安全に赤）',
+    mission:
+      '制御コード (S1, S0) に応じて、00=青(G)、01=黄(Y)、10=赤(R) を点灯させてください。未定義コード 11 が入力された場合も安全側（フェイルセーフ）として赤 R = 1 を点灯させます。',
+    inputs: [
+      { id: 'ch_in_s1', label: 'S1', x: 60, y: 120 },
+      { id: 'ch_in_s0', label: 'S0', x: 60, y: 280 },
+    ],
+    outputs: [
+      { id: 'ch_out_g', label: 'G', x: 680, y: 80 },
+      { id: 'ch_out_y', label: 'Y', x: 680, y: 200 },
+      { id: 'ch_out_r', label: 'R', x: 680, y: 320 },
+    ],
+    expectedOutputs: ({ ch_in_s1, ch_in_s0 }) => ({
+      ch_out_g: ch_in_s1 === 0 && ch_in_s0 === 0 ? 1 : 0,
+      ch_out_y: ch_in_s1 === 0 && ch_in_s0 === 1 ? 1 : 0,
+      ch_out_r: ch_in_s1 === 1 ? 1 : 0,
+    }),
+    forbiddenGates: ['ADDER', 'MUX2'],
+    parGates: 3,
+    goodGates: 5,
+    hints: [
+      '赤 R が点灯する 10 と 11 に共通するビットに注目すると、R はゲート不要で直結できます。',
+      '3 ゲート最小構成：R は S1 を直結、G = NOR(S1, S0)、Y = AND(NOT(S1), S0) で全条件を満たします。',
+    ],
+    explanation:
+      '未定義状態（11）を安全な「赤」へまとめることで、安全性が高まるだけでなく回路も劇的に簡略化されます。このように不要状態を安全側へ吸収する工夫は実務のハードウェア設計で頻繁に使われます。',
+  },
+  {
+    id: 'ch_lv5_pinlock',
+    slug: 'pin-lock-1010',
+    level: 5,
+    order: 28,
+    title: '4bit 暗証番号ロック',
+    concept: 'パターン一致デコード',
+    summary: '4bit入力が秘密コード 1010 のときだけ解錠 OPEN、それ以外は LOCK',
+    mission:
+      '4bit 入力 (B3, B2, B1, B0) が暗証コード「1010」と完全一致したときだけ解錠 OPEN = 1、それ以外のすべての組み合わせでは施錠表示 LOCK = 1 になる電子錠を作成してください。',
+    inputs: [
+      { id: 'ch_in_b3', label: 'B3', x: 60, y: 60 },
+      { id: 'ch_in_b2', label: 'B2', x: 60, y: 160 },
+      { id: 'ch_in_b1', label: 'B1', x: 60, y: 260 },
+      { id: 'ch_in_b0', label: 'B0', x: 60, y: 360 },
+    ],
+    outputs: [
+      { id: 'ch_out_open', label: 'OPEN', x: 760, y: 140 },
+      { id: 'ch_out_lock', label: 'LOCK', x: 760, y: 280 },
+    ],
+    expectedOutputs: ({ ch_in_b3, ch_in_b2, ch_in_b1, ch_in_b0 }) => {
+      const ok: 0 | 1 =
+        ch_in_b3 === 1 && ch_in_b2 === 0 && ch_in_b1 === 1 && ch_in_b0 === 0
+          ? 1
+          : 0;
+      return {
+        ch_out_open: ok,
+        ch_out_lock: ok === 1 ? 0 : 1,
+      };
+    },
+    forbiddenGates: ['ADDER', 'MUX2'],
+    parGates: 4,
+    goodGates: 7,
+    hints: [
+      '「1 であるべき組 (B3, B1)」は AND でまとめ、「0 であるべき組 (B2, B0)」は 1 つのゲートで同時にチェックできます。',
+      '4 ゲート最小構成：AND(B3, B1) と NOR(B2, B0) を作り、両者を AND で結合して OPEN、さらに NOT(OPEN) で LOCK を出力します。',
+    ],
+    explanation:
+      '特定のビット列を検出するアドレスデコーダや電子錠では、「0 になるべきビット群を NOR で一括判定」すると NOT ゲートを大幅に節約できます。',
+  },
+  {
+    id: 'ch_lv5_elevator',
+    slug: 'elevator-priority',
+    level: 5,
+    order: 29,
+    title: 'エレベーター優先呼出',
+    concept: 'プライオリティエンコーダ',
+    summary: '3F・2F・1Fボタンから最上階を優先して 2bit 行先 (D1,D0) を出力',
+    mission:
+      '各階の呼出ボタン (F3, F2, F1) から最も高い階を優先し、2bit 行先コード (D1, D0) を出力してください（3F=11, 2F=10, 1F=01, 呼出なし=00）。',
+    inputs: [
+      { id: 'ch_in_f3', label: 'F3', x: 60, y: 80 },
+      { id: 'ch_in_f2', label: 'F2', x: 60, y: 200 },
+      { id: 'ch_in_f1', label: 'F1', x: 60, y: 320 },
+    ],
+    outputs: [
+      { id: 'ch_out_d1', label: 'D1', x: 740, y: 120 },
+      { id: 'ch_out_d0', label: 'D0', x: 740, y: 280 },
+    ],
+    expectedOutputs: ({ ch_in_f3, ch_in_f2, ch_in_f1 }) => {
+      if (ch_in_f3 === 1) return { ch_out_d1: 1, ch_out_d0: 1 };
+      if (ch_in_f2 === 1) return { ch_out_d1: 1, ch_out_d0: 0 };
+      if (ch_in_f1 === 1) return { ch_out_d1: 0, ch_out_d0: 1 };
+      return { ch_out_d1: 0, ch_out_d0: 0 };
+    },
+    forbiddenGates: ['ADDER', 'MUX2'],
+    parGates: 4,
+    goodGates: 6,
+    hints: [
+      '上位ビット D1 は 3F または 2F のときに 1 になります。下位ビット D0 は「3F」または「2F が押されておらず 1F」のとき 1 です。',
+      '4 ゲート構成：D1 = OR(F3, F2)、D0 = OR(F3, AND(NOT(F2), F1)) で完成します。',
+    ],
+    explanation:
+      '複数入力から優先順位の高い番号を 2 進数へ変換する回路を「プライオリティエンコーダ」と呼びます。CPU の割り込み優先度調停やキーボード入力処理の要となる回路です。',
+  },
+  {
+    id: 'ch_lv5_tank',
+    slug: 'water-tank-control',
+    level: 5,
+    order: 30,
+    title: '自動給水＆異常検知タンク',
+    concept: 'センサ矛盾検知＆自動制御',
+    summary: '電源 P と満水 H・下限 L センサから給水 PUMP と異常 ERR を制御',
+    mission:
+      '電源 P=1 で水が空（満水 H=0 かつ 下限 L=0）のとき給水 PUMP = 1。また物理的にありえない「上だけ濡れている (H=1, L=0)」状態を検知したら電源にかかわらず ERR = 1 を出力してください。',
+    inputs: [
+      { id: 'ch_in_p', label: 'P', x: 60, y: 80 },
+      { id: 'ch_in_h', label: 'H', x: 60, y: 200 },
+      { id: 'ch_in_l', label: 'L', x: 60, y: 320 },
+    ],
+    outputs: [
+      { id: 'ch_out_pump', label: 'PUMP', x: 740, y: 120 },
+      { id: 'ch_out_err', label: 'ERR', x: 740, y: 280 },
+    ],
+    expectedOutputs: ({ ch_in_p, ch_in_h, ch_in_l }) => ({
+      ch_out_pump: ch_in_p === 1 && ch_in_h === 0 && ch_in_l === 0 ? 1 : 0,
+      ch_out_err: ch_in_h === 1 && ch_in_l === 0 ? 1 : 0,
+    }),
+    forbiddenGates: ['ADDER', 'MUX2'],
+    parGates: 4,
+    goodGates: 6,
+    hints: [
+      '「H=0 かつ L=0」は NOR ゲート 1 個で判定できます。ERR は「H=1 かつ L=0」をそのまま組みましょう。',
+      '4 ゲート構成：PUMP = AND(P, NOR(H, L))、ERR = AND(H, NOT(L)) でスマートに組めます。',
+    ],
+    explanation:
+      '産業プラントや家電の水位制御では、単にポンプを動かすだけでなくセンサ故障（上下センサの矛盾）を同時に監視し、暴走を防ぐ設計が不可欠です。',
+  },
+
+  // ---------------------------------------------------------------------------
+  // Lv.6 暗号・制御・総合 (6問)
+  // ---------------------------------------------------------------------------
+  {
+    id: 'ch_lv6_cipher',
+    slug: 'xor-cipher-alert',
+    level: 6,
+    order: 31,
+    title: '2bit 暗号器＆弱鍵アラート',
+    concept: 'ストリーム暗号 (XOR)',
+    summary: '2bitデータと鍵を XOR 暗号化しつつ、鍵 00 のときに警告 WEAK を点灯',
+    mission:
+      '2bit データ (D1, D0) と 2bit 秘密鍵 (K1, K0) をビットごとに XOR して暗号文 (C1, C0) を出力してください。さらに鍵が 00（平文がそのまま漏れる弱鍵）のとき WEAK = 1 を点灯させます。',
+    inputs: [
+      { id: 'ch_in_d1', label: 'D1', x: 60, y: 60 },
+      { id: 'ch_in_d0', label: 'D0', x: 60, y: 160 },
+      { id: 'ch_in_k1', label: 'K1', x: 60, y: 260 },
+      { id: 'ch_in_k0', label: 'K0', x: 60, y: 360 },
+    ],
+    outputs: [
+      { id: 'ch_out_c1', label: 'C1', x: 680, y: 80 },
+      { id: 'ch_out_c0', label: 'C0', x: 680, y: 200 },
+      { id: 'ch_out_weak', label: 'WEAK', x: 680, y: 320 },
+    ],
+    expectedOutputs: ({ ch_in_d1, ch_in_d0, ch_in_k1, ch_in_k0 }) => ({
+      ch_out_c1: (ch_in_d1 ^ ch_in_k1) as 0 | 1,
+      ch_out_c0: (ch_in_d0 ^ ch_in_k0) as 0 | 1,
+      ch_out_weak: ch_in_k1 === 0 && ch_in_k0 === 0 ? 1 : 0,
+    }),
+    forbiddenGates: ['ADDER', 'MUX2'],
+    parGates: 3,
+    goodGates: 5,
+    hints: [
+      'XOR は同じ鍵でもう一度 XOR すると元のデータに戻る可逆性があり、暗号化の基本演算です。',
+      '3 ゲート構成：C1 = XOR(D1, K1)、C0 = XOR(D0, K0)、WEAK = NOR(K1, K0) で完成します。',
+    ],
+    explanation:
+      'ワンタイムパッドや ChaCha20 などのストリーム暗号は、平文と鍵ストリームの XOR で暗号化・復号を行います。鍵が全ゼロだと平文が露出するため弱鍵チェックが重要です。',
+  },
+  {
+    id: 'ch_lv6_gray',
+    slug: 'gray-code-3bit',
+    level: 6,
+    order: 32,
+    title: '3bit グレイコード変換器',
+    concept: 'グレイコード (誤読防止)',
+    summary: '3bit 2進数 (B2,B1,B0) を隣接変化が常に 1bit のグレイコードへ変換',
+    mission:
+      '3bit の 2 進数 (B2, B1, B0) を、数値が 1 増えても必ず 1 ビットしか変化しない「グレイコード (G2, G1, G0)」へ変換してください（G2 = B2, G1 = B2⊕B1, G0 = B1⊕B0）。',
+    inputs: [
+      { id: 'ch_in_b2', label: 'B2', x: 60, y: 80 },
+      { id: 'ch_in_b1', label: 'B1', x: 60, y: 200 },
+      { id: 'ch_in_b0', label: 'B0', x: 60, y: 320 },
+    ],
+    outputs: [
+      { id: 'ch_out_g2', label: 'G2', x: 680, y: 80 },
+      { id: 'ch_out_g1', label: 'G1', x: 680, y: 200 },
+      { id: 'ch_out_g0', label: 'G0', x: 680, y: 320 },
+    ],
+    expectedOutputs: ({ ch_in_b2, ch_in_b1, ch_in_b0 }) => ({
+      ch_out_g2: ch_in_b2,
+      ch_out_g1: (ch_in_b2 ^ ch_in_b1) as 0 | 1,
+      ch_out_g0: (ch_in_b1 ^ ch_in_b0) as 0 | 1,
+    }),
+    forbiddenGates: ['ADDER', 'MUX2'],
+    parGates: 2,
+    goodGates: 4,
+    hints: [
+      '最上位ビット G2 は元の B2 をそのまま使えます。残りの桁は隣り合う 2 ビットの差をとるだけです。',
+      '2 ゲート構成：G2 は B2 を直結し、G1 = XOR(B2, B1)、G0 = XOR(B1, B0) を配線します。',
+    ],
+    explanation:
+      '通常の 2 進数では 3(011)→4(100) で 3 ビット同時に切り替わるため、機械式エンコーダや異クロック間の転送で誤読が起きます。グレイコードは常に 1 ビット変化に抑えて誤読を防ぎます。',
+  },
+  {
+    id: 'ch_lv6_dice',
+    slug: 'electronic-dice-check',
+    level: 6,
+    order: 33,
+    title: '電子サイコロ判定器',
+    concept: '範囲判定＆属性デコード',
+    summary: '3bit出目から有効目(1〜6)・大きい目(4〜6)・有効な偶数(2,4,6)を同時判定',
+    mission:
+      '3bit のサイコロ出目 (D2, D1, D0)（0〜7）を受け取り、有効な目 (1〜6) なら OK = 1、大きい有効目 (4〜6) なら BIG = 1、有効な偶数 (2, 4, 6) なら EVEN = 1 を出力してください（0 と 7 はすべて 0）。',
+    inputs: [
+      { id: 'ch_in_d2', label: 'D2', x: 60, y: 80 },
+      { id: 'ch_in_d1', label: 'D1', x: 60, y: 200 },
+      { id: 'ch_in_d0', label: 'D0', x: 60, y: 320 },
+    ],
+    outputs: [
+      { id: 'ch_out_ok', label: 'OK', x: 820, y: 80 },
+      { id: 'ch_out_big', label: 'BIG', x: 820, y: 200 },
+      { id: 'ch_out_even', label: 'EVEN', x: 820, y: 320 },
+    ],
+    expectedOutputs: ({ ch_in_d2, ch_in_d1, ch_in_d0 }) => {
+      const val = ch_in_d2 * 4 + ch_in_d1 * 2 + ch_in_d0;
+      const ok = val >= 1 && val <= 6;
+      return {
+        ch_out_ok: ok ? 1 : 0,
+        ch_out_big: ok && val >= 4 ? 1 : 0,
+        ch_out_even: ok && val % 2 === 0 ? 1 : 0,
+      };
+    },
+    forbiddenGates: ['ADDER', 'MUX2'],
+    parGates: 6,
+    goodGates: 9,
+    hints: [
+      '無効な目「000」と「111」に共通するのは「3 ビットすべて同じ」という性質です。つまりどれか隣同士が異なれば OK = 1 になります。',
+      '6 ゲート最小構成：OK = OR(XOR(D2, D1), XOR(D1, D0))。この OK を再利用し、BIG = AND(D2, OK)、EVEN = AND(OK, NOT(D0)) で完成します。',
+    ],
+    explanation:
+      '「0 と 7 を除外する」条件を「ビット間に 1 か所以上の違いがある (D2⊕D1)∨(D1⊕D0)」と捉え直すと、驚くほど少ないゲートで OK・BIG・EVEN の 3 出力を共有構成できます。',
+  },
+  {
+    id: 'ch_lv6_parity_err',
+    slug: 'comm-error-checker',
+    level: 6,
+    order: 34,
+    title: '通信エラー＆無信号チェッカ',
+    concept: '誤り検出＆回線監視',
+    summary: '3bitデータ＋パリティ P から 1bit誤り ERR と無信号 IDLE を同時検出',
+    mission:
+      '受信パケット (D2, D1, D0) と偶数パリティ P を検査し、4 ビット中の 1 の個数が奇数なら通信誤り ERR = 1、4 ビットすべてが 0 なら回線無信号 IDLE = 1 を出力してください。',
+    inputs: [
+      { id: 'ch_in_d2', label: 'D2', x: 60, y: 60 },
+      { id: 'ch_in_d1', label: 'D1', x: 60, y: 160 },
+      { id: 'ch_in_d0', label: 'D0', x: 60, y: 260 },
+      { id: 'ch_in_p', label: 'P', x: 60, y: 360 },
+    ],
+    outputs: [
+      { id: 'ch_out_err', label: 'ERR', x: 760, y: 140 },
+      { id: 'ch_out_idle', label: 'IDLE', x: 760, y: 280 },
+    ],
+    expectedOutputs: ({ ch_in_d2, ch_in_d1, ch_in_d0, ch_in_p }) => {
+      const ones = ch_in_d2 + ch_in_d1 + ch_in_d0 + ch_in_p;
+      return {
+        ch_out_err: ones % 2 === 1 ? 1 : 0,
+        ch_out_idle: ones === 0 ? 1 : 0,
+      };
+    },
+    forbiddenGates: ['ADDER', 'MUX2'],
+    parGates: 6,
+    goodGates: 8,
+    hints: [
+      'ERR は 4 入力すべての XOR ツリー、IDLE は 4 入力すべての OR を最後に否定（NOR）するツリーで作れます。',
+      '6 ゲート構成：ERR = XOR(XOR(D2, D1), XOR(D0, P))、IDLE = NOR(OR(D2, D1), OR(D0, P)) で対称に組めます。',
+    ],
+    explanation:
+      'UART などのシリアル通信やメモリ ECC では、パリティ検査でビット反転を検知しつつ、全ゼロ（回線断線や無送信状態）も並行して監視します。2 分木構造にすると信号遅延も最小になります。',
+  },
+  {
+    id: 'ch_lv6_door',
+    slug: 'smart-door-safety',
+    level: 6,
+    order: 35,
+    title: '自動ドア安全コントローラ',
+    concept: '優先割り込み制御',
+    summary: '内外センサ・夜間施錠に加え、挟み込み検知 B を最優先開放＆異常警告',
+    mission:
+      '通常は施錠なし (L=0) かつ内側 I または外側 O が反応したらドアを開けます (OPEN=1)。ただし安全ビーム B=1 が反応したら施錠中でも最優先で OPEN=1 とし、施錠中かつ B=1 のときは異常警告 WARN=1 を出してください。',
+    inputs: [
+      { id: 'ch_in_i', label: 'I', x: 60, y: 60 },
+      { id: 'ch_in_o', label: 'O', x: 60, y: 160 },
+      { id: 'ch_in_b', label: 'B', x: 60, y: 260 },
+      { id: 'ch_in_l', label: 'L', x: 60, y: 360 },
+    ],
+    outputs: [
+      { id: 'ch_out_open', label: 'OPEN', x: 800, y: 140 },
+      { id: 'ch_out_warn', label: 'WARN', x: 800, y: 280 },
+    ],
+    expectedOutputs: ({ ch_in_i, ch_in_o, ch_in_b, ch_in_l }) => {
+      const normalOpen = ch_in_l === 0 && (ch_in_i === 1 || ch_in_o === 1);
+      return {
+        ch_out_open: ch_in_b === 1 || normalOpen ? 1 : 0,
+        ch_out_warn: ch_in_b === 1 && ch_in_l === 1 ? 1 : 0,
+      };
+    },
+    forbiddenGates: ['ADDER', 'MUX2'],
+    parGates: 5,
+    goodGates: 7,
+    hints: [
+      '通常開放条件は「¬L ∧ (I ∨ O)」です。最後に安全ビーム B を OR で合流させると最優先で上書きできます。',
+      '5 ゲート構成：OPEN = OR(B, AND(NOT(L), OR(I, O)))、WARN = AND(B, L) で完成します。',
+    ],
+    explanation:
+      '自動ドアやエレベーター扉では、人命に関わる挟み込み防止センサが施錠モードより高い優先度を持ちます。通常条件と安全割り込みを分離することで、意図しない誤動作を防げます。',
+  },
+  {
+    id: 'ch_lv6_mini_alu',
+    slug: 'mini-alu-1bit',
+    level: 6,
+    order: 36,
+    title: '1bit 万能ミニ ALU',
+    concept: '演算装置 (ALU + MUX)',
+    summary: '2bit命令 (OP1,OP0) で AND / OR / XOR / NAND の 4 演算を自在に切替',
+    mission:
+      '入力 A・B に対し、2bit 命令コード (OP1, OP0) に従って演算結果を Y へ出力する 1bit ミニ ALU を設計してください（00: AND, 01: OR, 10: XOR, 11: NAND）。MUX 2:1 を活用できます。',
+    inputs: [
+      { id: 'ch_in_a', label: 'A', x: 60, y: 60 },
+      { id: 'ch_in_b', label: 'B', x: 60, y: 160 },
+      { id: 'ch_in_op1', label: 'OP1', x: 60, y: 280 },
+      { id: 'ch_in_op0', label: 'OP0', x: 60, y: 380 },
+    ],
+    outputs: [{ id: 'ch_out_y', label: 'Y', x: 920, y: 220 }],
+    expectedOutputs: ({ ch_in_a, ch_in_b, ch_in_op1, ch_in_op0 }) => {
+      const op = ch_in_op1 * 2 + ch_in_op0;
+      if (op === 0) return { ch_out_y: ch_in_a === 1 && ch_in_b === 1 ? 1 : 0 };
+      if (op === 1) return { ch_out_y: ch_in_a === 1 || ch_in_b === 1 ? 1 : 0 };
+      if (op === 2) return { ch_out_y: (ch_in_a ^ ch_in_b) as 0 | 1 };
+      return { ch_out_y: ch_in_a === 1 && ch_in_b === 1 ? 0 : 1 };
+    },
+    forbiddenGates: ['ADDER'],
+    parGates: 7,
+    goodGates: 10,
+    hints: [
+      'まず A と B から AND・OR・XOR・NAND の 4 つの結果を並列に計算しておき、MUX 2:1 のトーナメント（2段構成）で 1 つを選びます。',
+      '7 ゲート構成：MUX1(AND, OR, S=OP0) と MUX2(XOR, NAND, S=OP0) の出力を、最終段の MUX3(MUX1, MUX2, S=OP1) で切り替えて Y へつなぎます。',
+    ],
+    explanation:
+      'すべての候補演算を並列に実行し、命令コード（オペコード）でマルチプレクサを切り替える構造こそが、本物の CPU に搭載される ALU（算術論理演算装置）の心臓部です。全36問の総仕上げです！',
+  },
 ];
 
 export function getChallengeById(id: string): ChallengeDefinition | undefined {
@@ -786,6 +1235,12 @@ export function getChallengeById(id: string): ChallengeDefinition | undefined {
 export function getChallengeBySlug(slug: string): ChallengeDefinition | undefined {
   const cleaned = slug.trim().replace(/^\/+|\/+$/g, '');
   return CHALLENGES.find((c) => c.slug === cleaned || c.id === cleaned);
+}
+
+export function getPreviousChallenge(currentId: string): ChallengeDefinition | undefined {
+  const idx = CHALLENGES.findIndex((c) => c.id === currentId);
+  if (idx <= 0) return undefined;
+  return CHALLENGES[idx - 1];
 }
 
 export function getNextChallenge(currentId: string): ChallengeDefinition | undefined {

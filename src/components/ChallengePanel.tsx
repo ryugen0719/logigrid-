@@ -6,6 +6,8 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   CopyPlus,
   Crosshair,
@@ -22,11 +24,14 @@ import type {
   ChallengeGradeResult,
   ChallengeProgressRecord,
 } from '../types/challenge';
+import { getStageCode } from '../utils/challengeCampaign';
 import {
   CHALLENGES,
   getChallengeRestrictionLabel,
   getNextChallenge,
+  getPreviousChallenge,
 } from '../utils/challenges';
+import { WORLD_THEMES } from '../utils/challengeWorlds';
 import { getChallengePath, isPlainLeftClick } from '../utils/routes';
 
 interface ChallengePanelProps {
@@ -43,6 +48,7 @@ interface ChallengePanelProps {
   onResetChallenge: () => void;
   onSaveAsMyCircuit: () => void;
   onOpenNextChallenge: (challengeId: string) => void;
+  onGoHome?: () => void;
 }
 
 type GradeAnimationPhase = 'idle' | 'scanning' | 'done';
@@ -61,6 +67,7 @@ export function ChallengePanel({
   onResetChallenge,
   onSaveAsMyCircuit,
   onOpenNextChallenge,
+  onGoHome,
 }: ChallengePanelProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [confirmingReset, setConfirmingReset] = useState(false);
@@ -129,10 +136,23 @@ export function ChallengePanel({
     [challenge],
   );
 
+  const prevChallenge = useMemo(
+    () => getPreviousChallenge(challenge.id),
+    [challenge.id],
+  );
+
   const nextChallenge = useMemo(
     () => getNextChallenge(challenge.id),
     [challenge.id],
   );
+
+  const stageCode = useMemo(() => getStageCode(challenge), [challenge]);
+  const nextStageCode = useMemo(
+    () => (nextChallenge ? getStageCode(nextChallenge) : null),
+    [nextChallenge],
+  );
+  const worldTheme = WORLD_THEMES[challenge.level];
+  const WorldIcon = worldTheme.icon;
 
   // Build preview truth table rows even before the first grading run
   const previewRows = useMemo(() => {
@@ -166,53 +186,74 @@ export function ChallengePanel({
     challenge.inputs.every((pin) => (activeInputPattern[pin.id] ?? 0) === inputs[pin.id]);
 
   const renderFloatingClearNextBar = () => {
-    if (!showFinalResult || !gradeResult?.passed || !nextChallenge || dismissedClearBanner) {
+    if (!showFinalResult || !gradeResult?.passed || dismissedClearBanner) {
+      return null;
+    }
+    if (!nextChallenge && !onGoHome) {
       return null;
     }
     return (
       <div
         data-testid="challenge-clear-next-banner"
-        className="animate-palette-enter absolute bottom-16 lg:bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 surface-floating border-2 border-[#35B878] rounded-xl pl-3.5 pr-2 py-2 max-w-[calc(100%-24px)] shadow-lg"
+        className="animate-palette-enter absolute bottom-16 lg:bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 surface-floating border border-[#1D9A61] dark:border-[#2CC47F] rounded-xl pl-3.5 pr-2 py-2 max-w-[calc(100%-24px)] shadow-md"
       >
         <div className="flex items-center gap-2 min-w-0">
-          <CheckCircle2 className="w-5 h-5 text-[#35B878] shrink-0" />
+          <CheckCircle2
+            className="w-4.5 h-4.5 text-[#1D9A61] dark:text-[#2CC47F] shrink-0"
+            strokeWidth={1.85}
+          />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="text-xs font-bold text-[var(--text-primary)] whitespace-nowrap">
-                課題クリア！
+              <span className="text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap">
+                {nextChallenge ? `STAGE ${stageCode} クリア！` : '最終ステージ制覇！'}
               </span>
               <span className="flex items-center gap-0.5">
                 {[1, 2, 3].map((idx) => (
                   <Star
                     key={idx}
+                    strokeWidth={1.75}
                     className={`w-3.5 h-3.5 ${
                       idx <= gradeResult.stars
-                        ? 'text-[#F59E0B] fill-current'
+                        ? 'text-[#E59A1A] fill-current'
                         : 'text-[var(--text-muted)] opacity-30'
                     }`}
                   />
                 ))}
               </span>
             </div>
-            <div className="hidden sm:block text-[11px] text-[var(--text-secondary)] truncate max-w-[200px]">
-              次は Lv.{nextChallenge.level}「{nextChallenge.title}」
+            <div className="hidden sm:block text-[11px] text-[var(--text-secondary)] truncate max-w-[220px]">
+              {nextChallenge
+                ? `次は ${nextStageCode}「${nextChallenge.title}」`
+                : `全${CHALLENGES.length}ステージの最終課題を達成しました`}
             </div>
           </div>
         </div>
 
-        <a
-          href={getChallengePath(nextChallenge.slug)}
-          data-testid="challenge-clear-next-cta"
-          onClick={(e: React.MouseEvent<HTMLAnchorElement>) => {
-            if (!isPlainLeftClick(e)) return;
-            e.preventDefault();
-            onOpenNextChallenge(nextChallenge.id);
-          }}
-          className="h-9 px-4 rounded-lg bg-[#229A5F] hover:bg-[#1D8753] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap no-underline transition-colors shrink-0"
-        >
-          <span>次の課題へ進む</span>
-          <ArrowRight className="w-4 h-4 shrink-0" />
-        </a>
+        {nextChallenge ? (
+          <a
+            href={getChallengePath(nextChallenge.slug)}
+            data-testid="challenge-clear-next-cta"
+            onClick={(e: React.MouseEvent<HTMLAnchorElement>) => {
+              if (!isPlainLeftClick(e)) return;
+              e.preventDefault();
+              onOpenNextChallenge(nextChallenge.id);
+            }}
+            className="h-9 px-3.5 rounded-lg bg-[#1D9A61] hover:bg-[#178251] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap no-underline transition-colors shrink-0"
+          >
+            <span>次の課題へ進む</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+          </a>
+        ) : onGoHome ? (
+          <button
+            type="button"
+            data-testid="challenge-clear-home-cta"
+            onClick={onGoHome}
+            className="h-9 px-3.5 rounded-lg bg-[#1D9A61] hover:bg-[#178251] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors shrink-0 cursor-pointer"
+          >
+            <span>ステージ一覧へ</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+          </button>
+        ) : null}
 
         <button
           type="button"
@@ -220,7 +261,7 @@ export function ChallengePanel({
           aria-label="閉じる"
           className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shrink-0 cursor-pointer"
         >
-          <X className="w-3.5 h-3.5" />
+          <X className="w-3.5 h-3.5" strokeWidth={1.75} />
         </button>
       </div>
     );
@@ -268,43 +309,98 @@ export function ChallengePanel({
         aria-label="課題ミッションと自動採点パネル"
         className="absolute top-[60px] right-3 z-20 w-[min(324px,calc(100%-24px))] xl:w-[344px] max-h-[calc(100%-72px)] surface-floating rounded-xl border border-[var(--border-strong)] flex flex-col overflow-hidden"
       >
-      {/* Header */}
+      {/* Header with World Icon, Stage Code, Quick Prev/Next Switcher & Stars */}
       <div className="px-3.5 py-2.5 border-b border-[var(--border-divider)] flex items-center justify-between gap-2 shrink-0">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-[10.5px] font-mono-tabular text-[var(--text-muted)]">
-            <span>Lv.{challenge.level}</span>
-            <span aria-hidden="true">·</span>
-            <span>課題 {challenge.order}/{CHALLENGES.length}</span>
-            {progress.status === 'cleared' && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="text-[var(--success-text)] font-medium">
-                  クリア済み
-                </span>
-              </>
-            )}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="inline-flex h-8 w-8 rounded-lg bg-[var(--surface-recessed)] ring-1 ring-inset ring-[var(--border-divider)] items-center justify-center shrink-0">
+            <WorldIcon
+              className={`w-4 h-4 ${worldTheme.iconColor}`}
+              strokeWidth={1.75}
+            />
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[10.5px] font-mono-tabular text-[var(--text-muted)]">
+              <span className="font-semibold text-[var(--text-secondary)]">
+                STAGE {stageCode}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {challenge.order}/{CHALLENGES.length}
+              </span>
+              {progress.status === 'cleared' && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[var(--success-text)] font-medium">
+                    クリア
+                  </span>
+                </>
+              )}
+            </div>
+            <h2 className="text-[13px] font-semibold text-[var(--text-primary)] truncate leading-snug mt-0.5">
+              {challenge.title}
+            </h2>
           </div>
-          <h2 className="text-[13px] font-semibold text-[var(--text-primary)] truncate leading-snug mt-0.5">
-            {challenge.title}
-          </h2>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
           {/* Best earned stars */}
           <div
-            className="flex items-center gap-0.5 mr-1"
+            className="flex items-center gap-0.5 mr-0.5"
             aria-label={`最高評価 ${progress.bestStars} / 3`}
           >
             {[1, 2, 3].map((idx) => (
               <Star
                 key={idx}
+                strokeWidth={1.75}
                 className={`w-3.5 h-3.5 ${
                   idx <= progress.bestStars
-                    ? 'text-[var(--signal-high-text)] fill-current'
-                    : 'text-[var(--text-muted)] opacity-25'
+                    ? 'text-[#E59A1A] fill-current'
+                    : 'text-[var(--text-muted)] opacity-30'
                 }`}
               />
             ))}
+          </div>
+
+          {/* Flat Linear Prev / Next Stage Quick Switcher */}
+          <div className="inline-flex items-center rounded-md bg-[var(--surface-recessed)] ring-1 ring-inset ring-[var(--border-divider)] p-0.5">
+            <button
+              type="button"
+              data-testid="challenge-prev-stage-btn"
+              disabled={!prevChallenge}
+              aria-label={
+                prevChallenge
+                  ? `前の課題へ: ${prevChallenge.title}`
+                  : '最初の課題です'
+              }
+              title={
+                prevChallenge
+                  ? `前の課題: ${getStageCode(prevChallenge)} ${prevChallenge.title}`
+                  : '最初の課題です'
+              }
+              onClick={() => prevChallenge && onOpenNextChallenge(prevChallenge.id)}
+              className="h-6 w-6 rounded flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-panel)] disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" strokeWidth={1.75} />
+            </button>
+            <button
+              type="button"
+              data-testid="challenge-next-stage-btn"
+              disabled={!nextChallenge}
+              aria-label={
+                nextChallenge
+                  ? `次の課題へ: ${nextChallenge.title}`
+                  : '最後の課題です'
+              }
+              title={
+                nextChallenge
+                  ? `次の課題: ${nextStageCode} ${nextChallenge.title}`
+                  : '最後の課題です'
+              }
+              onClick={() => nextChallenge && onOpenNextChallenge(nextChallenge.id)}
+              className="h-6 w-6 rounded flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-panel)] disabled:opacity-30 disabled:pointer-events-none transition-colors cursor-pointer"
+            >
+              <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+            </button>
           </div>
 
           <button
@@ -316,7 +412,7 @@ export function ChallengePanel({
             onClick={() => setCollapsed(true)}
             className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
           >
-            <ChevronUp className="w-4 h-4" />
+            <ChevronUp className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
       </div>
@@ -559,7 +655,7 @@ export function ChallengePanel({
               </div>
             )}
 
-            {gradeResult.passed && nextChallenge && (
+            {gradeResult.passed && nextChallenge ? (
               <div className="relative pt-1.5">
                 <a
                   href={getChallengePath(nextChallenge.slug)}
@@ -569,13 +665,29 @@ export function ChallengePanel({
                     e.preventDefault();
                     onOpenNextChallenge(nextChallenge.id);
                   }}
-                  className="w-full h-10 px-3.5 rounded-lg bg-[#229A5F] hover:bg-[#1D8753] text-white text-xs font-bold flex items-center justify-between gap-2 no-underline transition-colors"
+                  className="w-full h-9 px-3.5 rounded-lg bg-[#1D9A61] hover:bg-[#178251] text-white text-xs font-semibold flex items-center justify-between gap-2 no-underline transition-colors"
                 >
-                  <span className="truncate">次の課題へ: {nextChallenge.title}</span>
-                  <ArrowRight className="w-4 h-4 shrink-0" />
+                  <span className="truncate">
+                    次へ: {nextStageCode} {nextChallenge.title}
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
                 </a>
               </div>
-            )}
+            ) : gradeResult.passed && !nextChallenge && onGoHome ? (
+              <div className="relative pt-1.5">
+                <button
+                  type="button"
+                  data-testid="challenge-all-clear-home-btn"
+                  onClick={onGoHome}
+                  className="w-full h-9 px-3.5 rounded-lg bg-[#1D9A61] hover:bg-[#178251] text-white text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                >
+                  <span className="truncate">
+                    全{CHALLENGES.length}ステージ制覇 · 一覧へ戻る
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
+                </button>
+              </div>
+            ) : null}
           </div>
         )}
 

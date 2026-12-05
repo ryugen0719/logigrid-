@@ -1,6 +1,6 @@
 import type { CircuitNode, CircuitWire, GateType } from './circuit';
 
-export type ChallengeLevel = 1 | 2 | 3 | 4;
+export type ChallengeLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
 export interface ChallengeLevelMeta {
   level: ChallengeLevel;

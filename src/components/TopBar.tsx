@@ -19,12 +19,14 @@ import {
   X,
 } from 'lucide-react';
 import WarmTooltip, { WarmTooltipGroup } from '@/components/WarmTooltip';
+import type { ChallengeLevel } from '../types/challenge';
 import type {
   CloudSyncStatus,
   CloudUserProfile,
   SaveStatus,
   ThemeMode,
 } from '../types/circuit';
+import { WORLD_THEMES } from '../utils/challengeWorlds';
 import { CUSTOM_IC_LIMITS } from '../utils/customBlockValidation';
 import { HOME_PATH, isPlainLeftClick } from '../utils/routes';
 import { CANVAS_THEMES, ROLE_CATEGORY_META } from '../utils/theme';
@@ -40,7 +42,8 @@ interface TopBarProps {
   circuitName: string;
   isReadOnlyTemplate?: boolean;
   challengeContext?: {
-    level: number;
+    level: ChallengeLevel;
+    stageCode?: string;
     title: string;
   } | null;
   sharedContext?: {
@@ -318,11 +321,23 @@ export function TopBar({
                 {challengeContext ? (
                   <div
                     data-testid="topbar-challenge-title"
-                    className="min-h-[34px] max-w-full px-1.5 sm:px-2 py-1 flex items-center gap-1.5 min-w-0"
+                    className="min-h-[34px] max-w-full px-1.5 sm:px-2 py-1 flex items-center gap-2 min-w-0"
                   >
-                    <span className="text-[11px] font-mono-tabular font-semibold text-[var(--signal-high-text)] shrink-0">
-                      Lv.{challengeContext.level}
-                    </span>
+                    {(() => {
+                      const worldTheme = WORLD_THEMES[challengeContext.level];
+                      const WorldIcon = worldTheme.icon;
+                      return (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--surface-recessed)] ring-1 ring-inset ring-[var(--border-divider)] text-[11px] font-mono-tabular font-semibold text-[var(--text-secondary)] shrink-0">
+                          <WorldIcon
+                            className={`w-3 h-3 shrink-0 ${worldTheme.iconColor}`}
+                            strokeWidth={1.75}
+                          />
+                          <span>
+                            {challengeContext.stageCode ?? `Lv.${challengeContext.level}`}
+                          </span>
+                        </span>
+                      );
+                    })()}
                     <span className="text-[13px] sm:text-sm font-semibold text-[var(--text-primary)] truncate max-w-[140px] sm:max-w-[280px]">
                       {challengeContext.title}
                     </span>

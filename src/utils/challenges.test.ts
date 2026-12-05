@@ -6,6 +6,8 @@ import {
   CHALLENGES,
   createInitialChallengeCircuit,
   getChallengeById,
+  getNextChallenge,
+  getPreviousChallenge,
   gradeChallengeCircuit,
   isGateAllowedInChallenge,
   mergeChallengeProgressMaps,
@@ -24,11 +26,11 @@ function w(
   return { id, fromNodeId, fromPortId, toNodeId, toPortId };
 }
 
-test('all 24 challenges (6 per level) have unique Firestore-safe IDs, slugs, metadata, and 20px-aligned fixed pins', () => {
-  assert.equal(CHALLENGES.length, 24);
+test('all 36 challenges (6 per level across World 1-6) have unique Firestore-safe IDs, slugs, metadata, and 20px-aligned fixed pins', () => {
+  assert.equal(CHALLENGES.length, 36);
   const ids = new Set<string>();
   const slugs = new Set<string>();
-  const levelCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  const levelCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
 
   CHALLENGES.forEach((ch, idx) => {
     assert.equal(ch.order, idx + 1, `${ch.id} order should be sequential`);
@@ -56,10 +58,10 @@ test('all 24 challenges (6 per level) have unique Firestore-safe IDs, slugs, met
     });
   });
 
-  assert.deepEqual(levelCounts, { 1: 6, 2: 6, 3: 6, 4: 6 });
+  assert.deepEqual(levelCounts, { 1: 6, 2: 6, 3: 6, 4: 6, 5: 6, 6: 6 });
 });
 
-test('all 24 challenges have verified optimal 3-star reference solutions', () => {
+test('all 36 challenges have verified optimal 3-star reference solutions', () => {
   const solutions: Record<
     string,
     { extraNodes: CircuitNode[]; wires: CircuitWire[] }
@@ -449,6 +451,254 @@ test('all 24 challenges have verified optimal 3-star reference solutions', () =>
         w('w17', 'or_cout', 'ch_out_cout', 'in0'),
       ],
     },
+
+    // Lv.5
+    ch_lv5_vending: {
+      extraNodes: [
+        { id: 'not_s', type: 'NOT', x: 240, y: 240 },
+        { id: 'nor_sx', type: 'NOR', x: 380, y: 240 },
+        { id: 'and_y', type: 'AND', x: 520, y: 120 },
+      ],
+      wires: [
+        w('w1', 'ch_in_s', 'not_s', 'in0'),
+        w('w2', 'not_s', 'ch_out_e', 'in0'),
+        w('w3', 'not_s', 'nor_sx', 'in0'),
+        w('w4', 'ch_in_x', 'nor_sx', 'in1'),
+        w('w5', 'ch_in_m', 'and_y', 'in0'),
+        w('w6', 'nor_sx', 'and_y', 'in1'),
+        w('w7', 'and_y', 'ch_out_y', 'in0'),
+      ],
+    },
+    ch_lv5_crossing: {
+      extraNodes: [
+        { id: 'or_ab', type: 'OR', x: 260, y: 120 },
+        { id: 'not_m', type: 'NOT', x: 260, y: 300 },
+        { id: 'and_g', type: 'AND', x: 480, y: 260 },
+      ],
+      wires: [
+        w('w1', 'ch_in_a', 'or_ab', 'in0'),
+        w('w2', 'ch_in_b', 'or_ab', 'in1'),
+        w('w3', 'or_ab', 'ch_out_w', 'in0'),
+        w('w4', 'ch_in_m', 'not_m', 'in0'),
+        w('w5', 'or_ab', 'and_g', 'in0'),
+        w('w6', 'not_m', 'and_g', 'in1'),
+        w('w7', 'and_g', 'ch_out_g', 'in0'),
+      ],
+    },
+    ch_lv5_traffic: {
+      extraNodes: [
+        { id: 'nor_g', type: 'NOR', x: 320, y: 80 },
+        { id: 'not_s1', type: 'NOT', x: 240, y: 180 },
+        { id: 'and_y', type: 'AND', x: 440, y: 200 },
+      ],
+      wires: [
+        w('w1', 'ch_in_s1', 'nor_g', 'in0'),
+        w('w2', 'ch_in_s0', 'nor_g', 'in1'),
+        w('w3', 'nor_g', 'ch_out_g', 'in0'),
+        w('w4', 'ch_in_s1', 'not_s1', 'in0'),
+        w('w5', 'not_s1', 'and_y', 'in0'),
+        w('w6', 'ch_in_s0', 'and_y', 'in1'),
+        w('w7', 'and_y', 'ch_out_y', 'in0'),
+        w('w8', 'ch_in_s1', 'ch_out_r', 'in0'),
+      ],
+    },
+    ch_lv5_pinlock: {
+      extraNodes: [
+        { id: 'and_hi', type: 'AND', x: 280, y: 100 },
+        { id: 'nor_lo', type: 'NOR', x: 280, y: 280 },
+        { id: 'and_open', type: 'AND', x: 460, y: 160 },
+        { id: 'not_lock', type: 'NOT', x: 600, y: 280 },
+      ],
+      wires: [
+        w('w1', 'ch_in_b3', 'and_hi', 'in0'),
+        w('w2', 'ch_in_b1', 'and_hi', 'in1'),
+        w('w3', 'ch_in_b2', 'nor_lo', 'in0'),
+        w('w4', 'ch_in_b0', 'nor_lo', 'in1'),
+        w('w5', 'and_hi', 'and_open', 'in0'),
+        w('w6', 'nor_lo', 'and_open', 'in1'),
+        w('w7', 'and_open', 'ch_out_open', 'in0'),
+        w('w8', 'and_open', 'not_lock', 'in0'),
+        w('w9', 'not_lock', 'ch_out_lock', 'in0'),
+      ],
+    },
+    ch_lv5_elevator: {
+      extraNodes: [
+        { id: 'or_d1', type: 'OR', x: 300, y: 120 },
+        { id: 'not_f2', type: 'NOT', x: 240, y: 240 },
+        { id: 'and_f1', type: 'AND', x: 400, y: 280 },
+        { id: 'or_d0', type: 'OR', x: 560, y: 260 },
+      ],
+      wires: [
+        w('w1', 'ch_in_f3', 'or_d1', 'in0'),
+        w('w2', 'ch_in_f2', 'or_d1', 'in1'),
+        w('w3', 'or_d1', 'ch_out_d1', 'in0'),
+        w('w4', 'ch_in_f2', 'not_f2', 'in0'),
+        w('w5', 'not_f2', 'and_f1', 'in0'),
+        w('w6', 'ch_in_f1', 'and_f1', 'in1'),
+        w('w7', 'ch_in_f3', 'or_d0', 'in0'),
+        w('w8', 'and_f1', 'or_d0', 'in1'),
+        w('w9', 'or_d0', 'ch_out_d0', 'in0'),
+      ],
+    },
+    ch_lv5_tank: {
+      extraNodes: [
+        { id: 'nor_hl', type: 'NOR', x: 280, y: 140 },
+        { id: 'and_pump', type: 'AND', x: 480, y: 120 },
+        { id: 'not_l', type: 'NOT', x: 280, y: 320 },
+        { id: 'and_err', type: 'AND', x: 480, y: 280 },
+      ],
+      wires: [
+        w('w1', 'ch_in_h', 'nor_hl', 'in0'),
+        w('w2', 'ch_in_l', 'nor_hl', 'in1'),
+        w('w3', 'ch_in_p', 'and_pump', 'in0'),
+        w('w4', 'nor_hl', 'and_pump', 'in1'),
+        w('w5', 'and_pump', 'ch_out_pump', 'in0'),
+        w('w6', 'ch_in_l', 'not_l', 'in0'),
+        w('w7', 'ch_in_h', 'and_err', 'in0'),
+        w('w8', 'not_l', 'and_err', 'in1'),
+        w('w9', 'and_err', 'ch_out_err', 'in0'),
+      ],
+    },
+
+    // Lv.6
+    ch_lv6_cipher: {
+      extraNodes: [
+        { id: 'xor1', type: 'XOR', x: 320, y: 80 },
+        { id: 'xor0', type: 'XOR', x: 320, y: 200 },
+        { id: 'nor_k', type: 'NOR', x: 320, y: 320 },
+      ],
+      wires: [
+        w('w1', 'ch_in_d1', 'xor1', 'in0'),
+        w('w2', 'ch_in_k1', 'xor1', 'in1'),
+        w('w3', 'xor1', 'ch_out_c1', 'in0'),
+        w('w4', 'ch_in_d0', 'xor0', 'in0'),
+        w('w5', 'ch_in_k0', 'xor0', 'in1'),
+        w('w6', 'xor0', 'ch_out_c0', 'in0'),
+        w('w7', 'ch_in_k1', 'nor_k', 'in0'),
+        w('w8', 'ch_in_k0', 'nor_k', 'in1'),
+        w('w9', 'nor_k', 'ch_out_weak', 'in0'),
+      ],
+    },
+    ch_lv6_gray: {
+      extraNodes: [
+        { id: 'xor1', type: 'XOR', x: 320, y: 200 },
+        { id: 'xor0', type: 'XOR', x: 320, y: 320 },
+      ],
+      wires: [
+        w('w1', 'ch_in_b2', 'ch_out_g2', 'in0'),
+        w('w2', 'ch_in_b2', 'xor1', 'in0'),
+        w('w3', 'ch_in_b1', 'xor1', 'in1'),
+        w('w4', 'xor1', 'ch_out_g1', 'in0'),
+        w('w5', 'ch_in_b1', 'xor0', 'in0'),
+        w('w6', 'ch_in_b0', 'xor0', 'in1'),
+        w('w7', 'xor0', 'ch_out_g0', 'in0'),
+      ],
+    },
+    ch_lv6_dice: {
+      extraNodes: [
+        { id: 'xor21', type: 'XOR', x: 240, y: 80 },
+        { id: 'xor10', type: 'XOR', x: 240, y: 200 },
+        { id: 'or_ok', type: 'OR', x: 420, y: 120 },
+        { id: 'and_big', type: 'AND', x: 620, y: 180 },
+        { id: 'not_d0', type: 'NOT', x: 420, y: 320 },
+        { id: 'and_even', type: 'AND', x: 620, y: 300 },
+      ],
+      wires: [
+        w('w1', 'ch_in_d2', 'xor21', 'in0'),
+        w('w2', 'ch_in_d1', 'xor21', 'in1'),
+        w('w3', 'ch_in_d1', 'xor10', 'in0'),
+        w('w4', 'ch_in_d0', 'xor10', 'in1'),
+        w('w5', 'xor21', 'or_ok', 'in0'),
+        w('w6', 'xor10', 'or_ok', 'in1'),
+        w('w7', 'or_ok', 'ch_out_ok', 'in0'),
+        w('w8', 'ch_in_d2', 'and_big', 'in0'),
+        w('w9', 'or_ok', 'and_big', 'in1'),
+        w('w10', 'and_big', 'ch_out_big', 'in0'),
+        w('w11', 'ch_in_d0', 'not_d0', 'in0'),
+        w('w12', 'or_ok', 'and_even', 'in0'),
+        w('w13', 'not_d0', 'and_even', 'in1'),
+        w('w14', 'and_even', 'ch_out_even', 'in0'),
+      ],
+    },
+    ch_lv6_parity_err: {
+      extraNodes: [
+        { id: 'x_hi', type: 'XOR', x: 260, y: 60 },
+        { id: 'x_lo', type: 'XOR', x: 260, y: 160 },
+        { id: 'x_err', type: 'XOR', x: 480, y: 120 },
+        { id: 'o_hi', type: 'OR', x: 260, y: 260 },
+        { id: 'o_lo', type: 'OR', x: 260, y: 360 },
+        { id: 'n_idle', type: 'NOR', x: 480, y: 300 },
+      ],
+      wires: [
+        w('w1', 'ch_in_d2', 'x_hi', 'in0'),
+        w('w2', 'ch_in_d1', 'x_hi', 'in1'),
+        w('w3', 'ch_in_d0', 'x_lo', 'in0'),
+        w('w4', 'ch_in_p', 'x_lo', 'in1'),
+        w('w5', 'x_hi', 'x_err', 'in0'),
+        w('w6', 'x_lo', 'x_err', 'in1'),
+        w('w7', 'x_err', 'ch_out_err', 'in0'),
+        w('w8', 'ch_in_d2', 'o_hi', 'in0'),
+        w('w9', 'ch_in_d1', 'o_hi', 'in1'),
+        w('w10', 'ch_in_d0', 'o_lo', 'in0'),
+        w('w11', 'ch_in_p', 'o_lo', 'in1'),
+        w('w12', 'o_hi', 'n_idle', 'in0'),
+        w('w13', 'o_lo', 'n_idle', 'in1'),
+        w('w14', 'n_idle', 'ch_out_idle', 'in0'),
+      ],
+    },
+    ch_lv6_door: {
+      extraNodes: [
+        { id: 'or_io', type: 'OR', x: 260, y: 100 },
+        { id: 'not_l', type: 'NOT', x: 260, y: 360 },
+        { id: 'and_norm', type: 'AND', x: 440, y: 140 },
+        { id: 'or_open', type: 'OR', x: 620, y: 140 },
+        { id: 'and_warn', type: 'AND', x: 440, y: 280 },
+      ],
+      wires: [
+        w('w1', 'ch_in_i', 'or_io', 'in0'),
+        w('w2', 'ch_in_o', 'or_io', 'in1'),
+        w('w3', 'ch_in_l', 'not_l', 'in0'),
+        w('w4', 'or_io', 'and_norm', 'in0'),
+        w('w5', 'not_l', 'and_norm', 'in1'),
+        w('w6', 'ch_in_b', 'or_open', 'in0'),
+        w('w7', 'and_norm', 'or_open', 'in1'),
+        w('w8', 'or_open', 'ch_out_open', 'in0'),
+        w('w9', 'ch_in_b', 'and_warn', 'in0'),
+        w('w10', 'ch_in_l', 'and_warn', 'in1'),
+        w('w11', 'and_warn', 'ch_out_warn', 'in0'),
+      ],
+    },
+    ch_lv6_mini_alu: {
+      extraNodes: [
+        { id: 'g_and', type: 'AND', x: 260, y: 40 },
+        { id: 'g_or', type: 'OR', x: 260, y: 140 },
+        { id: 'g_xor', type: 'XOR', x: 260, y: 240 },
+        { id: 'g_nand', type: 'NAND', x: 260, y: 340 },
+        { id: 'mux_lo', type: 'MUX2', x: 480, y: 80 },
+        { id: 'mux_hi', type: 'MUX2', x: 480, y: 260 },
+        { id: 'mux_out', type: 'MUX2', x: 700, y: 180 },
+      ],
+      wires: [
+        w('w1', 'ch_in_a', 'g_and', 'in0'),
+        w('w2', 'ch_in_b', 'g_and', 'in1'),
+        w('w3', 'ch_in_a', 'g_or', 'in0'),
+        w('w4', 'ch_in_b', 'g_or', 'in1'),
+        w('w5', 'ch_in_a', 'g_xor', 'in0'),
+        w('w6', 'ch_in_b', 'g_xor', 'in1'),
+        w('w7', 'ch_in_a', 'g_nand', 'in0'),
+        w('w8', 'ch_in_b', 'g_nand', 'in1'),
+        w('w9', 'g_and', 'mux_lo', 'in0'),
+        w('w10', 'g_or', 'mux_lo', 'in1'),
+        w('w11', 'ch_in_op0', 'mux_lo', 'in2'),
+        w('w12', 'g_xor', 'mux_hi', 'in0'),
+        w('w13', 'g_nand', 'mux_hi', 'in1'),
+        w('w14', 'ch_in_op0', 'mux_hi', 'in2'),
+        w('w15', 'mux_lo', 'mux_out', 'in0'),
+        w('w16', 'mux_hi', 'mux_out', 'in1'),
+        w('w17', 'ch_in_op1', 'mux_out', 'in2'),
+        w('w18', 'mux_out', 'ch_out_y', 'in0'),
+      ],
+    },
   };
 
   for (const ch of CHALLENGES) {
@@ -566,6 +816,17 @@ test('mergeChallengeProgressMaps preserves cleared status, max stars, min gate c
   const summary = summarizeChallengeProgress(merged);
   assert.equal(summary.clearedCount, 1);
   assert.equal(summary.earnedStars, 3);
-  assert.equal(summary.totalCount, 24);
-  assert.equal(summary.maxStars, 72);
+  assert.equal(summary.totalCount, 36);
+  assert.equal(summary.maxStars, 108);
+});
+
+test('getPreviousChallenge and getNextChallenge navigate cleanly across all 36 stages', () => {
+  const first = CHALLENGES[0];
+  const last = CHALLENGES[CHALLENGES.length - 1];
+  assert.equal(getPreviousChallenge(first.id), undefined);
+  assert.equal(getNextChallenge(first.id)?.id, CHALLENGES[1].id);
+  assert.equal(getPreviousChallenge('ch_lv5_vending')?.id, 'ch_lv4_adder2bit');
+  assert.equal(getNextChallenge('ch_lv5_vending')?.id, 'ch_lv5_crossing');
+  assert.equal(getPreviousChallenge(last.id)?.id, 'ch_lv6_door');
+  assert.equal(getNextChallenge(last.id), undefined);
 });

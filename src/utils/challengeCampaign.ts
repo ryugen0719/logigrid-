@@ -56,6 +56,26 @@ export function getNextRecommendedChallenge(
 }
 
 /**
+ * Picks the initial World (1..6) to display when opening the Quizzes & Challenges tab:
+ * - Uses the World containing the next recommended challenge (in-progress first,
+ *   then first uncleared challenge),
+ * - Falls back to World 1 when all challenges are cleared.
+ */
+export function getDefaultSelectedWorld(
+  progressMap: ChallengeProgressMap,
+  challenges: ReadonlyArray<ChallengeDefinition> = CHALLENGES,
+): ChallengeLevel {
+  return getNextRecommendedChallenge(progressMap, challenges)?.level ?? 1;
+}
+
+/**
+ * Strips the leading "Lv.N " prefix from a course label for clean display alongside a "W{N}" code.
+ */
+export function getCourseDisplayTitle(label: string): string {
+  return label.replace(/^Lv\.\d+\s+/, '');
+}
+
+/**
  * Computes a motivating progression rank based on cleared challenges and earned stars.
  */
 export function getCampaignRank(
@@ -65,17 +85,23 @@ export function getCampaignRank(
   if (totalCount > 0 && clearedCount >= totalCount) {
     return { id: 'architect', label: '論理アーキテクト', nextMilestone: null };
   }
+  if (clearedCount >= 30) {
+    return { id: 'grandmaster', label: 'グランドマスター', nextMilestone: totalCount };
+  }
+  if (clearedCount >= 24) {
+    return { id: 'master', label: '回路マスター', nextMilestone: Math.min(30, totalCount) };
+  }
   if (clearedCount >= 18) {
-    return { id: 'master', label: '回路マスター', nextMilestone: totalCount };
+    return { id: 'designer', label: 'システム設計士', nextMilestone: Math.min(24, totalCount) };
   }
   if (clearedCount >= 12) {
-    return { id: 'engineer', label: '回路エンジニア', nextMilestone: 18 };
+    return { id: 'engineer', label: '回路エンジニア', nextMilestone: Math.min(18, totalCount) };
   }
   if (clearedCount >= 6) {
-    return { id: 'builder', label: 'ゲート職人', nextMilestone: 12 };
+    return { id: 'builder', label: 'ゲート職人', nextMilestone: Math.min(12, totalCount) };
   }
   if (clearedCount >= 1) {
-    return { id: 'apprentice', label: '見習い設計士', nextMilestone: 6 };
+    return { id: 'apprentice', label: '見習い設計士', nextMilestone: Math.min(6, totalCount) };
   }
   return { id: 'novice', label: 'ビギナー設計士', nextMilestone: 1 };
 }

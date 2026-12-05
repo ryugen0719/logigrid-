@@ -62,6 +62,7 @@ import {
   computeFocusViewportForBounds,
   computeSelectionWorldBounds,
 } from './utils/canvasInteraction';
+import { getStageCode } from './utils/challengeCampaign';
 import {
   bundleNodesIntoCustomBlock,
   cloneNode,
@@ -5008,7 +5009,11 @@ export default function App() {
               isReadOnlyTemplate={isReadOnlyTemplate}
               challengeContext={
                 activeChallenge
-                  ? { level: activeChallenge.level, title: activeChallenge.title }
+                  ? {
+                      level: activeChallenge.level,
+                      stageCode: getStageCode(activeChallenge),
+                      title: activeChallenge.title,
+                    }
                   : null
               }
               sharedContext={
@@ -5366,6 +5371,7 @@ export default function App() {
                 onResetChallenge={handleResetChallenge}
                 onSaveAsMyCircuit={handleSaveChallengeAsMyCircuit}
                 onOpenNextChallenge={(nextId) => handleOpenChallenge(nextId)}
+                onGoHome={handleGoHome}
               />
             )}
 
